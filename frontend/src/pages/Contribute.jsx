@@ -232,7 +232,7 @@ export default function Contribute() {
       {!err && !mine && <SkeletonRows n={3} />}
       {mine && !mine.length && <Empty icon="upload" title="No submissions yet">Tracks you submit will show up here with their review status.</Empty>}
       {mine && mine.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
           <table className="table contrib-table" data-testid="my-submissions">
             <thead><tr><th>Title</th><th>Artist</th><th>Status</th><th>Note</th><th>Submitted</th></tr></thead>
             <tbody>{mine.map((s) => (

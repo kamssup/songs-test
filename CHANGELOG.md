@@ -3,9 +3,28 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-14
 
 ### Changed
+- New look, after the "Echo" design: warm paper and brown ink with radio orange, mustard and pine teal, Fraunces titles and Work Sans text (both served by the app itself). The library sidebar is gone: a header carries the logo, search and section pills (Home, Library, Downloads); pages sit beside an **On air** card with the playing song, Up next, lyrics and credits; the player floats along the bottom. Album, playlist and artist pages open with a coloured band holding the cover and the main actions. Missing artwork shows a sunburst with initials instead of a grey square. A dark theme in the same palette.
+- Phones: a compact floating player above a five-tab bar (Home, Search, Library, Downloads, You); the queue opens as a sheet; the full-screen player keeps the volume slider (needed when the phone is a remote).
+- Light is the default theme. Accent colours from the old look move to radio orange.
+
+### Added
+- Downloads page: every song saved on the device, storage used, filter, Play all, Shuffle, Remove all, and downloads in progress.
+- Download buttons on albums, playlists, mixes, artists' popular songs and Liked Songs, with progress (also in the header) and cancel; "Download the rest" when some are saved; a marker on saved songs.
+- Offline listening that works: with no connection the app opens with the last account used on this device and plays downloaded songs from a local queue (play, pause, next, previous, seek, shuffle, repeat, queue). When the connection returns the queue and position are handed to the server and playback carries on.
+- The service worker caches the whole app (scripts, styles, fonts) on install, so a fresh install opens offline.
+- Save files: "Save file to this device" on any song, and albums, playlists and Liked Songs as a ZIP, named "Artist - Title". Admin > Settings can turn this off for listeners.
+- Shuffle buttons on album, playlist, mix, artist and Liked Songs pages; "Shuffle all songs" when nothing is playing; G then D goes to Downloads.
+
+### Fixed
+- The server ran out of threads with a few devices open (each keeps a live-update stream), freezing the site. It now uses 64 threads by default (`GSONGS_THREADS`).
+- Songs uploaded without an artist tag produced empty links to `/artist/null`; they now read "Unknown artist".
+- Accessibility: progress bars in Admin > Jobs have names, sideways-scrolling tables can be reached with the keyboard, the Devices button's name matches its label, and anything scrolled into view stops clear of the floating player.
+- Browser tests no longer stop half way (the test server lifted the sign-up limit) and no longer depend on upload order.
+
+### Earlier changes in this release
 - Uploads are no longer converted. Each song is stored exactly as uploaded, its tags, cover and volume level are read with mutagen, and it plays within a second. A 5.5-minute song used to take about 23 seconds of ffmpeg work on 4 cores; now it takes well under one. Streams use the uploaded file with range requests.
 - Conversion with ffmpeg is now an opt-in setting for stronger servers (Admin > Settings > Audio files > Convert uploads with ffmpeg). While it is off, the streaming quality setting and the Reconvert buttons are hidden, and ffmpeg is not needed at all.
 - Familiar layout, drawn from scratch with Gaia Songs' own colours and icons: a near-black canvas, flat player bar, a Now playing side panel on PC (cover, artist, credits, next in queue) beside the queue, filter chips on Home, and a flat bottom tab bar on phones.

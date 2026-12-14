@@ -25,8 +25,13 @@ export async function api(path, { method = 'GET', body, form, signal, headers = 
     res = await fetch(path, opts);
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
+    window.dispatchEvent(new CustomEvent('gs:network', { detail: false }));
+    throw new ApiError(0, 'network', "You're offline or the server can't be reached. Downloaded songs still play.");
   }
+  // Behind a proxy a stopped server answers 502/503/504: treat that like no connection.
+  const down = res.status === 502 || res.status === 503 || res.status === 504;
+  window.dispatchEvent(new CustomEvent('gs:network', { detail: !down }));
+  if (down && !raw) throw new ApiError(0, 'network', "The server can't be reached right now. Downloaded songs still play.");
   if (raw) return res;
   const ct = res.headers.get('content-type') || '';
   let data = null;

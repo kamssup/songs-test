@@ -1,7 +1,8 @@
 // Device sync (Spotify-Connect style). The server holds authoritative state; only the active device plays audio.
 import { createStore } from '../lib/store';
 import { get, post, patch } from '../lib/api';
-import { settingsStore, toast, toastError, announce } from '../lib/stores';
+import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
+import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
 import { ShuffleBag, peekNextIndex, nextIndex } from './queue';
 import { livePosition, tsToMs, backoffMs } from './sync-math';
@@ -9,6 +10,7 @@ import { updateMediaSession, bindMediaActions, setMediaPosition } from './medias
 
 export const playerStore = createStore({
   deviceId: null, deviceName: '', connected: false, state: null, devices: [], blocked: false, buffering: false, skew: 0, sleep: null, ready: false,
+  local: false, // offline: this device plays downloaded songs on its own until the server is back
 });
 const ps = () => playerStore.get();
 const LSget = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -77,6 +79,7 @@ export function applyState(raw, { local = false } = {}) {
   const old = ps().state;
   if (!local && typeof st.version === 'number' && old && typeof old.version === 'number' && st.version < old.version) return;
   playerStore.set({ state: st, devices: st.devices || ps().devices });
+  remember((st.queue || []).map((e) => e.track));
   lastVersion = st.version ?? lastVersion;
   reconcile(old, st);
   if (!old || old.track?.id !== st.track?.id) {
@@ -126,6 +129,7 @@ function logPlay(track, ms, completed) {
 
 // ---------------------------------------------------------------- commands
 export async function cmd(name, args = {}) {
+  if (ps().local) return localCmd(name, args);
   const { deviceId } = ps();
   if (!deviceId) { toast('Player is still starting. Try again in a moment.'); return null; }
   try {
@@ -133,10 +137,137 @@ export async function cmd(name, args = {}) {
     if (r && (r.state || r.queue || 'is_playing' in r)) applyState(r);
     return r;
   } catch (e) {
+    if (e && e.status === 0) { enterLocal(); return localCmd(name, args); }
     toastError(e);
     resync();
     return null;
   }
+}
+
+// ---------------------------------------------------------------- offline (local) playback
+// Every track object the app has shown, so an offline "play" with track ids can find the songs.
+const known = new Map();
+function remember(list) { (list || []).forEach((t) => { if (t && t.id != null) known.set(t.id, t); }); }
+const playable = (t) => !!t && (isDownloaded(t.id) || getEngine().track?.id === t.id);
+let qn = 0;
+const entry = (t) => ({ qid: `local-${Date.now().toString(36)}-${qn++}`, track: t, source: 'local' });
+function emptyState(me) {
+  return { active_device_id: me, track: null, position_ms: 0, server_ts: nowServer(), is_playing: false, volume: 70, shuffle: false, repeat: 'off',
+    queue: [], queue_index: -1, context: null, devices: [], version: 0 };
+}
+function enterLocal() {
+  if (ps().local) return;
+  const me = ps().deviceId || LSget('gs.device') || 'this-device';
+  const old = ps().state;
+  const mine = old && old.active_device_id === me;
+  const eng = getEngine();
+  const st = old ? { ...old, active_device_id: me, is_playing: mine ? !!old.is_playing : false, position_ms: mine && eng.track ? eng.getPosition() : old.position_ms || 0, server_ts: nowServer() } : emptyState(me);
+  st.devices = [{ id: me, name: ps().deviceName || guessDevice().name, type: guessDevice().type, online: true, volume: st.volume ?? 70, active: true }];
+  playerStore.set({ local: true, deviceId: me, state: st, devices: st.devices, connected: false, ready: true });
+  setOnline(false);
+  addListeners();
+  toast("You're offline. Downloaded songs keep playing on this device.");
+  scheduleReconnect();
+}
+function setLocal(p) {
+  const old = ps().state || emptyState(ps().deviceId);
+  const next = { ...old, ...p, server_ts: nowServer() };
+  playerStore.set({ state: next });
+  reconcile(old, next);
+  if (old.track?.id !== next.track?.id || old.is_playing !== next.is_playing) updateMediaSession(next.track, next.is_playing);
+  return next;
+}
+function localCmd(name, a = {}) {
+  const s = ps().state || emptyState(ps().deviceId);
+  const q = s.queue || [];
+  const idx = s.queue_index ?? -1;
+  const eng = getEngine();
+  const pos = () => (eng.track ? eng.getPosition() : s.position_ms || 0);
+  const go = (i) => (i == null || !q[i] ? null : setLocal({ queue_index: i, track: q[i].track, position_ms: 0, is_playing: true }));
+  const step = (dir) => {
+    // skip songs that are not on this device
+    for (let k = 1; k <= q.length; k++) {
+      let i = idx + dir * k;
+      if (s.repeat === 'all') i = (i + q.length) % q.length; else if (i < 0 || i >= q.length) return null;
+      if (playable(q[i].track)) return i;
+    }
+    return null;
+  };
+  switch (name) {
+    case 'play': {
+      const asked = (a.track_ids || []).map((id) => known.get(id)).filter(Boolean);
+      if (!asked.length) { toast("You're offline. Open Downloads to play the songs saved on this device."); return null; }
+      const list = asked.filter(playable);
+      if (!list.length) { toast("That song isn't downloaded, so it can't play offline."); return null; }
+      const want = asked[a.index || 0];
+      const i = Math.max(0, list.findIndex((t) => t.id === want?.id));
+      return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: a.position_ms || 0, is_playing: true, context: a.context || null });
+    }
+    case 'pause': return setLocal({ is_playing: false, position_ms: pos() });
+    case 'resume': return s.track ? setLocal({ is_playing: true, position_ms: pos() }) : null;
+    case 'toggle': return s.track ? setLocal({ is_playing: !s.is_playing, position_ms: pos() }) : null;
+    case 'next': { const i = step(1); if (i == null) { setLocal({ is_playing: false }); return null; } return go(i); }
+    case 'prev': { const i = step(-1); return i == null ? setLocal({ position_ms: 0 }) : go(i); }
+    case 'seek': return setLocal({ position_ms: a.position_ms || 0 });
+    case 'volume': {
+      const v = a.value ?? s.volume;
+      eng.setVolume(v / 100);
+      return setLocal({ volume: v, devices: (s.devices || []).map((d) => ({ ...d, volume: v })) });
+    }
+    case 'shuffle': return setLocal({ shuffle: !!a.value });
+    case 'repeat': return setLocal({ repeat: a.value || 'off' });
+    case 'queue_add': {
+      const add = (a.track_ids || []).map((id) => known.get(id)).filter(playable).map(entry);
+      if (!add.length) { toast("Only downloaded songs can be queued while offline."); return null; }
+      const at = a.next ? idx + 1 : q.length;
+      return setLocal({ queue: [...q.slice(0, at), ...add, ...q.slice(at)] });
+    }
+    case 'queue_remove': {
+      const at = q.findIndex((e) => e.qid === a.qid);
+      if (at < 0 || at === idx) return null;
+      return setLocal({ queue: q.filter((e) => e.qid !== a.qid), queue_index: at < idx ? idx - 1 : idx });
+    }
+    case 'queue_move': {
+      const from = q.findIndex((e) => e.qid === a.qid);
+      if (from < 0) return null;
+      const n = q.slice(); const [x] = n.splice(from, 1); n.splice(a.to_index, 0, x);
+      const cur = q[idx]?.qid;
+      return setLocal({ queue: n, queue_index: Math.max(0, n.findIndex((e) => e.qid === cur)) });
+    }
+    case 'queue_clear': return setLocal({ queue: q[idx] ? [q[idx]] : [], queue_index: q[idx] ? 0 : -1 });
+    case 'transfer': toast("You're offline: playback stays on this device."); return null;
+    default: return null;
+  }
+}
+
+// Back online: hand the offline queue and position to the server, then carry on as usual.
+let reconnectTimer2 = null;
+function scheduleReconnect() {
+  clearInterval(reconnectTimer2);
+  reconnectTimer2 = setInterval(() => { if (navigator.onLine !== false) tryLeaveLocal(); }, 15000);
+}
+let leaving = false;
+async function tryLeaveLocal() {
+  if (!ps().local || leaving) return;
+  leaving = true;
+  try {
+    await register();
+    const s = ps().state;
+    const eng = getEngine();
+    playerStore.set({ local: false });
+    clearInterval(reconnectTimer2);
+    setOnline(true);
+    if (s && s.track && s.queue?.length) {
+      const r = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId,
+        track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0 });
+      if (r) applyState(r, { local: true });
+      if (!s.is_playing) await cmd('pause');
+    }
+    connect();
+    if (!hb) startTimers();
+    await resync();
+    toast('Back online');
+  } catch { /* still offline */ } finally { leaving = false; }
 }
 function optimistic(p) { patchState({ ...p, server_ts: nowServer() }); reconcile(ps().state, ps().state); }
 
@@ -244,14 +375,26 @@ export function playTarget() {
 
 export function playTracks(tracks, index = 0, context = null) {
   if (!tracks || !tracks.length) return;
+  remember(tracks);
+  if (ps().local) return localCmd('play', { track_ids: tracks.map((t) => t.id), index, context });
   const target = playTarget();
   const base = { target_device_id: target };
   if (context && context.id != null && context.type) return cmd('play', { ...base, context: { type: context.type, id: context.id }, index, track_ids: undefined });
   const lo = Math.max(0, index - 50), hi = Math.min(tracks.length, index + 450);
   return cmd('play', { ...base, track_ids: tracks.slice(lo, hi).map((t) => t.id), index: index - lo, context: context || undefined });
 }
-export function playContext(type, id, index = 0, title) {
+/** Play an album, playlist, artist... by reference. `tracks` (when the page has them) lets it work offline too. */
+export function playContext(type, id, index = 0, title, tracks) {
+  if (tracks && tracks.length) remember(tracks);
+  if (ps().local) return localCmd('play', { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
   return cmd('play', { target_device_id: playTarget(), context: { type, id, title }, index });
+}
+/** Shuffle a list of tracks (used for "Shuffle" buttons): turns shuffle on and starts at a random song. */
+export async function shuffleTracks(tracks, context = null) {
+  if (!tracks || !tracks.length) return;
+  const i = Math.floor(Math.random() * tracks.length);
+  await playTracks(tracks, i, context);
+  if (!ps().state?.shuffle) toggleShuffle();
 }
 export function playTrackNow(track) { return playTracks([track], 0); }
 export function transferTo(id) { setRemote(id); return cmd('transfer', { target_device_id: id }); }
@@ -276,9 +419,10 @@ export function currentPosition() {
 }
 
 // ---------------------------------------------------------------- realtime
-let es = null, attempt = 0, lastEvent = 0, watchdog = null, hb = null, repTimer = null, reconnectTimer = null, started = false;
+let es = null, attempt = 0, lastEvent = 0, watchdog = null, hb = null, repTimer = null, reconnectTimer = null, started = false, listenersOn = false;
 
 export async function resync() {
+  if (ps().local) return;
   try { const s = await get('/api/player/state'); applyState(s); } catch { /* offline */ }
 }
 
@@ -346,6 +490,7 @@ function connect() {
   es.onerror = () => {
     es.close(); es = null;
     playerStore.set({ connected: false });
+    if (ps().local) return;
     reconnectTimer = setTimeout(async () => { try { await register(); } catch { /* retry */ } connect(); }, backoffMs(attempt++, 1000, 20000));
   };
 }
@@ -400,7 +545,7 @@ function setMediaPositionThrottled(pos, dur) {
 export function reportNow(extra = {}) {
   const eng = getEngine();
   const { deviceId } = ps();
-  if (!deviceId || !isActive()) return;
+  if (!deviceId || !isActive() || ps().local) return;
   const body = { device_id: deviceId, cmd: 'report', position_ms: eng.getPosition(), is_playing: eng.playing, track_id: eng.track?.id, ...extra };
   post('/api/player/command', body).then((r) => { if (r && (r.queue || r.state)) applyState(r); }).catch(() => {});
 }
@@ -412,30 +557,42 @@ export function setSleep(kind) {
   else toast('Sleep timer off');
 }
 
+let wired = false;
 export async function startPlayer() {
   if (started) return;
   started = true;
   try {
-    wireEngine();
+    if (!wired) { wireEngine(); wired = true; }
     await register();
     connect();
     await resync();
   } catch (e) {
+    if (e && e.status === 0) { enterLocal(); return; } // no server: play downloads on this device
     started = false;
     toastError(e);
     return;
   }
   playerStore.set({ ready: true });
+  startTimers();
+}
+function startTimers() {
+  clearInterval(hb); clearInterval(repTimer); clearInterval(watchdog);
   hb = setInterval(async () => {
+    if (ps().local) return;
     const eng = getEngine();
     try {
       await post(`/api/devices/${ps().deviceId}/heartbeat`, isActive() ? { position_ms: eng.getPosition(), playing: eng.playing } : {});
     } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
   }, 8000);
-  repTimer = setInterval(() => { if (isActive() && getEngine().playing) reportNow(); }, 5000);
-  watchdog = setInterval(() => { if (es && Date.now() - lastEvent > 30000) { es.close(); es = null; playerStore.set({ connected: false }); connect(); } }, 5000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resync(); });
-  window.addEventListener('online', () => { connect(); });
+  repTimer = setInterval(() => { if (!ps().local && isActive() && getEngine().playing) reportNow(); }, 5000);
+  watchdog = setInterval(() => { if (!ps().local && es && Date.now() - lastEvent > 30000) { es.close(); es = null; playerStore.set({ connected: false }); connect(); } }, 5000);
+  addListeners();
+}
+function addListeners() {
+  if (listenersOn) return;
+  listenersOn = true;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (ps().local) tryLeaveLocal(); else resync(); } });
+  window.addEventListener('online', () => { if (ps().local) tryLeaveLocal(); else connect(); });
   // unlock audio on first gesture (autoplay policy)
   const unlock = () => { const a = getEngine().els[0]; if (!a.src) { a.muted = true; a.play().catch(() => {}); a.pause(); a.muted = false; } window.removeEventListener('pointerdown', unlock); };
   window.addEventListener('pointerdown', unlock, { once: true });
@@ -443,8 +600,11 @@ export async function startPlayer() {
 
 export function stopPlayer() {
   started = false;
+  clearInterval(reconnectTimer2);
+  playerStore.set({ local: false });
   if (es) es.close(); es = null;
   clearInterval(hb); clearInterval(repTimer); clearInterval(watchdog);
+  hb = null;
   getEngine().stop();
   if (ps().deviceId) post(`/api/devices/${ps().deviceId}/heartbeat`, {}).catch(() => {});
   playerStore.set({ state: null, connected: false, ready: false, devices: [] });

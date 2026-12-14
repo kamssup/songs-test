@@ -26,7 +26,7 @@ export default function Submissions() {
           const items = toList(d, 'submissions');
           if (!items.length) return <Empty icon="upload" title="No submissions">Nothing is waiting in this view.</Empty>;
           return (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
               <table className="table" data-testid="submissions-table">
                 <thead><tr><th>Title</th><th>Artist</th><th>Submitted by</th><th>Status</th><th>When</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>

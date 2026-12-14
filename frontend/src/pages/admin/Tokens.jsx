@@ -56,7 +56,7 @@ export default function Tokens() {
           const items = toList(d, 'tokens');
           if (!items.length) return <Empty icon="key" title="No tokens yet">Tokens let scripts and agents use the /api/v1 API.</Empty>;
           return (
-            <div className="table-wrap"><table className="table" data-testid="tokens-table">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)"><table className="table" data-testid="tokens-table">
               <thead><tr><th>Name</th><th>Scopes</th><th>Created</th><th>Last used</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{items.map((t) => (
                 <tr key={t.id}>

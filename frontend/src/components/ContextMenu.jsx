@@ -5,7 +5,7 @@ import { isLiked, toggleLike } from '../lib/likes';
 import { addToQueue } from '../player/sync';
 import { go } from '../lib/nav';
 import Icon from './Icon';
-import { downloadTrack, isDownloaded, removeDownload } from '../lib/offline';
+import { downloadTrack, isDownloaded, removeDownload, offlineSupported } from '../lib/offline';
 import { toast, toastError } from '../lib/stores';
 import { del } from '../lib/api';
 
@@ -46,7 +46,15 @@ export function trackMenuItems(track, ctx = {}) {
   if (track.album) items.push({ label: 'Go to album', icon: 'album', onClick: () => go(`/album/${track.album.id}`) });
   items.push({ hr: true });
   if (isDownloaded(track.id)) items.push({ label: 'Remove download', icon: 'offline', onClick: () => removeDownload(track.id).then(() => toast('Download removed')) });
-  else items.push({ label: 'Download for offline', icon: 'download', onClick: async () => { try { toast('Downloading…'); await downloadTrack(track, undefined); toast('Available offline'); } catch (e) { toastError(e); } } });
+  else if (offlineSupported()) items.push({ label: 'Download for offline', icon: 'download', onClick: async () => { try { toast('Downloading…'); await downloadTrack(track, undefined); toast(`"${track.title}" is ready offline`, 'success'); } catch (e) { toastError(e); } } });
+  const cfg = authStore.get().config || {};
+  if (user && (user.role === 'admin' || cfg.downloads !== false)) {
+    items.push({ label: 'Save file to this device', icon: 'save', onClick: () => {
+      const a = document.createElement('a');
+      a.href = `/api/tracks/${track.id}/download`; a.download = '';
+      document.body.appendChild(a); a.click(); a.remove();
+    } });
+  }
   items.push({ label: 'Track info', icon: 'info', onClick: () => openDialog('trackInfo', { track }) });
   if (user && user.role === 'admin') items.push({ label: 'Edit in admin', icon: 'edit', onClick: () => go(`/admin/tracks?edit=${track.id}`) });
   return items;

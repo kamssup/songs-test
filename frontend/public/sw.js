@@ -1,17 +1,30 @@
-/* Gaia Songs service worker: caches the app shell ONLY. It never touches /api, streams, covers or any
-   non-GET request; those always go straight to the network. */
-const VERSION = 'gs-shell-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
+/* Gaia Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
+   connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
+   always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
+const VERSION = 'gs-shell-v2';
+const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/fonts/fraunces-normal-latin.woff2', '/fonts/worksans-normal-latin.woff2'];
+
+// The built scripts and styles have hashed names: read them from the page so a fresh install works offline at once.
+async function precache() {
+  const c = await caches.open(VERSION);
+  await c.addAll(SHELL);
+  try {
+    const html = await (await fetch('/', { cache: 'no-store' })).text();
+    const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    await c.addAll([...new Set(assets)]);
+  } catch { /* cached on first use instead */ }
+}
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(precache().then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('gs-shell-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 function isShellAsset(url) {
-  return url.pathname.startsWith('/assets/') || SHELL.includes(url.pathname);
+  return url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/') || SHELL.includes(url.pathname);
 }
 
 self.addEventListener('fetch', (e) => {

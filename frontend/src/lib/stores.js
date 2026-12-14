@@ -4,37 +4,65 @@ import { get, put, post, setServerTranscodes } from './api';
 const LS = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const LSset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
 
+// ---- connection
+// `online` is false while the server cannot be reached (no network, server down). The app then keeps working
+// with what is on this device: the last signed-in account and downloaded songs.
+export const netStore = createStore({ online: true });
+export function setOnline(v) { if (netStore.get().online !== v) netStore.set({ online: v }); }
+if (typeof window !== 'undefined') {
+  window.addEventListener('gs:network', (e) => setOnline(!!e.detail));
+  window.addEventListener('offline', () => setOnline(false));
+}
+
 // ---- auth
-export const authStore = createStore({ loaded: false, user: null, config: { registration: false, google: false, setup_needed: false } });
+const ME_KEY = 'gs.me';
+export const authStore = createStore({ loaded: false, user: null, config: { registration: false, google: false, setup_needed: false, downloads: true } });
 export async function loadAuth() {
-  try { const c = await get('/api/auth/config'); setServerTranscodes(c.transcoding !== false); authStore.set({ config: c }); } catch { /* ignore */ }
+  try {
+    const c = await get('/api/auth/config');
+    setServerTranscodes(c.transcoding !== false);
+    authStore.set({ config: { ...authStore.get().config, ...c } });
+    LSset('gs.config', c);
+  } catch {
+    const c = LS('gs.config', null);
+    if (c) { setServerTranscodes(c.transcoding !== false); authStore.set({ config: { ...authStore.get().config, ...c } }); }
+  }
   try {
     const r = await get('/api/me');
+    LSset(ME_KEY, r.user);
     authStore.set({ user: r.user, loaded: true });
     loadServerSettings();
-  } catch {
-    authStore.set({ user: null, loaded: true });
+  } catch (e) {
+    // No connection: open with the account last used on this device so downloads still play.
+    const cached = e && e.status === 0 ? LS(ME_KEY, null) : null;
+    if (!cached) { try { localStorage.removeItem(ME_KEY); } catch { /* ignore */ } }
+    authStore.set({ user: cached, loaded: true });
   }
 }
 export async function refreshMe() {
   const r = await get('/api/me');
+  LSset(ME_KEY, r.user);
   authStore.set({ user: r.user });
   return r.user;
 }
 export async function logout() {
   try { await post('/api/auth/logout'); } catch { /* ignore */ }
+  try { localStorage.removeItem(ME_KEY); } catch { /* ignore */ }
   authStore.set({ user: null });
 }
 
 // ---- settings (local first, mirrored to /api/settings)
 export const SETTING_DEFAULTS = {
-  theme: 'dark', accent: '#2dd4bf', density: 'comfortable', crossfade: 0, gapless: true,
+  theme: 'light', accent: '#e2622b', density: 'comfortable', crossfade: 0, gapless: true,
   normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false,
 };
 export const ACCENTS = [
-  ['Gaia teal', '#2dd4bf'], ['Sky', '#38bdf8'], ['Violet', '#a78bfa'], ['Rose', '#fb7185'], ['Amber', '#fbbf24'], ['Lime', '#a3e635'],
+  ['Radio orange', '#e2622b'], ['Mustard', '#e9b44c'], ['Pine teal', '#2f8f87'], ['Plum', '#9b4f86'], ['Brick', '#c2452d'], ['Night blue', '#4b67c4'],
 ];
-export const settingsStore = createStore({ ...SETTING_DEFAULTS, ...LS('gs.settings', {}) });
+// Accents from the old dark look: moved to the radio orange so the new palette reads well.
+const OLD_ACCENTS = new Set(['#2dd4bf', '#38bdf8', '#a78bfa', '#fb7185', '#fbbf24', '#a3e635']);
+const migrate = (s) => (s && OLD_ACCENTS.has(String(s.accent).toLowerCase()) ? { ...s, accent: SETTING_DEFAULTS.accent } : s);
+export const settingsStore = createStore(migrate({ ...SETTING_DEFAULTS, ...LS('gs.settings', {}) }));
 let saveTimer;
 export function updateSettings(patch, { remote = true } = {}) {
   settingsStore.set(patch);
@@ -51,7 +79,7 @@ async function loadServerSettings() {
     if (blob && typeof blob === 'object') {
       const clean = {};
       Object.keys(SETTING_DEFAULTS).forEach((k) => { if (blob[k] !== undefined) clean[k] = blob[k]; });
-      if (Object.keys(clean).length) { settingsStore.set(clean); LSset('gs.settings', settingsStore.get()); }
+      if (Object.keys(clean).length) { settingsStore.set(migrate({ ...settingsStore.get(), ...clean })); LSset('gs.settings', settingsStore.get()); }
     }
   } catch { /* ignore */ }
 }
@@ -62,10 +90,12 @@ export function applyTheme() {
   r.dataset.theme = dark ? 'dark' : 'light';
   r.dataset.density = s.density;
   r.style.setProperty('--accent', s.accent);
-  const ink = luminance(s.accent) > 0.4 ? '#04201c' : '#ffffff';
+  // Text on the accent: whichever of cream or dark brown reads better (WCAG contrast), so any accent stays legible.
+  const L = luminance(s.accent);
+  const ink = (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0592) ? '#fffaf0' : '#1f150f';
   r.style.setProperty('--accent-ink', ink);
   const m = document.querySelector('meta[name=theme-color]');
-  if (m) m.content = dark ? '#0b0f0e' : '#e9eeec';
+  if (m) m.content = dark ? '#1c1511' : '#f3e7d3';
 }
 function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);

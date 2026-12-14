@@ -40,14 +40,18 @@ export const isDownloaded = (id) => !!meta[id];
 export const listDownloads = () => snapshot.list;
 export async function usageBytes() { return Object.values(meta).reduce((s, m) => s + (m.bytes || 0), 0); }
 
-export async function downloadTrack(track, quality) {
+export async function downloadTrack(track, quality, { signal } = {}) {
   if (!hasCaches()) throw new Error('Offline storage is not available in this browser.');
   const q = resolveQuality(quality || settingsStore.get().quality || 'high');
   const capBytes = (Number(settingsStore.get().offlineCap) || 2048) * 1024 * 1024;
   const existing = meta[track.id] ? meta[track.id].bytes || 0 : 0;
   const used = (await usageBytes()) - existing;
-  const res = await fetch(streamUrl(track.id, q), { credentials: 'same-origin' });
-  if (!res.ok) throw new Error('Could not download this track.');
+  let res;
+  try { res = await fetch(streamUrl(track.id, q), { credentials: 'same-origin', signal }); } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    throw new Error("Can't download while offline.");
+  }
+  if (!res.ok) throw new Error(`Could not download "${track.title}".`);
   const type = res.headers.get('content-type') || 'audio/mpeg';
   const declared = Number(res.headers.get('content-length')) || 0;
   if (declared && used + declared > capBytes) { try { await res.body?.cancel(); } catch { /* ignore */ } throw new Error('Offline storage cap reached'); }
@@ -75,6 +79,7 @@ export async function downloadTrack(track, quality) {
   return meta[track.id];
 }
 
+/** Older one-shot helper, kept for callers outside the manager. */
 export async function downloadMany(tracks, quality, onProgress) {
   let done = 0, failed = 0, error = null;
   for (const t of tracks) {
@@ -144,3 +149,65 @@ export function useDownloads() {
   const usage = snap.list.reduce((s, m) => s + (m.bytes || 0), 0);
   return { list: snap.list, usage, isDownloaded };
 }
+
+// ---------------------------------------------------------------- download manager
+// Album, playlist and Liked Songs downloads run one song at a time in the background, show progress anywhere in
+// the app and can be cancelled. Jobs are keyed by collection ('album:12', 'playlist:4', 'likes').
+let jobs = {};
+const jobSubs = new Set();
+let jobSnap = { jobs };
+function setJob(key, patch) {
+  jobs = { ...jobs, [key]: patch ? { ...(jobs[key] || {}), ...patch } : undefined };
+  if (!patch) delete jobs[key];
+  jobSnap = { jobs };
+  jobSubs.forEach((f) => f());
+}
+const jobSubscribe = (f) => { jobSubs.add(f); return () => jobSubs.delete(f); };
+export function useDownloadJobs() { return useSyncExternalStore(jobSubscribe, () => jobSnap, () => jobSnap).jobs; }
+export const getJob = (key) => jobs[key];
+
+/** How much of a list of tracks is saved on this device: {saved, total, state:'none'|'some'|'all'}. */
+export function savedState(tracks) {
+  const total = tracks ? tracks.length : 0;
+  const saved = total ? tracks.filter((t) => t && meta[t.id]).length : 0;
+  return { saved, total, state: !total || !saved ? 'none' : saved === total ? 'all' : 'some' };
+}
+
+/**
+ * Download a collection. `load` returns the tracks (it may fetch every page of a playlist). Resolves with
+ * {done, failed, cancelled, error}. Starting a key that is already running returns the running job.
+ */
+const running = {};
+export function downloadCollection(key, label, load, quality) {
+  if (running[key]) return running[key].promise;
+  const ac = new AbortController();
+  const run = (async () => {
+    setJob(key, { key, label, done: 0, total: 0, failed: 0, state: 'running', error: null });
+    let list;
+    try { list = (await load()).filter(Boolean); } catch (e) {
+      setJob(key, { state: 'error', error: (e && e.message) || 'Could not load the songs.' });
+      return { done: 0, failed: 0, cancelled: false, error: e };
+    }
+    const todo = list.filter((t) => !meta[t.id]);
+    setJob(key, { total: list.length, done: list.length - todo.length });
+    let failed = 0, error = null;
+    for (const t of todo) {
+      if (ac.signal.aborted) break;
+      try { await downloadTrack(t, quality, { signal: ac.signal }); } catch (e) {
+        if (e && e.name === 'AbortError') break;
+        failed += 1; error = e;
+        if (e && e.message === 'Offline storage cap reached') break;
+        if (e && /offline/i.test(e.message || '')) break;
+      }
+      setJob(key, { done: (jobs[key]?.done || 0) + 1, failed });
+    }
+    const cancelled = ac.signal.aborted;
+    setJob(key, { state: cancelled ? 'cancelled' : error ? 'error' : 'done', failed, error: error ? error.message : null });
+    setTimeout(() => { if (jobs[key] && jobs[key].state !== 'running') setJob(key, null); }, cancelled ? 500 : 6000);
+    return { done: jobs[key]?.done || 0, failed, cancelled, error };
+  })().finally(() => { delete running[key]; });
+  running[key] = { promise: run, abort: () => ac.abort() };
+  return run;
+}
+export function cancelCollection(key) { running[key]?.abort(); }
+export async function removeTracks(tracks) { for (const t of tracks) if (t && meta[t.id]) await removeDownload(t.id); }

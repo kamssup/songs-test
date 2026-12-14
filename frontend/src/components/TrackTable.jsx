@@ -8,6 +8,7 @@ import { useStore } from '../lib/store';
 import { settingsStore } from '../lib/stores';
 import { useLiked, toggleLike } from '../lib/likes';
 import { openMenu, trackMenuItems } from './ContextMenu';
+import { useDownloads } from '../lib/offline';
 
 /**
  * Virtualised track table.
@@ -24,9 +25,9 @@ const COLS = {
 };
 const SM_HIDE = new Set(['artist', 'album', 'year', 'plays', 'added']);
 
-function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selected, onSelect, focused, ariaIndex, rowProps }) {
+function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selected, onSelect, focused, ariaIndex, rowProps, saved }) {
   const liked = useLiked(track);
-  const artists = track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : [];
+  const artists = (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).filter((a) => a && a.id != null && a.name);
   const showArtistSub = !cols.includes('artist');
   const menu = (e) => openMenu(e, trackMenuItems(track, ctx.menuCtx ? ctx.menuCtx(i, track) : {}));
   const cell = (c) => {
@@ -40,7 +41,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
         <div className="tt-c tt-main" role="gridcell" key={c}>
           {ctx.showCover && <Cover id={track.cover_id} color={track.color} size={96} />}
           <div className="ell" style={{ minWidth: 0 }}>
-            <div className="tt-title ell">{track.explicit && <span className="explicit" title="Explicit">E</span>}{track.title}{track.status && track.status !== 'published' && <span className="tag-draft" title="Only admins can see this song until it is published">{track.status === 'draft' || track.status === 'unpublished' ? 'Not published' : track.status}</span>}</div>
+            <div className="tt-title ell">{saved && <span className="saved" title="Downloaded: plays offline"><Icon name="download" size={12} /><span className="sr-only">Downloaded. </span></span>}{track.explicit && <span className="explicit" title="Explicit">E</span>}{track.title}{track.status && track.status !== 'published' && <span className="tag-draft" title="Only admins can see this song until it is published">{track.status === 'draft' || track.status === 'unpublished' ? 'Not published' : track.status}</span>}</div>
             {showArtistSub && <div className="tt-sub ell">{artists.map((a, k) => <React.Fragment key={a.id}>{k > 0 && ', '}<Link to={`/artist/${a.id}`}>{a.name}</Link></React.Fragment>)}</div>}
           </div>
         </div>);
@@ -91,6 +92,7 @@ export default function TrackTable({
   const [drop, setDrop] = useState(null);
   const dragFrom = useRef(null);
   const density = useStore(settingsStore, (s) => s.density);
+  const { isDownloaded } = useDownloads();
   const cur = useStore(playerStore, (s) => s.state?.track?.id);
   const playing = useStore(playerStore, (s) => !!s.state?.is_playing);
   const count = tracks ? tracks.length : total || 0;
@@ -144,7 +146,8 @@ export default function TrackTable({
     if (sc && w) {
       const off = w.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop + 36;
       const y = off + i * rowH;
-      if (y < sc.scrollTop + 40) sc.scrollTop = y - 60; else if (y + rowH > sc.scrollTop + sc.clientHeight) sc.scrollTop = y + rowH - sc.clientHeight + 10;
+      const head = (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sticky-top'), 10) || 0) + 40;
+      if (y < sc.scrollTop + head) sc.scrollTop = y - head - 20; else if (y + rowH > sc.scrollTop + sc.clientHeight) sc.scrollTop = y + rowH - sc.clientHeight + 10;
     }
     requestAnimationFrame(() => { const el = wrap.current?.querySelector(`[aria-rowindex="${i + 2}"]`); el && el.focus(); });
   };
@@ -172,12 +175,12 @@ export default function TrackTable({
     rows.push(
       <Row key={t.id + ':' + i} track={t} i={i} top={i * rowH} h={rowH} cols={cols} cur={cur === t.id} playing={playing}
         onPlay={onPlay} ctx={{ showCover, menuCtx }} reorder={reorderable} selected={sel === i} onSelect={(x) => { setSel(x); setFocusIdx(x); }}
-        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} />,
+        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} />,
     );
   }
   return (
     <div className="tt" ref={wrap} role="grid" aria-label="Tracks" aria-rowcount={count + 1} onKeyDown={onKey} data-testid="track-table">
-      <div className="tt-head" role="row" aria-rowindex={1} style={{ gridTemplateColumns: gridTemplate(cols), top: stickyTop }}>
+      <div className="tt-head" role="row" aria-rowindex={1} style={{ gridTemplateColumns: gridTemplate(cols) }}>
         {cols.map((c) => {
           const [label, , key] = COLS[c];
           const sortable = onSort && key;

@@ -57,6 +57,8 @@ const P = {
   offline: 'M5 12.5a10 10 0 0 1 3-2M2 8.8a15 15 0 0 1 4-2.6M9 16a5 5 0 0 1 6 0M12 20h.01M3 3l18 18',
   phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 18h.01',
   laptop: 'M5 5h14v10H5zM2 19h20',
+  save: 'M12 3v10M8 9l4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4',
+  radio: 'M3 9h18v11H3zM7 14.5a2 2 0 1 0 4 0 2 2 0 0 0-4 0M14 13h4M14 16h4M7 9l9-5',
   speaker: 'M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 8h.01M12 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
 const FILLED = new Set(['play', 'pause', 'next', 'prev', 'heart-fill']);
@@ -81,14 +83,16 @@ export function Equalizer({ playing = true }) {
   );
 }
 
-export function Logo({ size = 28, text = true }) {
+export function Logo({ size = 40, text = true }) {
+  // A little radio: the dial is the accent colour, the speaker grille is drawn in the text colour.
   return (
-    <span className="logo" aria-label="Gaia Songs">
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M4 27C3 13 12 4 28 4c0 15-8 24-24 23z" fill="var(--accent)" />
-        <path d="M9 22v-4M13 22v-8M17 22V10M21 22v-6" stroke="#04201c" strokeWidth="2.2" strokeLinecap="round" />
+    <span className="logo">
+      <svg className="dial" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="3" y="12" width="42" height="30" rx="8" fill="none" stroke="currentColor" strokeWidth="2.6" />
+        <circle cx="16" cy="27" r="7" fill="var(--mustard)" stroke="currentColor" strokeWidth="2.6" />
+        <path d="M28 22h11M28 27h11M28 32h7M14 12l14-9" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
       </svg>
-      {text && <span className="logo-text">Gaia Songs</span>}
+      {text ? <span className="logo-text">Gaia <em>songs</em></span> : <span className="sr-only">Gaia Songs</span>}
     </span>
   );
 }

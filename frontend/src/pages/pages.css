@@ -87,3 +87,12 @@
 .activity-ico { width: 32px; height: 32px; border-radius: 50%; background: var(--elev); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent-fg); }
 .activity-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .activity-time { font-size: 12px; white-space: nowrap; }
+
+/* phones: a setting's label on one line, its choices in a row underneath */
+@media (max-width: 759px) {
+  .set-row { align-items: flex-start; }
+  .set-row > .set-label { flex-basis: 100%; }
+  .set-row > .row, .set-row > div:not(.set-label), .set-row > .select { flex-basis: 100%; justify-content: flex-start; }
+  .set-row > .switch { margin-left: auto; }
+  .set-row:has(> .switch) > .set-label { flex-basis: auto; }
+}

@@ -3,32 +3,45 @@ import { test } from './fixtures.js';
 
 test.skip(!process.env.SHOTS, 'set SHOTS=1 (npm run screenshots)');
 const out = (n) => `screenshots/${n}.png`;
+const theme = (page, t) => page.request.put('/api/settings', { data: { theme: t }, headers: { 'X-Request': 'GaiaSongs' } });
 
 test('screenshots', async ({ page, loginAs }, ti) => {
   const phone = ti.project.name === 'phone';
   const sfx = phone ? '-phone' : '';
   await loginAs('admin@example.com');
+  await theme(page, 'light');
   await page.goto('/');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: out('home' + sfx) });
-  if (!phone) {
-    await page.goto('/library/albums').catch(() => {});
-    await page.locator('a[href*="/album/"]').first().click().catch(() => {});
+  // play an album: the floating player and the On air panel fill in
+  await page.goto('/library?tab=albums');
+  await page.locator('[data-testid=media-card] a.t').first().click();
+  await page.waitForTimeout(800);
+  await page.getByTestId('play-all').click();
+  await page.waitForTimeout(1500);
+  if (phone) {
+    await page.getByRole('button', { name: /Open now playing/ }).first().click();
     await page.waitForTimeout(800);
-    await page.locator('.main button.btn-play, .main .play-btn, .main [aria-label^="Play"]').first().click().catch(() => {});
-    await page.waitForTimeout(1200);
-    await page.screenshot({ path: out('player') });
-    await page.getByRole('button', { name: /device/i }).first().click().catch(() => {});
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: out('devices') });
+    await page.screenshot({ path: out('now-playing-phone') });
     await page.keyboard.press('Escape');
-    await page.goto('/admin');
-    await page.waitForTimeout(1200);
-    await page.screenshot({ path: out('admin') });
+    return;
   }
-  await page.goto('/settings');
-  await page.getByTestId('settings-theme').getByText('Light', { exact: true }).click();
-  await page.goto('/');
+  await page.screenshot({ path: out('player') });
+  await page.getByTestId('download-collection').click();
+  await page.waitForTimeout(2500);
+  await page.goto('/downloads');
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: out('home-light' + sfx) });
+  await page.screenshot({ path: out('downloads') });
+  await page.getByTestId('connect-btn').first().click();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: out('devices') });
+  await page.keyboard.press('Escape');
+  await page.goto('/admin');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: out('admin') });
+  await theme(page, 'dark');
+  await page.goto('/');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: out('home-dark') });
+  await theme(page, 'light');
 });

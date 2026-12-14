@@ -20,7 +20,7 @@ export default function Jobs() {
       {!err && !jobs && <SkeletonRows />}
       {jobs && !jobs.length && <Empty icon="clock" title="No jobs">Processing jobs appear here after uploads.</Empty>}
       {jobs && jobs.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
           <table className="table" data-testid="jobs-table">
             <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Progress</th><th>Target</th><th>Updated</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
@@ -37,7 +37,7 @@ export default function Jobs() {
                       {j.stalled && <div className="adm-err">No progress for {Math.round((j.quiet_s || 0) / 60)} min. The server retries stuck jobs on its own.</div>}
                       {j.error && <div className="adm-err">{String(j.error)}</div>}
                     </td>
-                    <td style={{ minWidth: 100 }}>{p != null && <div className="progress" role="progressbar" aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p}%` }} /></div>}</td>
+                    <td style={{ minWidth: 100 }}>{p != null && <div className="progress" role="progressbar" aria-label={`Progress of job ${j.id}`} aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p}%` }} /></div>}</td>
                     <td>{j.filename || j.title || (j.track_id ? `Track ${j.track_id}` : '')}</td>
                     <td>{ago(j.updated_at || j.created_at)}</td>
                     <td><div className="adm-actions">

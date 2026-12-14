@@ -24,7 +24,7 @@ export function Songs() {
   if (p.error && p.total === 0) return <ErrorState error={p.error} />;
   return (
     <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'artist', 'album', 'year', 'duration']}
-      sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover stickyTop={64}
+      sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover
       emptyMessage={p.total === 0 ? <Empty icon="album" title="No songs yet">Published songs will show up here.</Empty> : null} />
   );
 }

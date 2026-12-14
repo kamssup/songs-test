@@ -1,0 +1,43 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { get } from '../lib/api';
+import { parseLrc, activeLine } from '../player/lrc';
+import { seekTo } from '../player/sync';
+import { usePosition } from './PlayerParts';
+import { useMedia } from '../lib/hooks';
+
+/** Synced (LRC) or plain lyrics for a track. The current line follows playback; tap a line to jump there. */
+export default function Lyrics({ track, compact = false }) {
+  const [data, setData] = useState({ id: null, lrc: '', text: '', loading: true });
+  const pos = usePosition(150);
+  const box = useRef(null);
+  const manual = useRef(0);
+  const reduce = useMedia('(prefers-reduced-motion: reduce)');
+  useEffect(() => {
+    let live = true;
+    setData({ id: track.id, lrc: '', text: '', loading: true });
+    get(`/api/tracks/${track.id}/lyrics`).then((r) => { if (live) setData({ id: track.id, lrc: r?.lrc || '', text: r?.text || '', loading: false }); })
+      .catch(() => { if (live) setData({ id: track.id, lrc: '', text: '', loading: false }); });
+    return () => { live = false; };
+  }, [track.id]);
+  const lines = useMemo(() => parseLrc(data.lrc || (/\[\d+:\d+/.test(data.text) ? data.text : '')), [data]);
+  const idx = lines.length ? activeLine(lines, pos + 150) : -1;
+  useEffect(() => {
+    if (idx < 0 || !box.current || Date.now() - manual.current < 3000) return;
+    const el = box.current.children[idx];
+    if (el) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: reduce ? 'auto' : 'smooth' });
+  }, [idx, reduce]);
+  if (data.loading) return <div className="lyrics plain" aria-busy="true"><p>Loading lyrics…</p></div>;
+  if (lines.length) {
+    return (
+      <div className={`lyrics ${compact ? 'compact' : ''}`} ref={box} onWheel={() => { manual.current = Date.now(); }} onTouchMove={() => { manual.current = Date.now(); }} data-testid="lyrics-synced" aria-label="Synced lyrics" role="list">
+        {lines.map((l, i) => (
+          <p key={i} role="listitem" className={i === idx ? 'on' : ''} aria-current={i === idx ? 'true' : undefined} tabIndex={0} onClick={() => seekTo(l.t)} onKeyDown={(e) => { if (e.key === 'Enter') seekTo(l.t); }}>{l.text || '♪'}</p>
+        ))}
+      </div>
+    );
+  }
+  const plain = (data.text || '').trim();
+  if (plain) return <div className="lyrics plain" data-testid="lyrics-plain" ref={box} style={{ padding: '10vh 0' }}>{plain.split(/\r?\n/).map((l, i) => <p key={i}>{l || ' '}</p>)}</div>;
+  return <div className="lyrics plain" style={{ padding: 0, display: 'flex', alignItems: 'center' }}><p>No lyrics available for this track.</p></div>;
+}
+

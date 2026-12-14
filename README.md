@@ -12,7 +12,10 @@ A small, self-hosted music server and web player for music you have the right to
 
 ## Features
 
-- Library: albums, artists, genres, playlists (including smart playlists), likes, synced lyrics, fast full-text search.
+- A warm "radio" look (the Echo design): a header with search and section pills, the page beside an **On air** card (what's playing, Up next, lyrics, credits) and a floating player. Phones get a compact player above a bottom tab bar and a full-screen now playing view. Light (paper) and dark themes, six accent colours.
+- Library: albums, artists, genres, playlists (including smart playlists), likes, synced lyrics, fast full-text search. Play, Shuffle, Queue and Download on every album, playlist, mix and artist page.
+- **Downloads**: save an album, playlist, mix, Liked Songs or a single song on the device with one button (progress shows in the header and can be cancelled). The Downloads page lists them with the storage used, Play all and Shuffle, and works with no connection: the app opens offline and saved songs play, then the queue is handed back to the server when you're online again.
+- **Save files**: listeners can save a song file, or an album / playlist / Liked Songs as a ZIP, named "Artist - Title". Admins can switch this off (Admin > Settings).
 - Admin uploads: chunked and resumable. Each song is stored exactly as uploaded and plays within a second; title, artist, album, cover and volume level come from the file's own tags. No conversion runs, so a small server copes. On a stronger server you can turn on conversion with ffmpeg (Admin > Settings > Audio files) for AAC quality levels, loudness measuring and Opus or FLAC copies.
 - `/contribute`: any signed-in user can submit a track with rights details. Nothing is public until an admin reviews and approves it.
 - Accounts: email and password, optional Google sign-in, invites, password reset, per-device sessions.
@@ -21,9 +24,13 @@ A small, self-hosted music server and web player for music you have the right to
 - Agent API (`/api/v1`) with scoped bearer tokens for scripts and AI agents.
 - PWA, media-session controls and keyboard shortcuts.
 
-![Player](screenshots/player.png)
-![Devices](screenshots/devices.png)
-![Admin](screenshots/admin.png)
+| Player and On air panel | Downloads | Phone |
+|---|---|---|
+| ![Player](screenshots/player.png) | ![Downloads](screenshots/downloads.png) | ![Phone](screenshots/home-phone.png) |
+
+| Devices | Dark theme | Admin |
+|---|---|---|
+| ![Devices](screenshots/devices.png) | ![Dark](screenshots/home-dark.png) | ![Admin](screenshots/admin.png) |
 
 ## Quick start
 
@@ -64,6 +71,7 @@ All settings are environment variables. Put them in `/etc/gaia-songs.env` (syste
 | `GSONGS_SMTP_USER` / `GSONGS_SMTP_PASSWORD` | empty | SMTP credentials. |
 | `GSONGS_SMTP_FROM` | `gaia-songs@localhost` | From address. |
 | `GSONGS_WORKERS` | `2` | Background conversion workers. |
+| `GSONGS_THREADS` | `64` | Web server threads. Every open tab or phone keeps one live-update connection (one thread) open; raise this for many devices. |
 | `GSONGS_FFMPEG` / `GSONGS_FFPROBE` | found on `PATH` | Explicit binary paths. |
 
 ## Admin guide
@@ -120,12 +128,11 @@ Errors are always `{"error": "<code>", "message": "..."}`. Tokens have a per-min
 | S | Toggle shuffle |
 | R | Cycle repeat |
 | L | Like the current track |
-| Q | Open or close the queue |
+| Q | Show the queue (On air panel; a drawer on smaller screens) |
 | F | Open or close now playing |
 | / or Ctrl+K | Focus search |
-| G then H / L / S | Go to Home / Library / Search |
+| G then H / L / S / D | Go to Home / Library / Search / Downloads |
 | 0 to 9 | Jump to 0% to 90% of the track |
-| [ | Collapse or expand the sidebar |
 | ? | Show the shortcuts dialog |
 | Esc | Close menus, dialogs and panels |
 
@@ -194,7 +201,7 @@ Back up `data/gaia.db` first. See CHANGELOG.md.
 - Single process only. Realtime events live in memory, so run exactly one server process (waitress threads are fine, multiple workers are not). See docs/ARCHITECTURE.md.
 - SQLite: great for a household or small community, not a large public service.
 - Each user has at most 50 registered devices and a queue limit of 2000 tracks by default.
-- Offline downloads are an optional, per-track, browser-side feature (Cache API, capped by a setting, default 2 GB). They are stored per browser profile, are not synced between devices, and can be evicted by the browser under storage pressure. Downloaded tracks play without the network, but the library, search and remote control still need the server. Browsers differ (private windows and some iOS versions limit storage).
+- Offline downloads live in the browser (Cache API, capped by a setting, default 2 GB). They are stored per browser profile, are not synced between devices, and can be evicted by the browser under storage pressure. With no connection the app opens with the last signed-in account and plays downloaded songs from a local queue; browsing the library, search, likes and remote control need the server. Browsers differ (private windows and some iOS versions limit storage). The first visit has to be online so the app can cache itself.
 - No MCP server or open-licence catalogue importer is included; only folder and URL import (admin allowlist, rights details required).
 - Browser autoplay rules mean a newly opened tab may need one click before it can play.
 - iOS and Android background-audio limits above.
