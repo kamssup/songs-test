@@ -19,7 +19,7 @@ from pathlib import Path
 
 from flask import current_app, request
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ROOT = Path(__file__).resolve().parent
 log = logging.getLogger("gaia")
 
@@ -327,6 +327,7 @@ DEFAULT_SETTINGS = {
     "aac_bitrate_k": 256,
     "transcode_cache_mb": 2048,
     "allow_contribute": True,
+    "allow_downloads": True,       # listeners may save song files (single songs, album / playlist ZIPs)
     "max_queue": 2000,
 }
 

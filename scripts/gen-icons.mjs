@@ -40,7 +40,7 @@ function render(size, { maskable }) {
   const buf = Buffer.alloc(size * size * 4);
   const SS = 3;
   const scale = maskable ? 0.58 : 0.82; // glyph occupies this fraction of the canvas
-  const bg = [18, 18, 18], teal = [45, 212, 191], ink = [4, 32, 28];
+  const bg = [226, 98, 43], teal = [251, 243, 228], ink = [59, 42, 32];
   const radius = maskable ? 0 : size * 0.22;
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
     let r = 0, g = 0, b = 0, a = 0;

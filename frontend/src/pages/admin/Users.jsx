@@ -63,7 +63,7 @@ export default function Users() {
           const items = toList(d, 'users');
           if (!items.length) return <Empty icon="user" title="No users" />;
           return (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
               <table className="table" data-testid="users-table">
                 <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last seen</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
@@ -108,7 +108,7 @@ export default function Users() {
               const items = toList(d, 'invites');
               if (!items.length) return <Empty icon="key" title="No active invites" />;
               return (
-                <div className="table-wrap"><table className="table">
+                <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)"><table className="table">
                   <thead><tr><th>Invite</th><th>Status</th><th>Created</th><th><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>{items.map((i) => (
                     <tr key={i.id}>

@@ -1,18 +1,17 @@
 import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from './lib/store';
-import { authStore, loadAuth, uiStore, setUi } from './lib/stores';
+import { authStore, loadAuth, uiStore, setUi, netStore } from './lib/stores';
 import { setNavigate } from './lib/nav';
 import { startPlayer, stopPlayer, playerStore } from './player/sync';
 import { hashColor } from './lib/fmt';
 import { useMedia } from './lib/hooks';
-import Sidebar from './shell/Sidebar';
-import TopBar from './shell/TopBar';
+import Header from './shell/Header';
 import TabBar from './shell/TabBar';
 import ShortcutsDialog from './shell/ShortcutsDialog';
 import useHotkeys from './shell/useHotkeys';
 import PlayerBar from './components/PlayerBar';
-import QueuePanel from './components/QueuePanel';
+import OnAir from './components/OnAir';
 import NowPlaying from './components/NowPlaying';
 import DevicePicker from './components/DevicePicker';
 import ContextMenu from './components/ContextMenu';
@@ -30,6 +29,7 @@ import Stats from './pages/Stats';
 import Wrapped from './pages/Wrapped';
 import Activity from './pages/Activity';
 import Contribute from './pages/Contribute';
+import Downloads from './pages/Downloads';
 
 const AdminRoutes = lazy(() => import('./pages/admin/AdminRoutes'));
 
@@ -40,52 +40,55 @@ function NotFound() {
 function Shell() {
   const loc = useLocation();
   const user = useStore(authStore, (s) => s.user);
-  const collapsed = useStore(uiStore, (s) => s.sidebarCollapsed);
-  const sbw = useStore(uiStore, (s) => s.sidebarW);
   const rp = useStore(uiStore, (s) => s.rightPanel);
   const hdr = useStore(uiStore, (s) => s.headerColor);
   const shortcuts = useStore(uiStore, (s) => s.shortcutsOpen);
   const amb = useStore(playerStore, (s) => { const t = s.state?.track; return t ? (t.color || hashColor(String(t.album?.id ?? t.cover_id ?? t.id))) : null; });
-  const phone = useMedia('(max-width: 700px)');
+  const wide = useMedia('(min-width: 1180px)');
   const scroller = useRef(null);
   useHotkeys();
-  // The queue opens as a full sheet on phones; don't bring back a sheet left open in an earlier visit.
-  useEffect(() => { if (phone && uiStore.get().rightPanel) setUi({ rightPanel: null }); }, []); // eslint-disable-line
+  // Coming back online after opening the app offline: check the session again and pick up server state.
+  const online = useStore(netStore, (s) => s.online);
+  const wasOffline = useRef(!online);
+  useEffect(() => { if (online && wasOffline.current) loadAuth(); wasOffline.current = !online; }, [online]);
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [loc.pathname]);
   const isAdmin = user && user.role === 'admin';
-  // --amb: the playing track's artwork colour, used to tint the player, queue and page headers.
-  const style = { '--sb-w': `${collapsed ? 84 : sbw}px`, '--rp-w': rp ? '360px' : '0px', ...(amb ? { '--amb': amb } : {}) };
+  const roomy = loc.pathname.startsWith('/admin') || loc.pathname.startsWith('/wrapped');
+  const side = wide && !roomy;
+  const style = { ...(amb ? { '--amb': amb } : {}), ...(hdr ? { '--hdr': hdr } : {}) };
   return (
-    <div className={`app ${collapsed ? 'sb-collapsed' : ''} ${amb ? '' : 'no-track'}`} style={style}>
+    <div className={`app ${side ? 'with-side' : ''} ${amb ? '' : 'no-track'}`} style={style}>
       <a className="skip" href="#main">Skip to content</a>
-      <Sidebar />
-      <main className="main" id="main" tabIndex={-1}>
-        <div className="main-scroll" ref={scroller} style={{ '--hdr': hdr || 'transparent' }}>
-          <TopBar />
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/search" element={<Search />} />
-            <Route path="/library" element={<Library />} />
-            <Route path="/songs" element={<SongsPage />} />
-            <Route path="/liked" element={<Liked />} />
-            <Route path="/album/:id" element={<Album />} />
-            <Route path="/artist/:id" element={<Artist />} />
-            <Route path="/playlist/liked" element={<Navigate to="/liked" replace />} />
-            <Route path="/playlist/:id" element={<Playlist />} />
-            <Route path="/genre/:name" element={<Genre />} />
-            <Route path="/account" element={<Account />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/stats" element={<Stats />} />
-            <Route path="/wrapped" element={<Wrapped />} />
-            <Route path="/activity" element={<Activity />} />
-            <Route path="/contribute" element={<Contribute />} />
-            <Route path="/admin/*" element={isAdmin ? <Suspense fallback={<div className="page"><SkeletonRows /></div>}><AdminRoutes /></Suspense> : <div className="page"><Empty icon="shield" title="Admins only">You do not have access to this area.</Empty></div>} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+      <div className="main-scroll" ref={scroller}>
+        <Header />
+        <div className="frame">
+          <main className="main" id="main" tabIndex={-1}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<Search />} />
+              <Route path="/library" element={<Library />} />
+              <Route path="/songs" element={<SongsPage />} />
+              <Route path="/liked" element={<Liked />} />
+              <Route path="/downloads" element={<Downloads />} />
+              <Route path="/album/:id" element={<Album />} />
+              <Route path="/artist/:id" element={<Artist />} />
+              <Route path="/playlist/liked" element={<Navigate to="/liked" replace />} />
+              <Route path="/playlist/:id" element={<Playlist />} />
+              <Route path="/genre/:name" element={<Genre />} />
+              <Route path="/account" element={<Account />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/stats" element={<Stats />} />
+              <Route path="/wrapped" element={<Wrapped />} />
+              <Route path="/activity" element={<Activity />} />
+              <Route path="/contribute" element={<Contribute />} />
+              <Route path="/admin/*" element={isAdmin ? <Suspense fallback={<div className="page"><SkeletonRows /></div>}><AdminRoutes /></Suspense> : <div className="page"><Empty icon="shield" title="Admins only">You do not have access to this area.</Empty></div>} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </main>
+          {side && <OnAir />}
         </div>
-      </main>
-      {rp && phone && <div className="sheet-back" aria-hidden="true" onClick={() => setUi({ rightPanel: null })} />}
-      {rp && <QueuePanel />}
+      </div>
+      {!side && rp && <><div className="sheet-back" aria-hidden="true" onClick={() => setUi({ rightPanel: null })} /><OnAir sheet /></>}
       <PlayerBar><TabBar /></PlayerBar>
       <NowPlaying />
       <DevicePicker />

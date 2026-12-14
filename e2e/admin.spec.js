@@ -10,7 +10,7 @@ test.describe('admin upload and moderation', () => {
     await loginAs('admin@example.com');
     const title = `Uploaded Song ${stamp()}`;
     await page.goto('/admin/upload');
-    await expect(page.getByRole('heading', { name: 'Upload' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible();
     await axe(page);
     await page.getByTestId('upload-file-input').setInputFiles(uniqueAudio('upload-one.mp3'));
     const card = page.getByTestId('upload-list').locator('section.card').first();
@@ -58,7 +58,7 @@ test.describe('admin upload and moderation', () => {
     await page.getByTestId('upload-rights').check();
     await expect(page.getByTestId('upload-autopublish')).toBeChecked();
     await expect(batch.getByRole('status')).toHaveText(/go live/i);
-    await page.getByTestId('upload-file-input').setInputFiles([{ ...uniqueAudio('upload-one.mp3'), name: `a-${stamp()}.mp3` }, { ...uniqueAudio('upload-one.mp3'), name: `b-${stamp()}.mp3` }]);
+    await page.getByTestId('upload-file-input').setInputFiles([{ ...uniqueAudio('upload-one.mp3'), name: `zz-a-${stamp()}.mp3` }, { ...uniqueAudio('upload-one.mp3'), name: `zz-b-${stamp()}.mp3` }]);
     const cards = page.getByTestId('upload-list').locator('section.card');
     await expect(cards).toHaveCount(2);
     for (const i of [0, 1]) await expect(cards.nth(i).getByText('published', { exact: true })).toBeVisible({ timeout: 40000 });

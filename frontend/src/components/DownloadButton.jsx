@@ -1,0 +1,71 @@
+import React from 'react';
+import Icon from './Icon';
+import { useStore } from '../lib/store';
+import { authStore, toast, toastError } from '../lib/stores';
+import { cancelCollection, downloadCollection, offlineSupported, removeTracks, savedState, useDownloadJobs, useDownloads } from '../lib/offline';
+import { openMenu } from './ContextMenu';
+
+/** Can this person save song files (ZIP / single file)? Admins always can; listeners when the server allows it. */
+export function useCanSave() {
+  return useStore(authStore, (s) => !!s.user && (s.user.role === 'admin' || s.config?.downloads !== false));
+}
+
+function saveFile(href) {
+  const a = document.createElement('a');
+  a.href = href; a.download = '';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/**
+ * Offline download for a whole album / playlist / Liked Songs.
+ *  key: 'album:12'   label: shown while it runs   tracks: what is on the page (may be partial)
+ *  loadAll: async () => every track (for long lists that page in)   zip: URL of the server ZIP (optional)
+ */
+export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, compact = false }) {
+  useDownloads(); // re-render when downloads change
+  const job = useDownloadJobs()[dlKey];
+  const canSave = useCanSave();
+  if (!offlineSupported() && !(zip && canSave)) return null;
+  const st = savedState(tracks || []);
+  const running = job && job.state === 'running';
+  const start = async () => {
+    if (!offlineSupported()) return;
+    const r = await downloadCollection(dlKey, label, loadAll || (async () => tracks || []));
+    if (r.cancelled) toast('Download cancelled');
+    else if (r.error) toastError(r.error);
+    else toast(`${label} is ready offline`, 'success');
+  };
+  const menu = (e) => openMenu(e, [
+    ...(offlineSupported() && st.state !== 'all' ? [{ label: st.state === 'some' ? 'Download the rest' : 'Download for offline', icon: 'download', onClick: start }] : []),
+    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: () => removeTracks(tracks).then(() => toast('Downloads removed')) }] : []),
+    ...(zip && canSave ? [{ hr: true }, { label: 'Save files to this device (ZIP)', icon: 'save', onClick: () => { saveFile(zip); toast('Preparing the ZIP. Your browser will save it.'); } }] : []),
+  ], { anchor: true });
+
+  if (running) {
+    const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
+    return (
+      <button className={`dl-btn run ${compact ? 'compact' : ''}`} onClick={() => cancelCollection(dlKey)} data-testid="download-collection"
+        aria-label={`Downloading ${job.done} of ${job.total || '…'}. Cancel download`} style={{ '--p': `${pct}%` }}>
+        <span className="ring" aria-hidden="true" /><span className="dl-txt">{job.done}/{job.total || '…'}</span><Icon name="close" size={14} />
+      </button>
+    );
+  }
+  if (st.state === 'all') {
+    return (
+      <button className={`dl-btn done ${compact ? 'compact' : ''}`} onClick={menu} aria-haspopup="menu" data-testid="download-collection" aria-label="Downloaded. Download options">
+        <Icon name="check" size={16} /><span className="dl-txt">Downloaded</span>
+      </button>
+    );
+  }
+  return (
+    <span className="dl-group">
+      {offlineSupported() && (
+        <button className={`dl-btn ${compact ? 'compact' : ''}`} onClick={start} data-testid="download-collection"
+          aria-label={st.state === 'some' ? `Download the rest (${st.saved} of ${st.total} saved)` : 'Download for offline'}>
+          <Icon name="download" size={16} /><span className="dl-txt">{st.state === 'some' ? `${st.saved}/${st.total} saved` : 'Download'}</span>
+        </button>
+      )}
+      {(zip && canSave) || st.saved ? <button className="icon-btn" aria-label="More download options" aria-haspopup="menu" onClick={menu} data-testid="download-more"><Icon name="more" /></button> : null}
+    </span>
+  );
+}

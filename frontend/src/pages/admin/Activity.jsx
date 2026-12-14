@@ -64,7 +64,7 @@ export default function Activity() {
           if (!items.length) return <Empty icon="clock" title="No activity" />;
           return (
             <>
-              <div className="table-wrap"><table className="table" data-testid="activity-table">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)"><table className="table" data-testid="activity-table">
                 <thead><tr><th>When</th><th>User</th><th>Type</th><th>Detail</th></tr></thead>
                 <tbody>{items.map((r, i) => (
                   <tr key={r.id ?? i}>

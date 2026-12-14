@@ -51,6 +51,7 @@ export async function axe(page, opts = {}) {
   const b = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
   if (opts.exclude) opts.exclude.forEach((s) => b.exclude(s));
   const r = await b.analyze();
+  if (process.env.AXE_DEBUG) for (const v of r.violations) for (const n of v.nodes.slice(0, 4)) console.log('AXE', v.id, n.target.join(' '), (n.any[0]?.message || '').slice(0, 200));
   const bad = r.violations.filter((v) => ['serious', 'critical'].includes(v.impact));
   expect(bad.map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`), 'axe violations').toEqual([]);
 }
@@ -58,7 +59,8 @@ export async function axe(page, opts = {}) {
 /** Unique copy of a fixture so content-hash dedupe never collides across projects/runs. */
 export function uniqueAudio(name) {
   const buf = fs.readFileSync(fixture(name));
-  return { name: `${Date.now()}-${name}`, mimeType: 'audio/mpeg', buffer: Buffer.concat([buf, Buffer.alloc(32, Math.floor(Math.random() * 250))]) };
+  return { name: `zz-${Date.now()}-${name}`,  // 'zz' keeps test uploads after the seeded songs (tests play row 0)
+    mimeType: 'audio/mpeg', buffer: Buffer.concat([buf, Buffer.alloc(32, Math.floor(Math.random() * 250))]) };
 }
 
 export const isPhone = (testInfo) => testInfo.project.name === 'phone';

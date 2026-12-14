@@ -1,7 +1,7 @@
 """Gaia Songs application factory, Waitress launcher and maintenance CLI.
 
 Usage:
-  python app.py [serve]            run the server (Waitress, 16 threads)
+  python app.py [serve]            run the server (Waitress, GSONGS_THREADS threads, default 64)
   python app.py migrate            apply database migrations
   python app.py backup <dir>       consistent DB snapshot + copy of library/covers
   python app.py create-admin ...   (see auth.py)  /  set-password ...
@@ -25,8 +25,10 @@ import auth
 import core
 from core import ApiError, Config, GS
 
-BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1"]
-THREADS = 16
+BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads"]
+# Every open tab or phone keeps one live-update stream (one thread) open, and songs stream on more threads, so 16 ran out
+# with a few devices and the site froze. Threads are cheap; raise GSONGS_THREADS for a bigger household.
+THREADS = max(8, int(os.environ.get("GSONGS_THREADS") or 64))
 SWEEP_INTERVAL = 5.0
 MAINTENANCE_INTERVAL = 3600.0
 

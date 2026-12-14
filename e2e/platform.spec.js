@@ -26,10 +26,15 @@ test.describe('keyboard shortcuts', () => {
     await page.keyboard.press('l');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowDown');
+    // Q shows the queue: on a wide screen the On air panel is always there and switches to "Up next";
+    // on a narrower one it opens as a drawer and Q closes it again.
+    const wide = await page.evaluate(() => matchMedia('(min-width: 1180px)').matches);
     await page.keyboard.press('q');
     await expect(page.getByTestId('right-panel')).toBeVisible();
+    await expect(page.getByTestId('right-panel').getByRole('tab', { name: 'Up next' })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('q');
-    await expect(page.getByTestId('right-panel')).toHaveCount(0);
+    if (wide) await expect(page.getByTestId('right-panel')).toBeVisible();
+    else await expect(page.getByTestId('right-panel')).toHaveCount(0);
     await page.keyboard.press('m');
     await expect(page.getByRole('button', { name: 'Unmute' })).toBeVisible();
     await page.keyboard.press('m');

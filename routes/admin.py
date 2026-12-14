@@ -908,7 +908,7 @@ def _setting_checks():
 
     return {"registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
             "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,
-            "max_queue": intr(10, 100000)}
+            "allow_downloads": boolean, "max_queue": intr(10, 100000)}
 
 
 def _settings_view(d):

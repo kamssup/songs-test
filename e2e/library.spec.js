@@ -113,13 +113,14 @@ test.describe('library features', () => {
 
   test('theme: switch light/dark in settings and persists', async ({ page }) => {
     await page.goto('/settings');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await page.getByTestId('settings-theme').getByText('Light', { exact: true }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await axe(page);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');   // the paper theme is the default
     await page.getByTestId('settings-theme').getByText('Dark', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await axe(page);
+    await page.getByTestId('settings-theme').getByText('Light', { exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await axe(page);
   });
 });

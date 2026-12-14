@@ -31,6 +31,7 @@ export default function useHotkeys() {
         if (k === 'h') { nav('/'); e.preventDefault(); return; }
         if (k === 'l') { nav('/library'); e.preventDefault(); return; }
         if (k === 's') { nav('/search'); e.preventDefault(); return; }
+        if (k === 'd') { nav('/downloads'); e.preventDefault(); return; }
       }
       switch (key) {
         case ' ': if (onControl) return; e.preventDefault(); togglePlay(); break;
@@ -51,7 +52,6 @@ export default function useHotkeys() {
           else if (k === 'l' && track) toggleLike(track);
           else if (k === 'q') setUi({ rightPanel: uiStore.get().rightPanel === 'queue' ? null : 'queue' });
           else if (k === 'f' && track) setUi({ npOpen: !uiStore.get().npOpen });
-          else if (k === '[') setUi({ sidebarCollapsed: !uiStore.get().sidebarCollapsed });
           else if (/^[0-9]$/.test(k) && track && track.duration_ms) seekTo(Math.round((track.duration_ms * Number(k)) / 10));
         }
       }

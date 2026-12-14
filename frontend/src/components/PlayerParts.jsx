@@ -23,8 +23,12 @@ export function usePosition(interval = 250) {
 
 export const pct = (v, max) => `${max ? Math.min(100, Math.max(0, (v / max) * 100)) : 0}%`;
 
+/** A track's artists that can be linked (songs uploaded without an artist tag have none). */
+export const artistsOf = (track) => (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).filter((a) => a && a.id != null && a.name);
+
 export function ArtistLinks({ track }) {
-  const artists = track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : [];
+  const artists = artistsOf(track);
+  if (!artists.length) return <span>Unknown artist</span>;
   return <>{artists.map((a, i) => <React.Fragment key={a.id}>{i > 0 && ', '}<Link to={`/artist/${a.id}`}>{a.name}</Link></React.Fragment>)}</>;
 }
 
@@ -87,7 +91,7 @@ export function ConnectButton({ children }) {
   const me = useStore(playerStore, (x) => x.deviceId);
   const remote = s && s.active_device_id && s.active_device_id !== me;
   return (
-    <button className={`icon-btn ${remote ? 'on' : ''}`} aria-label="Connect to a device" aria-haspopup="dialog" aria-expanded={open} data-testid="connect-btn" onClick={(e) => { e.stopPropagation(); setUi({ deviceMenu: !open }); }}>
+    <button className={`icon-btn ${remote ? 'on' : ''}`} aria-label="Devices: connect to a device" aria-haspopup="dialog" aria-expanded={open} data-testid="connect-btn" onClick={(e) => { e.stopPropagation(); setUi({ deviceMenu: !open }); }}>
       <Icon name="devices" />{children}
     </button>
   );

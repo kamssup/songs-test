@@ -31,7 +31,7 @@ export default function EntityList({ cfg }) {
           if (!items.length) return <Empty icon={cfg.icon} title={`No ${cfg.title.toLowerCase()} found`} />;
           return (
             <>
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
                 <table className="table" data-testid={`admin-${cfg.noun.toLowerCase()}-table`}>
                   <thead><tr><th>{cfg.noun}</th>{cfg.cols.map((c) => <th key={c[0]}>{c[1]}</th>)}<th><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>

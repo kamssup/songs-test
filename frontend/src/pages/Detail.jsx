@@ -8,8 +8,10 @@ import Cover from '../components/Cover';
 import Icon from '../components/Icon';
 import TrackTable from '../components/TrackTable';
 import { Confirm } from '../components/Modal';
-import { openDialog } from '../components/ContextMenu';
-import { playContext, playTracks, addToQueue, playerStore } from '../player/sync';
+import { openDialog, openMenu } from '../components/ContextMenu';
+import { playContext, playTracks, addToQueue, playerStore, shuffleTracks } from '../player/sync';
+import DownloadButton from '../components/DownloadButton';
+import { get } from '../lib/api';
 import { useStore } from '../lib/store';
 import { del, patch, post } from '../lib/api';
 import { toast, toastError } from '../lib/stores';
@@ -45,19 +47,21 @@ function AlbumView({ d }) {
   let offset = 0;
   return (
     <>
-              <PageHeader kind="Album" title={a.title} color={a.color} cover={<Cover id={a.cover_id} color={a.color} size={300} alt={`Cover of ${a.title}`} />}
-                meta={<>{a.artist ? <Link to={`/artist/${a.artist.id}`}><strong>{a.artist.name}</strong></Link> : null}{[a.year, plural(all.length, 'song'), durLong(a.duration_ms)].filter(Boolean).map((x) => <span key={x}> · {x}</span>)}</>} />
-              <div className="actions">
-                <PlayButton onClick={() => playContext('album', a.id, 0, a.title)} playing={playing} />
-                <button className="btn" onClick={() => addToQueue(all)}>Add to queue</button>
-              </div>
+              <PageHeader kind="Album" title={a.title} color={a.color} cover={<Cover id={a.cover_id} color={a.color} size={300} alt={`Cover of ${a.title}`} label={a.title} />}
+                meta={<>{a.artist ? <Link to={`/artist/${a.artist.id}`}><strong>{a.artist.name}</strong></Link> : null}{[a.year, plural(all.length, 'song'), durLong(a.duration_ms)].filter(Boolean).map((x) => <span key={x}> · {x}</span>)}</>}
+                actions={<>
+                  <PlayButton onClick={() => playContext('album', a.id, 0, a.title, all)} playing={playing} />
+                  <button className="pill ghost" onClick={() => shuffleTracks(all, { type: 'album', id: a.id, title: a.title })}><Icon name="shuffle" size={18} /> Shuffle</button>
+                  <button className="pill ghost" onClick={() => addToQueue(all)}><Icon name="queue" size={18} /> Queue</button>
+                  <DownloadButton dlKey={`album:${a.id}`} label={a.title} tracks={all} zip={`/api/albums/${a.id}/download.zip`} />
+                </>} />
               <div className="page">
                 {discs.map((dc) => {
                   const start = offset; offset += dc.tracks.length;
                   return (
                     <section key={dc.disc_no} aria-label={`Disc ${dc.disc_no}`}>
                       {discs.length > 1 && <h2 className="h-sec"><Icon name="album" size={18} /> Disc {dc.disc_no}</h2>}
-                      <TrackTable tracks={dc.tracks} columns={['num', 'title', 'plays', 'duration']} onPlayIndex={(i) => playContext('album', a.id, start + i, a.title)} stickyTop={64} />
+                      <TrackTable tracks={dc.tracks} columns={['num', 'title', 'plays', 'duration']} onPlayIndex={(i) => playContext('album', a.id, start + i, a.title, all)} />
                     </section>
                   );
                 })}
@@ -79,12 +83,16 @@ export function Artist() {
           return (
             <>
               <PageHeader kind="Artist" title={a.name} round meta={a.track_count != null ? plural(a.track_count, 'song') : null}
-                cover={<Cover id={a.image_id} round size={300} alt={a.name} />} />
-              <div className="actions"><PlayButton onClick={() => playContext('artist', a.id, 0, a.name)} /></div>
+                cover={<Cover id={a.image_id} round size={300} alt={a.name} label={a.name} />}
+                actions={<>
+                  <PlayButton onClick={() => playContext('artist', a.id, 0, a.name, top)} />
+                  {top.length > 1 && <button className="pill ghost" onClick={() => shuffleTracks(top)}><Icon name="shuffle" size={18} /> Shuffle</button>}
+                  {top.length > 0 && <DownloadButton dlKey={`artist:${a.id}`} label={`${a.name}: popular`} tracks={top} />}
+                </>} />
               <div className="page">
                 {top.length > 0 && (
                   <section aria-label="Popular"><h2 className="h-sec" style={{ marginTop: 0 }}>Popular</h2>
-                    <TrackTable tracks={top} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={(i) => playTracks(top, i)} stickyTop={64} /></section>
+                    <TrackTable tracks={top} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={(i) => playTracks(top, i)} /></section>
                 )}
                 <div style={{ marginTop: 24 }}>
                   <Shelf id="ar-albums" title="Albums" kind="albums" items={d.albums} />
@@ -115,9 +123,13 @@ function Mix({ id }) {
         const ts = d.tracks || [];
         return (
           <>
-            <PageHeader kind="Made for you" title={d.title} meta={plural(ts.length, 'song')} color={hashColor(id)} cover={<Mosaic ids={ts.map((t) => t.cover_id)} />} />
-            <div className="actions"><PlayButton onClick={() => playContext('mix', id, 0, d.title)} /></div>
-            <div className="page"><TrackTable tracks={ts} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'mix', id, title: d.title }} stickyTop={64} /></div>
+            <PageHeader kind="Made for you" title={d.title} meta={plural(ts.length, 'song')} cover={<Mosaic ids={ts.map((t) => t.cover_id)} label={d.title} />}
+              actions={<>
+                <PlayButton onClick={() => playContext('mix', id, 0, d.title, ts)} />
+                <button className="pill ghost" onClick={() => shuffleTracks(ts)}><Icon name="shuffle" size={18} /> Shuffle</button>
+                <DownloadButton dlKey={`mix:${id}`} label={d.title} tracks={ts} />
+              </>} />
+            <div className="page"><TrackTable tracks={ts} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'mix', id, title: d.title }} /></div>
           </>
         );
       }}
@@ -158,20 +170,24 @@ function PlaylistView({ id }) {
   };
   return (
     <>
-      <PageHeader kind={p.is_smart ? 'Smart playlist' : 'Playlist'} title={p.name} color={hashColor(p.name || '')}
+      <PageHeader kind={p.is_smart ? 'Smart playlist' : 'Playlist'} title={p.name}
         meta={<>{p.description ? <div>{p.description}</div> : null}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
-        cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" /> : <Mosaic ids={tracks.map((t) => t.cover_id)} />} />
-      <div className="actions">
-        <PlayButton onClick={() => playContext('playlist', p.id, 0, p.name)} playing={playing} />
-        {mine && <button className="btn" onClick={() => openDialog('playlistEdit', { playlist: p, onSaved: reload })}>Edit</button>}
-        <button className="btn" onClick={duplicate}>Duplicate</button>
-        <a className="btn" href={`/api/playlists/${p.id}/export.m3u`} download>Export M3U</a>
-        {mine && <button className="btn btn-danger" onClick={() => setConfirm(true)}>Delete</button>}
-      </div>
+        cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic ids={tracks.map((t) => t.cover_id)} label={p.name} />}
+        actions={<>
+          <PlayButton onClick={() => playContext('playlist', p.id, 0, p.name, tracks)} playing={playing} />
+          {tracks.length > 1 && <button className="pill ghost" onClick={() => shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name })}><Icon name="shuffle" size={18} /> Shuffle</button>}
+          {tracks.length > 0 && <DownloadButton dlKey={`playlist:${p.id}`} label={p.name} tracks={tracks} zip={`/api/playlists/${p.id}/download.zip`} />}
+          <button className="icon-btn on-feat" aria-label="Playlist options" aria-haspopup="menu" data-testid="playlist-menu" onClick={(e) => openMenu(e, [
+            ...(mine ? [{ label: 'Edit details', icon: 'edit', onClick: () => openDialog('playlistEdit', { playlist: p, onSaved: reload }) }] : []),
+            { label: 'Duplicate', icon: 'copy', onClick: duplicate },
+            { label: 'Export M3U', icon: 'external', onClick: () => { const x = document.createElement('a'); x.href = `/api/playlists/${p.id}/export.m3u`; x.download = ''; document.body.appendChild(x); x.click(); x.remove(); } },
+            ...(mine ? [{ hr: true }, { label: 'Delete playlist', icon: 'trash', onClick: () => setConfirm(true) }] : []),
+          ], { anchor: true })}><Icon name="more" /></button>
+        </>} />
       <div className="page">
         {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : (
           <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'playlist', id: p.id, title: p.name }}
-            reorderable={canReorder} onReorder={onReorder} stickyTop={64}
+            reorderable={canReorder} onReorder={onReorder}
             menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload }) : undefined} />
         )}
       </div>
@@ -180,18 +196,34 @@ function PlaylistView({ id }) {
   );
 }
 
-function PagedList({ path, params, kind, title, color, cover, context, emptyTitle, emptyText }) {
+/** Every track of a paged list (Liked Songs, a genre), for download and offline play. */
+async function fetchAll(path) {
+  const out = [];
+  for (let off = 0; off < 20000; off += 500) {
+    const r = await get(`${path}${path.includes('?') ? '&' : '?'}offset=${off}&limit=500`);
+    const items = Array.isArray(r) ? r : r.items || r.tracks || [];
+    out.push(...items);
+    if (items.length < 500) break;
+  }
+  return out;
+}
+
+function PagedList({ path, params, kind, title, color, cover, context, emptyTitle, emptyText, dlKey, zip }) {
   const p = usePagedTracks(path, params);
   const playing = useIsPlayingContext(context.type, context.id);
   useDocTitle(title);
-  const onPlayIndex = (i) => playContext(context.type, context.id, i, title);
+  const onPlayIndex = (i) => playContext(context.type, context.id, i, title, p.all());
   return (
     <>
-      <PageHeader kind={kind} title={title} color={color} cover={cover} meta={p.total != null ? plural(p.total, 'song') : null} />
-      <div className="actions"><PlayButton onClick={() => playContext(context.type, context.id, 0, title)} playing={playing} label="Play" /></div>
+      <PageHeader kind={kind} title={title} color={color} cover={cover} meta={p.total != null ? plural(p.total, 'song') : null}
+        actions={<>
+          <PlayButton onClick={() => playContext(context.type, context.id, 0, title, p.all())} playing={playing} label="Play" />
+          {p.total > 1 && <button className="pill ghost" onClick={async () => shuffleTracks(await fetchAll(path), context)}><Icon name="shuffle" size={18} /> Shuffle</button>}
+          {p.total > 0 && <DownloadButton dlKey={dlKey} label={title} tracks={Array.from({ length: p.total }, (_, i) => p.getTrack(i) || { id: `not-loaded-${i}` })} loadAll={() => fetchAll(path)} zip={zip} />}
+        </>} />
       <div className="page">
         {p.error && p.total === 0 ? <ErrorState error={p.error} /> : (
-          <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={onPlayIndex} stickyTop={64}
+          <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={onPlayIndex}
             emptyMessage={p.total === 0 ? <Empty icon="heart" title={emptyTitle}>{emptyText}</Empty> : null} />
         )}
       </div>
@@ -200,8 +232,8 @@ function PagedList({ path, params, kind, title, color, cover, context, emptyTitl
 }
 
 export function Liked() {
-  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color="#4c3fa8" context={{ type: 'likes', id: 'liked' }}
-    cover={<div className="cover" style={{ background: '#4c3fa8', color: '#fff' }}><Icon name="heart-fill" size="45%" /></div>}
+  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color="#9b4f86" context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
+    cover={<div className="cover" style={{ background: '#9b4f86', color: '#fffaf0' }}><Icon name="heart-fill" size="45%" /></div>}
     emptyTitle="Songs you like will appear here" emptyText="Save songs by tapping the heart." />;
 }
 
@@ -209,7 +241,7 @@ export function Genre() {
   const { name } = useParams();
   const g = decodeURIComponent(name);
   const color = useMemo(() => hashColor(g), [g]);
-  return <PagedList key={g} path={`/api/genres/${encodeURIComponent(g)}`} params={{}} kind="Genre" title={g} color={color} context={{ type: 'genre', id: g }}
-    cover={<div className="cover" style={{ background: color, color: '#fff' }}><Icon name="album" size="45%" /></div>}
+  return <PagedList key={g} path={`/api/genres/${encodeURIComponent(g)}`} params={{}} kind="Genre" title={g} color={color} context={{ type: 'genre', id: g }} dlKey={`genre:${g}`}
+    cover={<Cover label={g} size={300} />}
     emptyTitle="No songs in this genre" emptyText="Nothing has been published under this genre yet." />;
 }

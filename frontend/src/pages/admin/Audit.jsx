@@ -25,7 +25,7 @@ export default function Audit() {
           if (!items.length) return <Empty icon="shield" title="No audit entries" />;
           return (
             <>
-              <div className="table-wrap"><table className="table" data-testid="audit-table">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)"><table className="table" data-testid="audit-table">
                 <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
                 <tbody>{items.map((r, i) => (
                   <tr key={r.id ?? i}>

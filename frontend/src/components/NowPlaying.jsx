@@ -8,45 +8,10 @@ import { playerStore, seekTo, next, prev } from '../player/sync';
 import { hashColor } from '../lib/fmt';
 import { openMenu, trackMenuItems } from './ContextMenu';
 import { get } from '../lib/api';
-import { parseLrc, activeLine } from '../player/lrc';
+import Lyrics from './Lyrics';
 import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton, usePosition } from './PlayerParts';
 import { useMedia } from '../lib/hooks';
 import { useSwipe } from '../lib/swipe';
-
-function Lyrics({ track }) {
-  const [data, setData] = useState({ id: null, lrc: '', text: '', loading: true });
-  const pos = usePosition(150);
-  const box = useRef(null);
-  const manual = useRef(0);
-  const reduce = useMedia('(prefers-reduced-motion: reduce)');
-  useEffect(() => {
-    let live = true;
-    setData({ id: track.id, lrc: '', text: '', loading: true });
-    get(`/api/tracks/${track.id}/lyrics`).then((r) => { if (live) setData({ id: track.id, lrc: r?.lrc || '', text: r?.text || '', loading: false }); })
-      .catch(() => { if (live) setData({ id: track.id, lrc: '', text: '', loading: false }); });
-    return () => { live = false; };
-  }, [track.id]);
-  const lines = useMemo(() => parseLrc(data.lrc || (/\[\d+:\d+/.test(data.text) ? data.text : '')), [data]);
-  const idx = lines.length ? activeLine(lines, pos + 150) : -1;
-  useEffect(() => {
-    if (idx < 0 || !box.current || Date.now() - manual.current < 3000) return;
-    const el = box.current.children[idx];
-    if (el) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: reduce ? 'auto' : 'smooth' });
-  }, [idx, reduce]);
-  if (data.loading) return <div className="lyrics plain" aria-busy="true"><p>Loading lyrics…</p></div>;
-  if (lines.length) {
-    return (
-      <div className="lyrics" ref={box} onWheel={() => { manual.current = Date.now(); }} onTouchMove={() => { manual.current = Date.now(); }} data-testid="lyrics-synced" aria-label="Synced lyrics" role="list">
-        {lines.map((l, i) => (
-          <p key={i} role="listitem" className={i === idx ? 'on' : ''} aria-current={i === idx ? 'true' : undefined} tabIndex={0} onClick={() => seekTo(l.t)} onKeyDown={(e) => { if (e.key === 'Enter') seekTo(l.t); }}>{l.text || '♪'}</p>
-        ))}
-      </div>
-    );
-  }
-  const plain = (data.text || '').trim();
-  if (plain) return <div className="lyrics plain" data-testid="lyrics-plain" ref={box} style={{ padding: '10vh 0' }}>{plain.split(/\r?\n/).map((l, i) => <p key={i}>{l || ' '}</p>)}</div>;
-  return <div className="lyrics plain" style={{ padding: 0, display: 'flex', alignItems: 'center' }}><p>No lyrics available for this track.</p></div>;
-}
 
 // Caption under an icon in the phone action row (hidden on desktop, where the button's own label is enough).
 const Cap = ({ children }) => <span className="np-act-label" aria-hidden="true">{children}</span>;

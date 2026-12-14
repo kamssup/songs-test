@@ -41,3 +41,9 @@ review the GPL obligations.
 ## External programs (not bundled)
 - FFmpeg / ffprobe: LGPL-2.1+ or GPL-2.0+ depending on how your build is configured. Gaia Songs
   runs it as a separate process and does not include it.
+
+## Fonts (bundled in `frontend/public/fonts/`, served by the app)
+| Font | Licence |
+|---|---|
+| Fraunces (latin, latin-ext) | SIL Open Font License 1.1 — see `frontend/public/fonts/OFL.txt` |
+| Work Sans (latin, latin-ext) | SIL Open Font License 1.1 — see `frontend/public/fonts/OFL.txt` |

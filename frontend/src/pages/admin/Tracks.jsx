@@ -78,7 +78,7 @@ export default function Tracks() {
           const all = items.every((t) => sel.has(t.id));
           return (
             <>
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
                 <table className="table" data-testid="admin-tracks-table">
                   <thead><tr>
                     <th><input type="checkbox" aria-label="Select all tracks on this page" checked={all} onChange={(e) => setSel(e.target.checked ? new Set(items.map((t) => t.id)) : new Set())} /></th>

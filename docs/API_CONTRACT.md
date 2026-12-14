@@ -7,7 +7,7 @@ Only `published` tracks are visible to non-admins. IDs are integers. Track objec
 Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/<image_id>` too.
 
 ## Auth  (/api/auth)
-- GET  /api/auth/config -> {registration, google:bool, setup_needed:bool, transcoding:bool}  (transcoding false: every quality streams the uploaded file)
+- GET  /api/auth/config -> {registration, google:bool, setup_needed:bool, transcoding:bool, downloads:bool}  (transcoding false: every quality streams the uploaded file; downloads false: listeners cannot save song files)
 - GET  /api/me -> {user:{id,email,display_name,avatar_id,role,google_linked,has_password}} | 401
 - POST /api/auth/login {email,password}; POST /api/auth/register {email,password,display_name,invite}; POST /api/auth/logout; POST /api/auth/logout-all
 - GET  /api/auth/google/start -> 302 ; GET /api/auth/google/callback ; POST /api/auth/google/link {password}
@@ -25,6 +25,7 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 - GET /api/genres -> [{name,count,color}] ; GET /api/genres/<name>
 - GET /api/search?q= -> {top,songs,artists,albums,playlists}
 - GET /api/tracks/<id>/stream?quality=original|high|normal|low  (Range, 206, ETag, Accept-Ranges)
+- Save files (403 `downloads_disabled` for listeners when the admin turned it off): GET /api/tracks/<id>/download (attachment "Artist - Title.ext", the original upload when kept); GET /api/albums/<id>/download.zip ; GET /api/playlists/<id>/download.zip ; GET /api/likes/download.zip  (stored ZIPs, max 500 songs / 4 GB)
 - GET /api/tracks/<id>/lyrics -> {lrc,text}
 - POST /api/tracks/<id>/like ; DELETE /api/tracks/<id>/like ; GET /api/likes
 - POST /api/history {track_id, ms_played, completed}

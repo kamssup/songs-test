@@ -181,6 +181,10 @@ def main():
             "GOOGLE_CLIENT_ID": GOOGLE_CLIENT_ID, "GOOGLE_CLIENT_SECRET": "e2e-secret",
             "BASE_URL": f"http://127.0.0.1:{port}"}
     app = appmod.create_app(core.Config(conf))
+    # Every browser test signs up a fresh account from 127.0.0.1; the real limit (20 an hour per address) would stop
+    # the suite half way. Only the test server lifts it.
+    real_rate_hit = core.rate_hit
+    core.rate_hit = lambda d, key, limit, window: real_rate_hit(d, key, 100000 if key.startswith("register:") else limit, window)
     seed(app, fx, ff)
     install_google_mock(app)
 
