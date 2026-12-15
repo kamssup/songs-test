@@ -1,4 +1,5 @@
-// Generates PWA icons (192, 512, maskable 512) as PNG files with no external dependencies (node:zlib only).
+// Generates the PWA icons (192, 512, maskable 512), the Apple touch icon (180), a 32px PNG favicon and
+// public/favicon.ico (16, 32, 48) with no external dependencies (node:zlib only).
 // Draws the Songs radio logo (same shape as the in-app Logo) with simple supersampled rasterisation.
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ function png(w, h, rgba) {
 
 // Geometry in the same 48x48 space as the in-app Logo (frontend/src/components/Icon.jsx):
 // a little radio with a rounded body, a mustard dial, three grille lines and an antenna.
-const STROKE = 2.6; // same line weight as the in-app Logo
+let STROKE = 2.6; // same line weight as the in-app Logo (thicker for tiny favicons so the lines stay visible)
 const segs = [[28, 22, 39, 22], [28, 27, 39, 27], [28, 32, 35, 32], [14, 12, 28, 3]];
 function segDist(x, y, [ax, ay, bx, by]) {
   const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
@@ -44,12 +45,13 @@ function glyph(x, y) { // returns 'ink', 'dial' or null
   if (segs.some((s) => segDist(x, y, s) <= h)) return 'ink';
   return null;
 }
-function render(size, { maskable }) {
+function render(size, { maskable, square = false }) {
+  STROKE = size <= 48 ? 3.6 : 2.6;
   const buf = Buffer.alloc(size * size * 4);
   const SS = 4;
   const scale = maskable ? 0.62 : 0.84; // glyph occupies this fraction of the canvas
   const bg = [28, 21, 17], ink = [243, 231, 211], dial = [233, 180, 76]; // the dark-theme header: cream radio on dark brown
-  const radius = maskable ? 0 : size * 0.23;
+  const radius = maskable || square ? 0 : size * 0.23; // Apple adds its own rounded corners, so its icon is square
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
     let r = 0, g = 0, b = 0, a = 0;
     for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
@@ -69,6 +71,21 @@ function render(size, { maskable }) {
   }
   return png(size, size, buf);
 }
-const targets = [['icon-192.png', 192, false], ['icon-512.png', 512, false], ['maskable-512.png', 512, true]];
-for (const [name, size, maskable] of targets) writeFileSync(join(out, name), render(size, { maskable }));
+const targets = [['icon-192.png', 192, {}], ['icon-512.png', 512, {}], ['maskable-512.png', 512, { maskable: true }],
+  ['apple-touch-icon.png', 180, { square: true }], ['favicon-32.png', 32, {}]];
+for (const [name, size, opts] of targets) writeFileSync(join(out, name), render(size, opts));
+
+// favicon.ico for browsers that ask for /favicon.ico (Safari, some bookmarks): an ICO holding PNG images.
+const icoSizes = [16, 32, 48], pngs = icoSizes.map((n) => render(n, {}));
+const head = Buffer.alloc(6 + 16 * pngs.length);
+head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(pngs.length, 4);
+let offset = head.length;
+pngs.forEach((p, i) => {
+  const e = 6 + 16 * i, n = icoSizes[i];
+  head[e] = n; head[e + 1] = n; head[e + 2] = 0; head[e + 3] = 0;
+  head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6);
+  head.writeUInt32LE(p.length, e + 8); head.writeUInt32LE(offset, e + 12);
+  offset += p.length;
+});
+writeFileSync(join(out, '..', 'favicon.ico'), Buffer.concat([head, ...pngs]));
 console.log('icons written to', out);

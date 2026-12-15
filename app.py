@@ -154,7 +154,8 @@ def _install_frontend(app: Flask, dist: Path):
                 resp = send_from_directory(dist, path, max_age=0)
                 if path.startswith("assets/"):
                     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-                elif path.endswith(".html"):
+                elif path.endswith(".html") or path.startswith(("icons/", "favicon")) or path.endswith(".webmanifest"):
+                    # icons and the manifest keep their names, so the browser must check for a new version each time
                     resp.headers["Cache-Control"] = "no-cache"
                 else:
                     resp.headers["Cache-Control"] = "public, max-age=3600"

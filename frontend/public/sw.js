@@ -1,14 +1,17 @@
 /* Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
    connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
    always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
-const VERSION = 'songs-shell-v4';
-const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+const VERSION = 'songs-shell-v5';
+// The icon and manifest addresses carry ?v=5 exactly as index.html asks for them, so a new icon shows at once.
+const SHELL = ['/', '/manifest.webmanifest?v=5', '/favicon.svg?v=5', '/favicon.ico', '/icons/favicon-32.png?v=5',
+  '/icons/apple-touch-icon.png?v=5', '/icons/icon-192.png?v=5', '/icons/icon-512.png?v=5',
   '/fonts/fraunces-normal-latin.woff2', '/fonts/worksans-normal-latin.woff2'];
+const SHELL_PATHS = SHELL.map((u) => u.split('?')[0]);
 
 // The built scripts and styles have hashed names: read them from the page so a fresh install works offline at once.
 async function precache() {
   const c = await caches.open(VERSION);
-  await c.addAll(SHELL);
+  await c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))); // skip the browser's own cache so old icons never come back
   try {
     const html = await (await fetch('/', { cache: 'no-store' })).text();
     const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
@@ -24,7 +27,7 @@ self.addEventListener('activate', (e) => {
 });
 
 function isShellAsset(url) {
-  return url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/') || SHELL.includes(url.pathname);
+  return url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/') || SHELL_PATHS.includes(url.pathname);
 }
 
 self.addEventListener('fetch', (e) => {
