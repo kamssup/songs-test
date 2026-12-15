@@ -24,7 +24,7 @@ function png(w, h, rgba) {
 
 // Geometry in the same 48x48 space as the in-app Logo (frontend/src/components/Icon.jsx):
 // a little radio with a rounded body, a mustard dial, three grille lines and an antenna.
-const STROKE = 3.2;
+const STROKE = 2.6; // same line weight as the in-app Logo
 const segs = [[28, 22, 39, 22], [28, 27, 39, 27], [28, 32, 35, 32], [14, 12, 28, 3]];
 function segDist(x, y, [ax, ay, bx, by]) {
   const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
@@ -48,7 +48,7 @@ function render(size, { maskable }) {
   const buf = Buffer.alloc(size * size * 4);
   const SS = 4;
   const scale = maskable ? 0.62 : 0.84; // glyph occupies this fraction of the canvas
-  const bg = [243, 231, 211], ink = [59, 42, 32], dial = [233, 180, 76];
+  const bg = [28, 21, 17], ink = [243, 231, 211], dial = [233, 180, 76]; // the dark-theme header: cream radio on dark brown
   const radius = maskable ? 0 : size * 0.23;
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
     let r = 0, g = 0, b = 0, a = 0;

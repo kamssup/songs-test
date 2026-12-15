@@ -1,7 +1,7 @@
 /* Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
    connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
    always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
-const VERSION = 'songs-shell-v3';
+const VERSION = 'songs-shell-v4';
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/fonts/fraunces-normal-latin.woff2', '/fonts/worksans-normal-latin.woff2'];
 
