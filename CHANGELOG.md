@@ -8,6 +8,7 @@ All notable changes to this project are documented here. Format follows
 ### Changed
 - Renamed from Gaia Songs to **Songs**; it is no longer part of the Gaia family. The app title, logo, install name, PWA name, page titles, emails, the agent API docs, the yearly recap (now "Songs Wrapped") and the export file name (`songs-export-*.json`) use the new name. The repository is now https://github.com/abinaavk/songs.
 - The app's offline cache is now `songs-shell-v3`; the old `gs-shell-*` cache is removed on update. Downloaded songs are kept.
+- The browser tab icon and the install icons now show the same little radio as the logo inside the app (the old leaf icon is gone).
 - Unchanged so existing installs keep working: the `songs.gaiasentinel.online` address, the `gaia-songs` systemd unit, `/opt/gaia-songs`, `/var/lib/gaia-songs`, `/etc/gaia-songs.env`, the `gaia` service user, `GSONGS_*` settings, the `gaia.db` database file, the `gs_session` cookie, the `X-Request: GaiaSongs` header and the `gaia-songs-export` format inside export files (older exports still import).
 
 ## [1.1.0] - 2026-12-14
