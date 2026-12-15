@@ -10,8 +10,8 @@ const fontDir = process.env.E2E_FONTS || '/tmp/syslibs/usr/share/fonts';
 let fontconf = '';
 if (fs.existsSync(fontDir) && !fs.existsSync('/usr/share/fonts')) {
   // no system fonts: point fontconfig at an extracted font dir so text renders in screenshots
-  fontconf = '/tmp/gaia-e2e-fonts.conf';
-  fs.writeFileSync(fontconf, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>${fontDir}</dir><cachedir>/tmp/gaia-e2e-fontcache</cachedir>` +
+  fontconf = '/tmp/songs-e2e-fonts.conf';
+  fs.writeFileSync(fontconf, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>${fontDir}</dir><cachedir>/tmp/songs-e2e-fontcache</cachedir>` +
     ['sans-serif', 'serif', 'monospace', 'system-ui'].map((f) => `<alias><family>${f}</family><prefer><family>Liberation ${f === 'serif' ? 'Serif' : f === 'monospace' ? 'Mono' : 'Sans'}</family></prefer></alias>`).join('') + '</fontconfig>');
 }
 const launchOptions = {
@@ -34,7 +34,7 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'], launchOptions } },
   ],
   webServer: {
-    command: `${PY} scripts/e2e_server.py --port ${PORT} --data /tmp/gaia-e2e-run`,
+    command: `${PY} scripts/e2e_server.py --port ${PORT} --data /tmp/songs-e2e-run`,
     url: `${BASE}/api/health`,
     timeout: 120_000,
     reuseExistingServer: false,

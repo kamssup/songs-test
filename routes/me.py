@@ -190,7 +190,7 @@ def export():
             "user": {"email": u["email"], "display_name": u["display_name"]},
             "settings": jload(s["value"], {}) if s else {}, "likes": likes, "playlists": pls, "history": hist}
     resp = Response(jdump(data), mimetype="application/json")
-    resp.headers["Content-Disposition"] = 'attachment; filename="gaia-songs-export.json"'
+    resp.headers["Content-Disposition"] = 'attachment; filename="songs-export.json"'
     return resp
 
 
@@ -230,7 +230,7 @@ def import_data():
         except (ValueError, UnicodeDecodeError):
             data = None
     if not isinstance(data, dict) or data.get("format") != "gaia-songs-export":
-        raise ApiError(422, "bad_import", "This is not a Gaia Songs export file.")
+        raise ApiError(422, "bad_import", "This is not a Songs export file.")
     d, uid = db(), _uid()
     vis = visible_sql(is_admin())
     cache: dict = {}

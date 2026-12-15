@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gaia Songs installer.
+"""Songs installer.
 
 Creates (or reuses) .venv, installs requirements, checks ffmpeg/ffprobe, applies
 database migrations, creates the data directories and starts the app on 127.0.0.1.
@@ -125,7 +125,7 @@ def port_busy(port: int) -> bool:
 
 
 def start_app(py: Path, env: dict, port: int):
-    say("[5/5] Starting Gaia Songs")
+    say("[5/5] Starting Songs")
     if health_ok(port) or port_busy(port):
         fail(f"Port {port} on {HOST} is already in use. Stop whatever is using it or choose another with --port.")
     if not (ROOT / "app.py").exists():
@@ -136,7 +136,7 @@ def start_app(py: Path, env: dict, port: int):
         if proc.poll() is not None:
             fail(f"The app exited with code {proc.returncode} before becoming healthy.")
         if health_ok(port):
-            say(f"\nGaia Songs is ready: http://{HOST}:{port}")
+            say(f"\nSongs is ready: http://{HOST}:{port}")
             say("\nNext: create your admin account (in another terminal):")
             say("    .venv/bin/python auth.py create-admin you@example.com"
                 if os.name != "nt" else "    .venv\\Scripts\\python auth.py create-admin you@example.com")
@@ -157,7 +157,7 @@ def start_app(py: Path, env: dict, port: int):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Install and start Gaia Songs")
+    ap = argparse.ArgumentParser(description="Install and start Songs")
     ap.add_argument("--port", type=int, default=int(os.environ.get("GSONGS_PORT", 8004)))
     ap.add_argument("--data", default=os.environ.get("GSONGS_DATA"), help="data directory (default: ./data)")
     ap.add_argument("--no-start", action="store_true", help="install only; do not start the server")

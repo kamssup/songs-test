@@ -1,4 +1,4 @@
-// Thin fetch wrapper for the Gaia Songs API. Writes carry X-Request: GaiaSongs.
+// Thin fetch wrapper for the Songs API. Writes carry X-Request: GaiaSongs.
 export class ApiError extends Error {
   constructor(status, code, message) {
     super(message || code || 'Request failed');

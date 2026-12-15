@@ -53,7 +53,7 @@ const GRAD = [
 
 function cardsFor(m, year) {
   const c = [];
-  c.push({ key: 'intro', label: 'Introduction', body: (<><p className="w-kicker">Gaia Wrapped</p><h2>Your {year} in music</h2><p>Let us look back at what you played.</p></>) });
+  c.push({ key: 'intro', label: 'Introduction', body: (<><p className="w-kicker">Songs Wrapped</p><h2>Your {year} in music</h2><p>Let us look back at what you played.</p></>) });
   if (m.minutes != null) c.push({ key: 'minutes', label: 'Total minutes', body: (<><p className="w-kicker">You listened for</p><div className="big" data-testid="wrapped-minutes">{m.minutes.toLocaleString()}</div><h2>minutes</h2><p>That is about {plural(Math.max(1, Math.round(m.minutes / 60)), 'hour')} of music.</p></>) });
   if (m.tracks[0]) { const t = m.tracks[0]; c.push({ key: 'song', label: 'Top song', body: (<><p className="w-kicker">Your number one song</p><Cover id={t.cover_id} color={t.color} size={300} className="w-cover" label={t.title} /><h2>{t.title}</h2><p>{t.artist}{t.plays ? ` · ${plural(t.plays, 'play')}` : ''}</p></>) }); }
   if (m.tracks.length > 1) c.push({ key: 'songs', label: 'Top songs', body: (<><p className="w-kicker">Top songs</p><ol className="w-list">{m.tracks.slice(0, 5).map((t, i) => <li key={i}><span className="w-n">{i + 1}</span><span className="w-t"><b>{t.title}</b><small>{t.artist}</small></span></li>)}</ol></>) });
@@ -65,7 +65,7 @@ function cardsFor(m, year) {
     {m.last && <><p className="w-kicker" style={{ marginTop: 16 }}>Last song so far</p><h2 className="w-h-sm">{m.last.title}</h2><p>{m.last.artist}</p></>}
   </>) });
   if (m.streak != null) c.push({ key: 'streak', label: 'Longest streak', body: (<><p className="w-kicker">Longest listening streak</p><div className="big">{m.streak}</div><h2>{m.streak === 1 ? 'day' : 'days'} in a row</h2></>) });
-  c.push({ key: 'outro', label: 'Thanks', body: (<><h2>That is a wrap</h2><p>Thanks for listening with Gaia Songs. Here is to more music in {Number(year) + 1}.</p></>) });
+  c.push({ key: 'outro', label: 'Thanks', body: (<><h2>That is a wrap</h2><p>Thanks for listening with Songs. Here is to more music in {Number(year) + 1}.</p></>) });
   return c;
 }
 
@@ -105,7 +105,7 @@ function Story({ model, year }) {
 
   return (
     <>
-      <div className="wrapped wrapped-scroll" ref={box} onKeyDown={onKey} role="region" aria-label="Gaia Wrapped story, use arrow keys or the buttons to move between cards">
+      <div className="wrapped wrapped-scroll" ref={box} onKeyDown={onKey} role="region" aria-label="Songs Wrapped story, use arrow keys or the buttons to move between cards">
         {cards.map((c, i) => (
           <section key={c.key} data-i={i} ref={(el) => { refs.current[i] = el; }} tabIndex={0}
             className={`w-card w-anim ${i === idx ? 'active' : ''}`} style={{ background: GRAD[i % GRAD.length] }}
@@ -125,7 +125,7 @@ function Story({ model, year }) {
 }
 
 export default function Wrapped() {
-  useDocTitle('Gaia Wrapped');
+  useDocTitle('Songs Wrapped');
   const now = new Date().getFullYear();
   const [year, setYear] = useState(now);
   const years = Array.from({ length: 6 }, (_, i) => now - i);
@@ -133,7 +133,7 @@ export default function Wrapped() {
   return (
     <div className="page wrapped-page">
       <div className="row wrap">
-        <h1 className="h-page">Gaia Wrapped</h1>
+        <h1 className="h-page">Songs Wrapped</h1>
         <span className="spacer" />
         <label className="row" style={{ gap: 8 }}>
           <span className="muted">Year</span>

@@ -1,4 +1,4 @@
-# Installing and operating Gaia Songs
+# Installing and operating Songs
 
 ## 1. Prerequisites
 - Python 3.10 or newer (`python3-venv` on Debian/Ubuntu).
@@ -10,7 +10,7 @@
 ```bash
 python install.py [--port 8004] [--data /var/lib/gaia-songs] [--no-start]
 ```
-It creates or reuses `.venv`, installs `requirements.txt`, checks ffmpeg and ffprobe, creates `data/` (`library`, `covers`, `tmp`, `uploads`, `cache`, `backups`), applies migrations from `migrations/`, then starts `app.py` bound to 127.0.0.1. It prints `Gaia Songs is ready: http://127.0.0.1:8004` only once `/api/health` answers. Use `requirements.lock.txt` instead for exact versions: `.venv/bin/pip install -r requirements.lock.txt`.
+It creates or reuses `.venv`, installs `requirements.txt`, checks ffmpeg and ffprobe, creates `data/` (`library`, `covers`, `tmp`, `uploads`, `cache`, `backups`), applies migrations from `migrations/`, then starts `app.py` bound to 127.0.0.1. It prints `Songs is ready: http://127.0.0.1:8004` only once `/api/health` answers. Use `requirements.lock.txt` instead for exact versions: `.venv/bin/pip install -r requirements.lock.txt`.
 
 Create the first admin:
 ```bash

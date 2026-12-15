@@ -1,4 +1,4 @@
-"""Gaia Songs application factory, Waitress launcher and maintenance CLI.
+"""Songs application factory, Waitress launcher and maintenance CLI.
 
 Usage:
   python app.py [serve]            run the server (Waitress, GSONGS_THREADS threads, default 64)
@@ -36,7 +36,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; "
        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com")
 
-log = logging.getLogger("gaia")
+log = logging.getLogger("songs")
 
 
 def _register_blueprints(app: Flask):
@@ -145,7 +145,7 @@ def _install_frontend(app: Flask, dist: Path):
             raise ApiError(404, "not_found", "No such endpoint.")
         index = dist / "index.html"
         if not index.is_file():
-            resp = make_response("Gaia Songs frontend is not built. Run: npm install && npm run build", 503)
+            resp = make_response("Songs frontend is not built. Run: npm install && npm run build", 503)
             resp.mimetype = "text/plain"
             return resp
         if path:
@@ -272,10 +272,10 @@ def serve():
         return 1
     app = create_app(c)
     from waitress import serve as wserve
-    print(f"Gaia Songs {core.VERSION} listening on http://{c.host}:{c.port}  (data: {c.data})")
+    print(f"Songs {core.VERSION} listening on http://{c.host}:{c.port}  (data: {c.data})")
     if not c.ffmpeg:
         print("WARNING: ffmpeg not found; uploads cannot be processed. Install ffmpeg or set GSONGS_FFMPEG.", file=sys.stderr)
-    wserve(app, host=c.host, port=c.port, threads=THREADS, ident="GaiaSongs", channel_timeout=120,
+    wserve(app, host=c.host, port=c.port, threads=THREADS, ident="Songs", channel_timeout=120,
            max_request_body_size=(c.max_upload_mb + 8) * 1024 * 1024)
     return 0
 

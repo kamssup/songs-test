@@ -13,7 +13,7 @@ import core
 import workers
 from core import ApiError
 
-log = logging.getLogger("gaia.import")
+log = logging.getLogger("songs.import")
 
 MAX_REDIRECTS = 3
 URL_TIMEOUT = 20
@@ -162,7 +162,7 @@ def fetch_url_safe(url: str, max_bytes: int, dest: Path, opener=None, timeout=UR
     cur = url
     for hop in range(MAX_REDIRECTS + 1):
         validate_url(cur)
-        resp = opener(cur, {"User-Agent": "GaiaSongs/1.0", "Accept": "audio/*"}, timeout)
+        resp = opener(cur, {"User-Agent": "Songs/1.0", "Accept": "audio/*"}, timeout)
         try:
             if resp.status_code in (301, 302, 303, 307, 308):
                 loc = resp.headers.get("Location")

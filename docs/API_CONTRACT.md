@@ -1,4 +1,4 @@
-# Gaia Songs — internal API contract (backend <-> frontend)
+# Songs — internal API contract (backend <-> frontend)
 
 All JSON. Browser writes (POST/PUT/PATCH/DELETE) need header `X-Request: GaiaSongs`. Session cookie `gs_session`.
 Errors: `{"error": "<code>", "message": "<human text>"}` with proper HTTP status. Never tracebacks.

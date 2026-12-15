@@ -1,4 +1,4 @@
-# Gaia Songs
+# Songs
 
 A small, self-hosted music server and web player for music you have the right to share. One Python process, one SQLite file, a React web app that installs as a PWA, and Spotify-Connect-style control of playback across your own devices.
 
@@ -37,11 +37,11 @@ A small, self-hosted music server and web player for music you have the right to
 Requirements: Python 3.10+. ffmpeg and ffprobe are optional (only for conversion, video files and URL import). Node 20+ only if you want to rebuild the frontend.
 
 ```bash
-git clone <your-fork-url> gaia-songs && cd gaia-songs
+git clone https://github.com/abinaavk/songs.git songs && cd songs
 python install.py            # venv, dependencies, ffmpeg check, migrations, starts the app
 ```
 
-The installer prints `Gaia Songs is ready: http://127.0.0.1:8004` only after `/api/health` answers. Then, in another terminal, create the admin account:
+The installer prints `Songs is ready: http://127.0.0.1:8004` only after `/api/health` answers. Then, in another terminal, create the admin account:
 
 ```bash
 .venv/bin/python auth.py create-admin you@example.com   # prompts for a password (min 10 chars)
@@ -69,7 +69,7 @@ All settings are environment variables. Put them in `/etc/gaia-songs.env` (syste
 | `GSONGS_SMTP_HOST` | empty | Outgoing mail for password resets. Without it, admins create reset links by hand. |
 | `GSONGS_SMTP_PORT` | `587` | SMTP port. |
 | `GSONGS_SMTP_USER` / `GSONGS_SMTP_PASSWORD` | empty | SMTP credentials. |
-| `GSONGS_SMTP_FROM` | `gaia-songs@localhost` | From address. |
+| `GSONGS_SMTP_FROM` | `songs@localhost` | From address. |
 | `GSONGS_WORKERS` | `2` | Background conversion workers. |
 | `GSONGS_THREADS` | `64` | Web server threads. Every open tab or phone keeps one live-update connection (one thread) open; raise this for many devices. |
 | `GSONGS_FFMPEG` / `GSONGS_FFPROBE` | found on `PATH` | Explicit binary paths. |
@@ -152,19 +152,19 @@ All state lives in `GSONGS_DATA`. Backups (stop the server or use SQLite's onlin
 
 ```bash
 sqlite3 data/gaia.db ".backup 'data/backups/gaia-$(date +%F).db'"
-rsync -a --delete data/library/ /mnt/backup/gaia-library/
+rsync -a --delete data/library/ /mnt/backup/songs-library/
 ```
 
 Off-site to Backblaze B2 with rclone (`rclone config` once, remote named `b2`), nightly at 03:15:
 
 ```cron
-15 3 * * * cd /opt/gaia-songs && sqlite3 data/gaia.db ".backup 'data/backups/gaia.db'" && rclone sync data/library b2:my-gaia-bucket/library --fast-list && rclone copy data/backups/gaia.db b2:my-gaia-bucket/db
+15 3 * * * cd /opt/gaia-songs && sqlite3 data/gaia.db ".backup 'data/backups/gaia.db'" && rclone sync data/library b2:my-songs-bucket/library --fast-list && rclone copy data/backups/gaia.db b2:my-songs-bucket/db
 ```
 
 Or use the built-in command, which copies the database with SQLite's online backup API plus `library/`, `covers/` and `uploads/` into a directory outside `GSONGS_DATA`:
 
 ```bash
-GSONGS_DATA=/var/lib/gaia-songs .venv/bin/python app.py backup /mnt/backup/gaia-$(date +%F)
+GSONGS_DATA=/var/lib/gaia-songs .venv/bin/python app.py backup /mnt/backup/songs-$(date +%F)
 ```
 
 Restore: stop the service, put `gaia.db` at `data/gaia.db` (delete any stale `gaia.db-wal` and `gaia.db-shm`), restore `data/library/`, start the service. Migrations run forward automatically; do not restore a database from a newer version.
@@ -208,10 +208,10 @@ Back up `data/gaia.db` first. See CHANGELOG.md.
 
 ## Responsible use
 
-Run Gaia Songs only for content you are allowed to distribute. Keep it behind HTTPS, use strong passwords, keep registration on invite, review contributions before approving, honour takedown requests promptly (unpublish, then delete), and keep tokens narrow and short-lived. Do not use it to build a pirate service.
+Run Songs only for content you are allowed to distribute. Keep it behind HTTPS, use strong passwords, keep registration on invite, review contributions before approving, honour takedown requests promptly (unpublish, then delete), and keep tokens narrow and short-lived. Do not use it to build a pirate service.
 
 ## Why I built this
 
-I wanted a place to keep and share the music my friends and I actually make and license, with the polish of a streaming app and without handing the library to a platform. Gaia Songs is that, small enough to read in an afternoon and host on a spare machine.
+I wanted a place to keep and share the music my friends and I actually make and license, with the polish of a streaming app and without handing the library to a platform. Songs is that, small enough to read in an afternoon and host on a spare machine.
 
 Built by Abinaav K. MIT licensed; see LICENSE and THIRD_PARTY_NOTICES.md.

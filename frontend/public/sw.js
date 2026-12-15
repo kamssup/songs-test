@@ -1,7 +1,7 @@
-/* Gaia Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
+/* Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
    connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
    always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
-const VERSION = 'gs-shell-v2';
+const VERSION = 'songs-shell-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/fonts/fraunces-normal-latin.woff2', '/fonts/worksans-normal-latin.woff2'];
 
@@ -20,7 +20,7 @@ self.addEventListener('install', (e) => {
   e.waitUntil(precache().then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('gs-shell-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => (k.startsWith('songs-shell-') || k.startsWith('gs-shell-')) && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 function isShellAsset(url) {

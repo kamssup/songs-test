@@ -1,4 +1,4 @@
-"""Gaia Songs core: config, database, migrations, shared helpers."""
+"""Songs core: config, database, migrations, shared helpers."""
 from __future__ import annotations
 
 import colorsys
@@ -21,7 +21,7 @@ from flask import current_app, request
 
 VERSION = "1.1.0"
 ROOT = Path(__file__).resolve().parent
-log = logging.getLogger("gaia")
+log = logging.getLogger("songs")
 
 _clock = time.time
 
@@ -62,7 +62,7 @@ class Config:
         self.smtp_port = int(g("SMTP_PORT", 587) or 587)
         self.smtp_user = g("SMTP_USER", "") or ""
         self.smtp_password = g("SMTP_PASSWORD", "") or ""
-        self.smtp_from = g("SMTP_FROM", "") or "gaia-songs@localhost"
+        self.smtp_from = g("SMTP_FROM", "") or "songs@localhost"
         self.workers = int(g("WORKERS", 2))
         self.ffmpeg = g("FFMPEG", "") or shutil.which("ffmpeg") or ""
         self.ffprobe = g("FFPROBE", "") or shutil.which("ffprobe") or ""

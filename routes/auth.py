@@ -127,7 +127,7 @@ def reset_request():
     u = d.one("SELECT * FROM users WHERE email=? AND disabled=0", (email,)) if ok and email else None
     if u:
         link = make_reset_link(d, c, u["id"])
-        core.send_mail(c, u["email"], "Reset your Gaia Songs password", f"Use this link within 1 hour:\n{link}\n")
+        core.send_mail(c, u["email"], "Reset your Songs password", f"Use this link within 1 hour:\n{link}\n")
     return jsonify(ok=True)   # same answer whether or not the account exists
 
 

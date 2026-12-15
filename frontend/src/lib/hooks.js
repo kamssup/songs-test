@@ -39,5 +39,5 @@ export function useMedia(q) {
 }
 
 export function useDocTitle(t) {
-  useEffect(() => { document.title = t ? `${t} · Gaia Songs` : 'Gaia Songs'; }, [t]);
+  useEffect(() => { document.title = t ? `${t} · Songs` : 'Songs'; }, [t]);
 }

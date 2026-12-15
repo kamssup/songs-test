@@ -1,6 +1,6 @@
 {
-  "name": "Gaia Songs",
-  "short_name": "Gaia Songs",
+  "name": "Songs",
+  "short_name": "Songs",
   "description": "Your own music library, streamed anywhere.",
   "start_url": "/",
   "scope": "/",

@@ -1,4 +1,4 @@
-"""Start Gaia Songs for browser tests / screenshots on a throw-away data directory.
+"""Start Songs for browser tests / screenshots on a throw-away data directory.
 
   python scripts/e2e_server.py [--port N] [--data DIR]
 
@@ -166,7 +166,7 @@ def main():
     if not ff:
         raise SystemExit("ffmpeg not found (set GSONGS_FFMPEG)")
     port = a.port or free_port()
-    base = Path(a.data) if a.data else Path(tempfile.mkdtemp(prefix="gaia-e2e-"))
+    base = Path(a.data) if a.data else Path(tempfile.mkdtemp(prefix="songs-e2e-"))
     if base.exists():
         shutil.rmtree(base)
     data, fx = base / "data", base / "fixtures"
@@ -201,7 +201,7 @@ def main():
         Path(os.environ["E2E_INFO"]).write_text(json.dumps(info))
     from waitress import serve
     print(f"READY http://127.0.0.1:{port} (data: {data})", flush=True)
-    serve(app, host="127.0.0.1", port=port, threads=16, ident="GaiaSongsE2E")
+    serve(app, host="127.0.0.1", port=port, threads=16, ident="SongsE2E")
 
 
 if __name__ == "__main__":

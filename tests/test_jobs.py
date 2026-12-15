@@ -60,7 +60,7 @@ def test_ingest_reports_stage_and_progress(admin_client, app, db, tmp_path, capl
     workers.job_reporter, saved = spy, real
     try:
         out = _upload(admin_client, make_audio(tmp_path / "p.mp3", seconds=3, freq=611))
-        with caplog.at_level(logging.INFO, logger="gaia.workers"):
+        with caplog.at_level(logging.INFO, logger="songs.workers"):
             gs.jobs.run_all()
     finally:
         workers.job_reporter = saved
@@ -93,7 +93,7 @@ def test_stuck_job_is_retried_then_failed_with_a_reason(app, db, tmp_path, caplo
     gs.jobs.active.discard(jid)
     # nobody owns it and it has been quiet: it goes back to the queue, and the log says so
     assert workers.job_out(db.one("SELECT * FROM upload_jobs WHERE id=?", (jid,)), gs.jobs)["stalled"] is True
-    with caplog.at_level(logging.WARNING, logger="gaia.workers"):
+    with caplog.at_level(logging.WARNING, logger="songs.workers"):
         assert gs.jobs.recover_stalled(force=True) == 1
     assert db.one("SELECT state FROM upload_jobs WHERE id=?", (jid,))["state"] == "queued"
     assert any("stopped making progress during 'Converting'" in m for m in caplog.messages)

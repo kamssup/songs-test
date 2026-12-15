@@ -60,7 +60,7 @@ export function Login() {
   };
   const canRegister = cfg.registration && cfg.registration !== 'closed' && cfg.registration !== 'off';
   return (
-    <Shell title="Log in to Gaia Songs">
+    <Shell title="Log in to Songs">
       {cfg.setup_needed && <p className="form-error" role="status">No admin exists yet. Create one with <code>python app.py create-admin</code>.</p>}
       {cfg.google && (<><GoogleButton label="Continue with Google" /><div className="divider">or</div></>)}
       <form onSubmit={submit}>

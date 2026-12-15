@@ -1,4 +1,4 @@
--- Gaia Songs initial schema
+-- Songs initial schema
 CREATE TABLE users (
   id INTEGER PRIMARY KEY,
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,

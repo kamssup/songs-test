@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add a song to Gaia Songs through the agent API (/api/v1).
+"""Add a song to Songs through the agent API (/api/v1).
 
     export GSONGS_TOKEN=gsk_...            # token with scope tracks:write (publish scope = goes live, else draft)
     export GSONGS_URL=https://songs.example.org

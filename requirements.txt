@@ -1,4 +1,4 @@
-# Gaia Songs runtime + test dependencies (loose pins; exact versions in requirements.lock.txt)
+# Songs runtime + test dependencies (loose pins; exact versions in requirements.lock.txt)
 Flask>=3.1,<4
 waitress>=3.0,<4
 mutagen>=1.47,<2

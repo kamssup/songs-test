@@ -18,7 +18,7 @@ from pathlib import Path
 import core
 from core import ApiError, jdump, jload, now
 
-log = logging.getLogger("gaia.workers")
+log = logging.getLogger("songs.workers")
 
 ALLOWED_EXT = {".mp3", ".flac", ".wav", ".aiff", ".aif", ".m4a", ".mp4", ".ogg", ".oga", ".opus", ".aac"}
 ALLOWED_FORMATS = {"mp3", "flac", "wav", "aiff", "mov", "mp4", "m4a", "ogg", "aac"}

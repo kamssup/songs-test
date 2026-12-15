@@ -11,7 +11,7 @@ For another domain, use `<GSONGS_BASE_URL>/api/auth/google/callback`. Set `GSONG
 
 ## Steps
 1. Open https://console.cloud.google.com/ and create or choose a project.
-2. APIs and Services, OAuth consent screen: choose External, set app name "Gaia Songs", support email and developer contact. Scopes: `openid`, `email`, `profile` (no sensitive scopes). While in Testing mode add your own account under Test users; publish the app to let anyone sign in.
+2. APIs and Services, OAuth consent screen: choose External, set app name "Songs", support email and developer contact. Scopes: `openid`, `email`, `profile` (no sensitive scopes). While in Testing mode add your own account under Test users; publish the app to let anyone sign in.
 3. APIs and Services, Credentials, Create credentials, OAuth client ID. Type: Web application.
 4. Authorized redirect URIs: add the URI above. For local testing also add `http://127.0.0.1:8004/api/auth/google/callback` (and set `GSONGS_BASE_URL=http://127.0.0.1:8004` while testing).
 5. Copy the client ID and secret into `/etc/gaia-songs.env`:

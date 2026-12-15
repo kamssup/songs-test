@@ -70,7 +70,7 @@ export default function Dashboard() {
                   </ul>
                 </section>
               )}
-              <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>Gaia Songs {d.version}</p>
+              <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>Songs {d.version}</p>
             </>
           );
         }}

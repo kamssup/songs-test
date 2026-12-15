@@ -25,7 +25,7 @@ import workers
 from core import ApiError, body, db, jdump, jload, now, page_args
 from routes import common
 
-log = logging.getLogger("gaia.api_v1")
+log = logging.getLogger("songs.api_v1")
 bp = Blueprint("api_v1", __name__)
 V1 = "/api/v1"
 SCOPES = auth.ALL_SCOPES
@@ -53,7 +53,7 @@ def _audit_after(resp):
         core.audit(db(), "api_v1.call", f"{request.method} {request.path}"[:200], detail,
                    user_id=user["id"] if user else None, token_id=tok["id"] if tok else None)
         if resp.status_code == 401:
-            resp.headers.setdefault("WWW-Authenticate", 'Bearer realm="gaia-songs"')
+            resp.headers.setdefault("WWW-Authenticate", 'Bearer realm="songs"')
     except Exception:
         log.exception("api_v1 audit failed")
     return resp
@@ -570,7 +570,7 @@ def openapi_spec() -> dict:
         paths.setdefault(V1 + e["path"], {})[e["method"].lower()] = op
     return {
         "openapi": "3.1.0",
-        "info": {"title": "Gaia Songs Agent API", "version": core.VERSION,
+        "info": {"title": "Songs Agent API", "version": core.VERSION,
                  "description": "Bearer-token API for scripts and AI agents. Tokens are created by an admin; see docs/AGENT_TOKENS.md. "
                                 "Uploads need confirmed rights (licence + credit) and are drafts unless the token has the publish scope."},
         "servers": [{"url": _server_url()}],
@@ -597,13 +597,13 @@ def docs_html():
                     + (f"<ul>{q}</ul>" if q else "") + (f"<p><b>Body</b> ({h(e['ctype'])}): {h(e['body'])}</p>" if e["body"] else "") + "</section>")
     errs = "".join(f"<tr><td>{c}</td><td>{h(m)}</td></tr>" for c, m in ERRORS)
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gaia Songs Agent API</title><style>
+<title>Songs Agent API</title><style>
 body{{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;background:#111;color:#e8e8e8}}
 a{{color:#7fd1ff}}code,pre{{background:#222;padding:.1em .35em;border-radius:4px}}pre{{padding:.8em;overflow:auto}}
 section{{border-top:1px solid #333;padding:.5rem 0}}.m{{font-size:.75em;padding:.1em .5em;border-radius:4px;background:#345}}
 .GET{{background:#1d5c3a}}.POST{{background:#1d4a7a}}.PATCH{{background:#7a5a1d}}.DELETE{{background:#7a2a2a}}.s{{color:#aaa}}
 td{{padding:.2em .8em;border-bottom:1px solid #333}}</style></head><body>
-<h1>Gaia Songs Agent API</h1>
+<h1>Songs Agent API</h1>
 <p>Base URL <code>{h(_server_url())}{V1}</code> &middot; machine-readable: <a href="{V1}/openapi.json">openapi.json</a> &middot; <a href="/llms.txt">llms.txt</a></p>
 <h2>Authentication</h2>
 <p>Create a token in Admin, Tokens (shown once). Send <code>Authorization: Bearer gsk_...</code> over HTTPS. No cookies and no
@@ -625,7 +625,7 @@ td{{padding:.2em .8em;border-bottom:1px solid #333}}</style></head><body>
 @bp.get("/llms.txt")
 def llms_txt():
     base = _server_url()
-    lines = ["# Gaia Songs", "",
+    lines = ["# Songs", "",
              "> Self-hosted music library. Agents use a Bearer-token JSON API to add songs and manage playlists.", "",
              f"- API base: {base}{V1}", f"- OpenAPI: {base}{V1}/openapi.json", f"- Human docs: {base}/api/docs", "",
              "## Auth", "Authorization: Bearer gsk_... (token from an admin; scopes: " + " ".join(SCOPES) + ").",

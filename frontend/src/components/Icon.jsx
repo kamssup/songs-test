@@ -92,7 +92,7 @@ export function Logo({ size = 40, text = true }) {
         <circle cx="16" cy="27" r="7" fill="var(--mustard)" stroke="currentColor" strokeWidth="2.6" />
         <path d="M28 22h11M28 27h11M28 32h7M14 12l14-9" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
       </svg>
-      {text ? <span className="logo-text">Gaia <em>songs</em></span> : <span className="sr-only">Gaia Songs</span>}
+      {text ? <span className="logo-text">Songs</span> : <span className="sr-only">Songs</span>}
     </span>
   );
 }

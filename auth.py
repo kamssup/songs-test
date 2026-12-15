@@ -243,7 +243,7 @@ def _prompt_password(stdin=False):
 
 
 def cli(argv=None):
-    ap = argparse.ArgumentParser(prog="gaia-auth")
+    ap = argparse.ArgumentParser(prog="songs-auth")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("create-admin", "set-password"):
         p = sub.add_parser(name)

@@ -1,5 +1,5 @@
 // Generates PWA icons (192, 512, maskable 512) as PNG files with no external dependencies (node:zlib only).
-// Draws the Gaia Songs leaf + equalizer mark with simple supersampled rasterisation.
+// Draws the Songs leaf + equalizer mark with simple supersampled rasterisation.
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

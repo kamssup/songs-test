@@ -83,7 +83,7 @@ export default function Activity() {
       </div>
       {state.error && !items.length ? <ErrorState error={state.error} onRetry={() => load(0, true)} />
         : state.loading && !items.length ? <SkeletonRows n={8} />
-        : !items.length ? <Empty icon="clock" title="No activity yet">Things you do in Gaia Songs will show up here.</Empty>
+        : !items.length ? <Empty icon="clock" title="No activity yet">Things you do in Songs will show up here.</Empty>
         : (
           <>
             <ul className="activity-list" data-testid="activity-list">

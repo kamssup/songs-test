@@ -1,5 +1,5 @@
 [Unit]
-Description=Gaia Songs music server
+Description=Songs music server
 After=network.target
 
 [Service]

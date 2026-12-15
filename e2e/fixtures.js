@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const PASSWORD = 'e2e-password-123';
-export const FIXTURES = '/tmp/gaia-e2e-run/fixtures';
+export const FIXTURES = '/tmp/songs-e2e-run/fixtures';
 export const fixture = (name) => path.join(FIXTURES, name);
 
 const isLocal = (u) => /^(https?|ws):\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u) || /^(data|blob|about):/.test(u);

@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for Gaia Songs.
+"""Shared pytest fixtures for Songs.
 
 Every test gets a fresh app bound to a temp GSONGS_DATA directory (no background threads, no worker pool).
 Helpers are exposed through the `gs` namespace fixture and as importable module functions.

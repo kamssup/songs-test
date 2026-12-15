@@ -47,7 +47,7 @@ export default function DevicePicker() {
             </div>
           </li>
         ))}
-        {list.length === 0 && <li className="muted" style={{ padding: 8 }}>No other devices found. Open Gaia Songs on another device to control playback from here.</li>}
+        {list.length === 0 && <li className="muted" style={{ padding: 8 }}>No other devices found. Open Songs on another device to control playback from here.</li>}
       </ul>
       <form onSubmit={(e) => { e.preventDefault(); renameDevice(name.trim() || myName); }} className="row" style={{ marginTop: 8 }}>
         <label htmlFor="devname" className="sr-only">This device name</label>
