@@ -473,3 +473,14 @@ def test_other_users_do_not_receive_my_events(world):
     cmd(c, a, "play", track_ids=ids)
     assert sub_other.q.empty()
     gs.hub.unsubscribe(sub_other)
+
+
+def test_playing_all_songs_queues_every_song_a_to_z(world):
+    app, c, uid, ids = world
+    seed_track(app, "Aardvark", "Band")
+    dev = reg(c, "Phone")
+    cmd(c, dev, "play", context={"type": "library", "id": "all"}, index=0)
+    st = state(c)
+    assert st["context"]["title"] == "All songs"
+    assert len(st["queue"]) == 6
+    assert st["queue"][0]["track"]["title"] == "Aardvark"

@@ -334,14 +334,21 @@ def home():
 
     alb = d.q(_album_select(vis) + f"""JOIN (SELECT t.album_id aid, MAX(p.ts) m FROM play_history p JOIN tracks t ON t.id=p.track_id
               WHERE p.user_id=? AND t.album_id IS NOT NULL AND {vis} GROUP BY t.album_id) h ON h.aid=al.id ORDER BY h.m DESC LIMIT 10""", (uid,))
-    add("jump_back_in", "Jump back in", "albums", _albums_out(d, alb))
-    add("recently_played", "Recently played", "tracks", tracks_out(d, _recent_tracks(d, uid, vis, 12), uid))
-    add("recently_added", "Recently added", "tracks", tracks_out(d, d.q(f"SELECT t.* FROM tracks t WHERE {vis} ORDER BY t.published_at DESC, t.id DESC LIMIT 12"), uid))
+    # Your playlists: All songs (every published song, counted live) and Liked Songs.
+    mine = []
+    n_all = d.one(f"SELECT COUNT(*) c FROM tracks t WHERE {vis}")["c"]
+    if n_all:
+        covs = [r["cover_id"] for r in d.q(f"""SELECT t.cover_id FROM tracks t WHERE {vis} AND t.cover_id IS NOT NULL
+                  GROUP BY t.cover_id ORDER BY MAX(t.published_at) DESC LIMIT 4""")]
+        mine.append({"id": "all", "type": "library", "name": "All songs", "track_count": n_all, "cover_ids": covs})
     n_likes = d.one(f"SELECT COUNT(*) c FROM likes l JOIN tracks t ON t.id=l.track_id WHERE l.user_id=? AND {vis}", (uid,))["c"]
     if n_likes:
         cov = d.one(f"SELECT t.cover_id FROM likes l JOIN tracks t ON t.id=l.track_id WHERE l.user_id=? AND {vis} AND t.cover_id IS NOT NULL ORDER BY l.ts DESC LIMIT 1", (uid,))
-        add("liked", "Liked Songs", "playlists", [{"id": "liked", "type": "likes", "name": "Liked Songs", "track_count": n_likes,
-                                                    "cover_id": cov["cover_id"] if cov else None}])
+        mine.append({"id": "liked", "type": "likes", "name": "Liked Songs", "track_count": n_likes, "cover_id": cov["cover_id"] if cov else None})
+    add("your_playlists", "Your playlists", "playlists", mine)
+    add("jump_back_in", "Jump back in", "albums", _albums_out(d, alb))
+    add("recently_played", "Recently played", "tracks", tracks_out(d, _recent_tracks(d, uid, vis, 12), uid))
+    add("recently_added", "Recently added", "tracks", tracks_out(d, d.q(f"SELECT t.* FROM tracks t WHERE {vis} ORDER BY t.published_at DESC, t.id DESC LIMIT 12"), uid))
     most = d.q(f"""SELECT t.*, h.c FROM tracks t JOIN (SELECT track_id, COUNT(*) c FROM play_history WHERE user_id=? GROUP BY track_id) h
                    ON h.track_id=t.id WHERE {vis} ORDER BY h.c DESC, t.id LIMIT 12""", (uid,))
     add("most_played", "Most played", "tracks", tracks_out(d, most, uid))

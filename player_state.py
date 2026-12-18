@@ -383,11 +383,22 @@ def resolve_context(gs, uid, admin, ctx: dict):
         ids, title = library.mix_track_ids(gs, uid, str(cid), admin)
         return ids, title
     elif typ == "library":
-        rows = d.q(f"SELECT t.id FROM tracks t WHERE {vis} ORDER BY t.title COLLATE NOCASE LIMIT 2000")
-        title = "Library"
+        # Every published song, A to Z. The play command trims a long list to the queue size around the chosen song.
+        rows = d.q(f"SELECT t.id FROM tracks t WHERE {vis} ORDER BY t.title COLLATE NOCASE, t.id")
+        title = "All songs"
     else:
         raise ApiError(400, "bad_context", "Unknown context type.")
     return [r["id"] for r in rows], title
+
+
+def queue_window(ids, index, max_q):
+    """Trim a list longer than the queue limit to a window that holds the chosen song,
+    with a few songs before it, so playing song 2,500 of a big library still starts that song."""
+    max_q = max(1, int(max_q))
+    if len(ids) <= max_q:
+        return ids, index
+    start = min(max(0, index - max_q // 10), len(ids) - max_q)
+    return ids[start:start + max_q], index - start
 
 
 def _goto(st, idx, t, play=True):
@@ -485,11 +496,12 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             ctx = {"type": a["context"].get("type"), "id": a["context"].get("id"), "title": title}
         if not isinstance(ids, list) or not ids:
             raise ApiError(422, "nothing_to_play", "Provide track_ids or a context with tracks.")
-        ids = _visible_ids(gs, uid, ids, admin)[:max_q] if not a.get("context") else [i for i in ids if i][:max_q]
+        ids = _visible_ids(gs, uid, ids, admin) if not a.get("context") else [i for i in ids if i]
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
         index = core.to_int(a.get("index"), 0) or 0
         index = max(0, min(index, len(ids) - 1))
+        ids, index = queue_window(ids, index, max_q)
         st["queue"] = [_new_item(st, i, "context") for i in ids]
         st["context"] = ctx
         if st["shuffle"] and len(ids) > 1:

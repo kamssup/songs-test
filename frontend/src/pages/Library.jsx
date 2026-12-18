@@ -6,7 +6,7 @@ import { Async, SkeletonShelf, Empty, ErrorState } from '../components/States';
 import { MediaCard } from '../components/Cards';
 import Tabs from '../components/Tabs';
 import TrackTable from '../components/TrackTable';
-import { playContext, playTracks } from '../player/sync';
+import { playContext, playTracks, cmd } from '../player/sync';
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { go } from '../lib/nav';
 import Icon from '../components/Icon';
@@ -16,7 +16,7 @@ export function Songs() {
   const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order });
   const onSort = (key) => setSort((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
   const onPlayIndex = (i) => {
-    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'Library');
+    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs');
     const list = []; let start = 0;
     for (let j = Math.max(0, i - 50); j < i + 450; j++) { const t = p.getTrack(j); if (!t) { if (j > i) break; continue; } if (j === i) start = list.length; list.push(t); }
     return playTracks(list, start);
@@ -29,9 +29,28 @@ export function Songs() {
   );
 }
 
+/** All songs: one playlist that always holds every published song. */
 export function SongsPage() {
-  useDocTitle('Songs');
-  return <div className="page"><h1 className="h-page">Songs</h1><Songs /></div>;
+  useDocTitle('All songs');
+  const count = useApi('/api/tracks?limit=1');
+  const n = count.data?.total;
+  return (
+    <div className="page">
+      <div className="songs-head">
+        <div>
+          <h1 className="h-page">All songs</h1>
+          <p className="muted" data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${n} ${n === 1 ? 'song' : 'songs'}, A to Z. New uploads join on their own.`}</p>
+        </div>
+        {n > 0 && (
+          <div className="songs-acts">
+            <button className="pill" onClick={() => playContext('library', 'all', 0, 'All songs')} data-testid="all-songs-play"><Icon name="play" size={18} /> Play</button>
+            <button className="pill ghost" onClick={() => playContext('library', 'all', 0, 'All songs').then(() => cmd('shuffle', { value: true }))} data-testid="all-songs-shuffle"><Icon name="shuffle" size={18} /> Shuffle</button>
+          </div>
+        )}
+      </div>
+      <Songs />
+    </div>
+  );
 }
 
 function Grid({ state, kind, keys, empty }) {
@@ -47,6 +66,7 @@ function Playlists() {
   return (
     <>
       <div className="cards">
+        <MediaCard kind="playlists" item={{ id: 'all', type: 'library', name: 'All songs' }} />
         <MediaCard kind="playlists" item={{ id: 'liked', type: 'likes', name: 'Liked Songs' }} />
         {asList(state.data, 'playlists').map((p) => <MediaCard key={p.id} kind="playlists" item={p} />)}
       </div>
