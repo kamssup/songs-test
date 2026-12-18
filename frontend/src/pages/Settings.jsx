@@ -7,6 +7,8 @@ import { useDocTitle } from '../lib/hooks';
 import { useDownloads, removeDownload, clearAll, offlineSupported } from '../lib/offline';
 import Icon from '../components/Icon';
 import { Confirm } from '../components/Modal';
+import { installStore, installMode, installSteps } from '../lib/install';
+import { startInstall, InstallSteps } from '../shell/InstallDialog';
 import './pages.css';
 
 const CAPS = [[256, '256 MB'], [512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [5120, '5 GB'], [10240, '10 GB']];
@@ -89,6 +91,28 @@ function Offline({ s }) {
   );
 }
 
+function AppSection() {
+  const st = useStore(installStore);
+  const mode = installMode(st);
+  return (
+    <Section id="app" title="App">
+      <div className="set-row" data-testid="settings-install">
+        <span className="set-label">
+          <span>Install Songs</span>
+          <span className="hint muted">
+            {mode === 'installed' ? 'Installed: Songs opens in its own window from your home screen or app list.'
+              : 'Add Songs to your home screen or app list. It opens in its own window and plays in the background.'}
+          </span>
+        </span>
+        {mode === 'prompt' && <button className="btn btn-primary" onClick={() => startInstall()} data-testid="settings-install-btn"><Icon name="download" size={18} /> Install</button>}
+        {mode === 'installed' && <span className="row" style={{ gap: 6 }}><Icon name="check" size={18} /> Installed</span>}
+      </div>
+      {mode === 'steps' && <InstallSteps />}
+      {mode === 'none' && <p className="muted">{installSteps()[0]}</p>}
+    </Section>
+  );
+}
+
 function DataSection() {
   const file = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -139,6 +163,8 @@ export default function Settings() {
   return (
     <div className="page settings-page">
       <h1 className="h-page">Settings</h1>
+
+      <AppSection />
 
       <Section id="appearance" title="Appearance">
         <Segmented label="Theme" value={s.theme} testid="settings-theme" onChange={(v) => set({ theme: v }, true)}

@@ -5,6 +5,23 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- **Install as an app.** An Install button in the header (and in Settings > App) installs Songs in one tap where the browser allows it: Chrome and Edge on Android, Windows, macOS and Linux. On iPhone and iPad, Firefox on Android and Safari on the Mac, Settings > App and "Install app" in the account menu show the steps for that browser. Once installed, the button goes away.
+- The manifest now has an id, a Downloads shortcut and short names for every shortcut, and is served as `application/manifest+json`.
+
+### Fixed
+- Songs no longer jump back to the previous song after one ends on its own. The device told the server about the new song instead of the one that finished, so the server ignored it, kept the old song and then sent it back to every device. The device now reports the song that finished and which queue entry it moved to, and the server follows it.
+- Shuffle: the order shown in Up next is now the order that plays. The app used to shuffle a second time on top of the server's shuffled queue.
+- Pausing or seeking back in the last moment of a song no longer jumps to the next song anyway.
+- If the next song fails to load early, the player no longer gets stuck at the end of the current one; it starts the next song fresh.
+- Skipping quickly no longer applies a saved position from one song to the song that replaced it.
+- A pause made by the phone or computer (unplugging headphones, a call, a Bluetooth button, the lock screen) now reaches the server, so the song doesn't restart or keep showing as playing on other devices. The lock screen and notification play/pause button now match the player.
+- iPhone and Android: the first tap now unlocks both audio players, so songs after the first one (gapless and crossfade) start in the background too.
+- A song this browser can't play (for example Apple Lossless or AIFF in Chrome) or whose file is missing on the server is now skipped at once with a message that says why, instead of three slow retries. If many songs in a row fail, playback stops with a message. Being signed out mid-song now says so.
+- A downloaded song that is playing offline is no longer cut off when many other downloads are opened.
+- Phones: dragging the seek bar now always moves the song.
+- The app's offline cache is now `songs-shell-v6`; it installs even if one file can't be fetched.
+
 ### Changed
 - Renamed from Gaia Songs to **Songs**; it is no longer part of the Gaia family. The app title, logo, install name, PWA name, page titles, emails, the agent API docs, the yearly recap (now "Songs Wrapped") and the export file name (`songs-export-*.json`) use the new name. The repository is now https://github.com/abinaavk/songs.
 - The app's offline cache is now `songs-shell-v5`; the old `gs-shell-*` cache is removed on update. Downloaded songs are kept.

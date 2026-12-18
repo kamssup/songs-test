@@ -3,9 +3,42 @@
 import { streamUrl } from '../lib/api';
 import { transitionPlan, effectiveCrossfadeMs, fadeGains } from './crossfade';
 import { backoffMs, normGain, sleepFade, sleepFired, makeSleep } from './sync-math';
-import { getOfflineBlobUrl } from '../lib/offline';
+import { getOfflineBlobUrl, setOfflineUrlInUse } from '../lib/offline';
 
 const MAX_RETRY = 3;
+// MediaError codes
+const ERR_DECODE = 3, ERR_SRC_NOT_SUPPORTED = 4;
+
+/** A tiny silent WAV, played muted inside the first tap so phones let both audio elements play later. */
+let silentUrl = null;
+function silentWav() {
+  if (silentUrl) return silentUrl;
+  const n = 800, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  silentUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  return silentUrl;
+}
+
+/**
+ * Why a song failed to load: 'format' (the file is there but this browser can't play it), 'missing' (the server has
+ * no file), 'auth' (signed out), or 'network' (try again). Asks for the first two bytes only.
+ */
+export async function probeSource(src, code, fetchFn = (typeof fetch !== 'undefined' ? fetch : null)) {
+  if (!src) return 'network';
+  if (src.startsWith('blob:')) return 'format'; // a downloaded copy is on this device, so only the format can be wrong
+  if (!fetchFn) return code === ERR_SRC_NOT_SUPPORTED ? 'format' : 'network';
+  try {
+    const r = await fetchFn(src, { headers: { Range: 'bytes=0-1' }, credentials: 'same-origin', cache: 'no-store' });
+    try { await r.body?.cancel?.(); } catch { /* ignore */ }
+    if (r.ok) return code === ERR_SRC_NOT_SUPPORTED || code === ERR_DECODE ? 'format' : 'network';
+    if (r.status === 401 || r.status === 403) return 'auth';
+    if (r.status === 404 || r.status === 410) return 'missing';
+    return 'network';
+  } catch { return 'network'; }
+}
 
 export class AudioEngine {
   constructor() {
@@ -15,8 +48,13 @@ export class AudioEngine {
       el.dataset.testid = `audio-${i}`;
       el.addEventListener('ended', () => this._ended(i));
       el.addEventListener('error', () => this._error(i));
-      el.addEventListener('playing', () => { if (this.els[i] === this.el) { this.attempt = 0; this._set({ buffering: false }); this.h.onPlayState?.(true); } });
-      el.addEventListener('pause', () => { if (this.els[i] === this.el && !this._internalPause) this.h.onPlayState?.(false); });
+      el.addEventListener('playing', () => { if (this.els[i] === this.el && el.getAttribute('src') !== silentUrl) { this.attempt = 0; this._set({ buffering: false }); this.h.onPlayState?.(true, { external: false }); } });
+      // A pause we did not ask for: headphones unplugged, a phone call, another app took the audio.
+      el.addEventListener('pause', () => {
+        if (this.els[i] !== this.el || this._internalPause || this._userPause || el.ended || !this.track) return;
+        if (el.getAttribute('src') === silentUrl) return;
+        this.h.onPlayState?.(false, { external: true });
+      });
       el.addEventListener('waiting', () => { if (this.els[i] === this.el) this._set({ buffering: true }); });
       el.addEventListener('canplay', () => { if (this.els[i] === this.el) this._set({ buffering: false }); });
     });
@@ -36,6 +74,10 @@ export class AudioEngine {
     this.status = { buffering: false };
     this.gapTimer = null;
     this.advancedAt = 0;
+    this._metaHandler = null;
+    this._userPause = false;
+    this.probe = probeSource;
+    setOfflineUrlInUse?.((u) => this.els.some((e) => e.getAttribute('src') === u));
     this._timer = setInterval(() => this._tick(), 200);
   }
   get el() { return this.els[this.ci]; }
@@ -76,16 +118,48 @@ export class AudioEngine {
     this._internalPause = false;
     const src = await this._src(track);
     if (token !== this.loadToken) return;
-    el.src = src;
+    this._seekOnMeta(el, position / 1000, token);
+    this._setSrc(el, src);
     this._applyVolume();
-    el.currentTime = 0;
-    const seekTo = position / 1000;
-    if (seekTo > 0.2) {
-      const onMeta = () => { try { el.currentTime = seekTo; } catch { /* ignore */ } };
-      el.addEventListener('loadedmetadata', onMeta, { once: true });
-    }
+    try { el.currentTime = 0; } catch { /* ignore */ }
     this.h.onTrack?.(track);
     if (autoplay) await this.play();
+  }
+
+  /** Seek once the new file's length is known. Drops the seek of a song that was replaced before it loaded. */
+  _seekOnMeta(el, seconds, token) {
+    if (this._metaHandler) { this._metaHandler.el.removeEventListener('loadedmetadata', this._metaHandler.fn); this._metaHandler = null; }
+    if (!(seconds > 0.2)) return;
+    const fn = () => {
+      this._metaHandler = null;
+      if (token !== this.loadToken || el !== this.el) return;
+      try { el.currentTime = seconds; } catch { /* ignore */ }
+    };
+    this._metaHandler = { el, fn };
+    el.addEventListener('loadedmetadata', fn, { once: true });
+  }
+
+  /** Call inside a tap or key press: lets phones (iPhone above all) start either audio element later. */
+  unlock() {
+    if (this._unlocked) return;
+    this._unlocked = true;
+    let url;
+    try { url = silentWav(); } catch { return; }
+    this.els.forEach((el) => {
+      if (el.getAttribute('src')) return;
+      el.muted = true;
+      el.src = url;
+      const done = () => {
+        if (el.getAttribute('src') !== url) { el.muted = false; return; }
+        this._internalPause = true;
+        el.pause();
+        el.removeAttribute('src');
+        try { el.load(); } catch { /* ignore */ }
+        this._internalPause = false;
+        el.muted = false;
+      };
+      try { const p = el.play(); if (p && p.then) p.then(done, done); else done(); } catch { done(); }
+    });
   }
 
   async play() {
@@ -98,8 +172,22 @@ export class AudioEngine {
       else if (e && e.name !== 'AbortError') this._error(this.ci);
     }
   }
-  pause() { this.fading && this._stopFade(); this.el.pause(); }
-  seek(ms) { if (this.track) { try { this.el.currentTime = Math.max(0, ms / 1000); } catch { /* ignore */ } } }
+  pause() {
+    this._cancelGap();
+    this.fading && this._stopFade();
+    this._userPause = true;
+    try { this.el.pause(); } finally { this._userPause = false; }
+  }
+  seek(ms) {
+    if (!this.track) return;
+    this._cancelGap(); // a seek back from the last moment of a song must not let the queued jump to the next song fire
+    try { this.el.currentTime = Math.max(0, ms / 1000); } catch { /* ignore */ }
+  }
+  _setSrc(el, src) {
+    this._internalPause = true; // a new address stops the old one: that is not a pause the person made
+    try { el.src = src; } finally { this._internalPause = false; }
+  }
+  _cancelGap() { clearTimeout(this.gapTimer); this.gapTimer = null; }
   stop() {
     clearTimeout(this.gapTimer);
     this._stopFade();
@@ -130,7 +218,8 @@ export class AudioEngine {
     const src = await this._src(info.track);
     if (token !== this.nextLoadToken) return;
     const o = this.other;
-    o.src = src; o.volume = 0; o.currentTime = 0;
+    o.src = src; o.volume = 0;
+    try { o.currentTime = 0; } catch { /* ignore */ }
     o.load();
     this.nextReady = true;
   }
@@ -156,7 +245,12 @@ export class AudioEngine {
     if (plan === 'crossfade' && this.nextReady && !repeatOne) this._swap(cf);
     else if (plan === 'gapless' || (this.settings.gapless && peek && dur - pos < 400 && this.nextReady && !repeatOne)) {
       if (this.nextReady && !this.gapTimer) {
-        this.gapTimer = setTimeout(() => { this.gapTimer = null; if (this.nextReady && !this.fading && this.track) this._swap(0); }, Math.max(0, dur - pos - 30));
+        this.gapTimer = setTimeout(() => {
+          this.gapTimer = null;
+          // still playing and still at the end (a pause or seek in between cancels the jump)
+          const left = this.getDuration() - this.getPosition();
+          if (this.nextReady && !this.fading && this.track && !this.el.paused && left < 1000) this._swap(0);
+        }, Math.max(0, dur - pos - 30));
       }
     }
   }
@@ -166,11 +260,13 @@ export class AudioEngine {
     const info = this.provider?.commit?.();
     if (!info || !info.track) return false;
     const old = this.el, nx = this.other;
+    const from = this.track;
     if (!this.nextReady || !this.nextTrack || this.nextTrack.id !== info.track.id) {
       // prediction missed (queue changed) -> cold start
-      this._advanceCold(info);
+      this._advanceCold(info, from);
       return true;
     }
+    this._cancelGap();
     this.ci = 1 - this.ci;
     this.track = info.track;
     this.nextTrack = null; this.nextReady = false;
@@ -188,7 +284,7 @@ export class AudioEngine {
     }
     nx.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.h.onBlocked?.(true); });
     this.h.onTrack?.(info.track);
-    this.h.onAdvance?.(info, { auto: true });
+    this.h.onAdvance?.(info, { auto: true, from });
     return true;
   }
   _fadeStep() {
@@ -210,10 +306,10 @@ export class AudioEngine {
     else f.nx.volume = Math.max(0, Math.min(1, f.target));
   }
 
-  async _advanceCold(info) {
+  async _advanceCold(info, from = this.track) {
     this.advancedAt = Date.now();
     await this.load(info.track, { autoplay: true });
-    this.h.onAdvance?.(info, { auto: true });
+    this.h.onAdvance?.(info, { auto: true, from });
   }
 
   _ended(i) {
@@ -238,7 +334,7 @@ export class AudioEngine {
       this.provider.commit();
       el.currentTime = 0;
       this.play();
-      this.h.onAdvance?.(peek, { auto: true, repeat: true });
+      this.h.onAdvance?.(peek, { auto: true, repeat: true, from: finished });
       return;
     }
     const info = this.provider?.commit?.();
@@ -250,34 +346,49 @@ export class AudioEngine {
       this.track = info.track;
       this.nextTrack = null; this.nextReady = false;
       this.advancedAt = Date.now();
-      nx.volume = Math.max(0, Math.min(1, this.vol * this._gain(info.track)));
-      nx.play().catch(() => {});
+      this._cancelGap();
+      nx.volume = Math.max(0, Math.min(1, this.vol * this._gain(info.track) * sleepFade(this.sleep)));
+      nx.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.h.onBlocked?.(true); });
       this._clear(el);
       this.h.onTrack?.(info.track);
-      this.h.onAdvance?.(info, { auto: true });
-    } else this._advanceCold(info);
+      this.h.onAdvance?.(info, { auto: true, from: finished });
+    } else this._advanceCold(info, finished);
   }
 
   _error(i) {
-    if (this.els[i] !== this.el || !this.track) return;
-    const el = this.el;
-    if (!el.getAttribute('src')) return;
-    const track = this.track;
-    this.attempt += 1;
-    if (this.attempt > MAX_RETRY) {
-      this.h.onUnplayable?.(track);
+    const el = this.els[i];
+    if (!el.getAttribute('src') || el.getAttribute('src') === silentUrl) return;
+    if (el !== this.el) {
+      // the preloaded next song failed: forget it, so the end of this song starts it fresh (and reports why)
+      if (this.nextTrack) { this.nextReady = false; this._clear(el); }
       return;
     }
-    this._set({ buffering: true });
+    if (!this.track) return;
+    const track = this.track;
+    const code = el.error ? el.error.code : 0;
+    const src = el.getAttribute('src');
     const pos = el.currentTime;
-    const wasPlaying = !el.paused || this.status.wantPlay;
     const token = this.loadToken;
-    setTimeout(async () => {
+    this.attempt += 1;
+    this._set({ buffering: true });
+    (async () => {
+      // A format the browser can't play, or a file that is gone, won't fix itself: say so at once.
+      const why = await this.probe(src, code);
       if (token !== this.loadToken || this.track !== track) return;
-      el.src = await this._src(track);
-      if (pos > 0.5) el.addEventListener('loadedmetadata', () => { try { el.currentTime = pos; } catch { /* ignore */ } }, { once: true });
-      if (wasPlaying || this.attempt) this.play();
-    }, backoffMs(this.attempt - 1));
+      if (why === 'format' || why === 'missing' || why === 'auth' || this.attempt > MAX_RETRY) {
+        this._set({ buffering: false });
+        this.h.onUnplayable?.(track, why === 'network' ? 'network' : why);
+        return;
+      }
+      setTimeout(async () => {
+        if (token !== this.loadToken || this.track !== track) return;
+        const again = await this._src(track);
+        if (token !== this.loadToken || this.track !== track) return;
+        this._seekOnMeta(el, pos, token);
+        this._setSrc(el, again);
+        if (this.h.wantsPlay ? this.h.wantsPlay() : true) this.play();
+      }, backoffMs(this.attempt - 1));
+    })();
   }
 
   destroy() { clearInterval(this._timer); this.stop(); }

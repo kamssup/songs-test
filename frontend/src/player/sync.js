@@ -4,9 +4,9 @@ import { get, post, patch } from '../lib/api';
 import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
-import { ShuffleBag, peekNextIndex, nextIndex } from './queue';
+import { peekNextIndex, nextIndex } from './queue';
 import { livePosition, tsToMs, backoffMs } from './sync-math';
-import { updateMediaSession, bindMediaActions, setMediaPosition } from './mediasession';
+import { updateMediaSession, bindMediaActions, setMediaPosition, setPlaybackState } from './mediasession';
 
 export const playerStore = createStore({
   deviceId: null, deviceName: '', connected: false, state: null, devices: [], blocked: false, buffering: false, skew: 0, sleep: null, ready: false,
@@ -27,33 +27,26 @@ export function guessDevice() {
 export const isActive = (s = ps()) => !!s.state && !!s.deviceId && s.state.active_device_id === s.deviceId;
 
 // ---------------------------------------------------------------- queue provider for the engine
-const bag = new ShuffleBag();
-let bagSig = '';
+// Shuffle is done by reordering the queue itself (on the server, or in localCmd when offline), so the queue is
+// always in play order. The device just plays the next entry: what "Up next" shows is what plays, and the server
+// agrees with the device about which song came next.
 function qinfo() {
   const s = ps().state;
   if (!s || !s.queue) return null;
-  const sig = `${s.queue.length}|${s.queue[0]?.qid}|${s.queue[s.queue.length - 1]?.qid}|${s.shuffle}`;
-  const idx = s.queue_index ?? -1;
-  if (sig !== bagSig) {
-    // keep the bag if only the tail grew
-    const grew = bagSig && bagSig.split('|')[3] === String(s.shuffle) && bagSig.split('|')[1] === String(s.queue[0]?.qid) && s.queue.length > Number(bagSig.split('|')[0]);
-    if (grew) bag.resize(s.queue.length); else bag.reset(s.queue.length, idx);
-    bagSig = sig;
-  }
-  return { queue: s.queue, index: idx, repeat: s.repeat || 'off', shuffle: !!s.shuffle };
+  return { queue: s.queue, index: s.queue_index ?? -1, repeat: s.repeat || 'off' };
 }
 const provider = {
   peek() {
     const q = qinfo();
     if (!q || q.index < 0) return null;
-    const i = peekNextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat, shuffle: q.shuffle, bag });
+    const i = peekNextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat });
     if (i == null || !q.queue[i]) return null;
     return { track: q.queue[i].track, index: i, qid: q.queue[i].qid };
   },
   commit() {
     const q = qinfo();
     if (!q || q.index < 0) return null;
-    const i = nextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat, shuffle: q.shuffle, bag, manual: false });
+    const i = nextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat, manual: false });
     if (i == null || !q.queue[i]) return null;
     const e = q.queue[i];
     patchState({ queue_index: i, track: e.track, position_ms: 0, server_ts: nowServer(), is_playing: true });
@@ -214,7 +207,15 @@ function localCmd(name, a = {}) {
       eng.setVolume(v / 100);
       return setLocal({ volume: v, devices: (s.devices || []).map((d) => ({ ...d, volume: v })) });
     }
-    case 'shuffle': return setLocal({ shuffle: !!a.value });
+    case 'shuffle': {
+      // like the server: turning shuffle on mixes the songs after the current one
+      if (a.value && !s.shuffle && q.length > 2) {
+        const tail = q.slice(idx + 1);
+        for (let i = tail.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tail[i], tail[j]] = [tail[j], tail[i]]; }
+        return setLocal({ shuffle: true, queue: [...q.slice(0, idx + 1), ...tail] });
+      }
+      return setLocal({ shuffle: !!a.value });
+    }
     case 'repeat': return setLocal({ repeat: a.value || 'off' });
     case 'queue_add': {
       const add = (a.track_ids || []).map((id) => known.get(id)).filter(playable).map(entry);
@@ -269,7 +270,11 @@ async function tryLeaveLocal() {
     toast('Back online');
   } catch { /* still offline */ } finally { leaving = false; }
 }
-function optimistic(p) { patchState({ ...p, server_ts: nowServer() }); reconcile(ps().state, ps().state); }
+function optimistic(p) {
+  patchState({ ...p, server_ts: nowServer() });
+  reconcile(ps().state, ps().state);
+  if ('is_playing' in p) setPlaybackState(!!p.is_playing, !!ps().state?.track);
+}
 
 export function togglePlay() {
   const s = ps().state;
@@ -506,13 +511,14 @@ function wireEngine() {
     onStatus: (st) => playerStore.set({ buffering: !!st.buffering }),
     onBlocked: (b) => playerStore.set({ blocked: b }),
     onProgress: (pos, dur) => setMediaPositionThrottled(pos, dur),
-    onAdvance: (info, o) => {
-      const prev = lastTrackLogged;
+    onAdvance: (info, o = {}) => {
+      // `from` is the song that just finished. The server moves on only when told which song ended.
+      const prev = o.from || lastTrackLogged;
       lastAdvance = { at: Date.now(), prevId: prev?.id };
-      if (prev && !o.repeat) logPlay(prev, prev.duration_ms || 0, true); else if (prev) logPlay(prev, prev.duration_ms || 0, true);
+      if (prev) logPlay(prev, prev.duration_ms || 0, true);
       lastTrackLogged = info.track;
       skips = 0;
-      reportNow({ track_id: info.track.id, position_ms: 0, is_playing: true, ended: true, queue_index: info.index, qid: info.qid, prev_track_id: prev?.id });
+      reportNow(advanceReport(prev, info));
       updateMediaSession(info.track, true);
       announce(`Now playing ${info.track.title} by ${info.track.artist?.name || 'unknown artist'}`);
     },
@@ -521,9 +527,22 @@ function wireEngine() {
       logPlay(t, t.duration_ms || 0, true);
       reportNow({ track_id: t.id, position_ms: t.duration_ms || 0, is_playing: false, ended: true });
     },
-    onUnplayable: (t) => {
-      toast(`Could not play "${t.title}". Skipping.`, 'error');
-      if (++skips <= 5) cmd('next'); else { skips = 0; cmd('pause'); }
+    onUnplayable: (t, why) => {
+      if (why === 'auth') { toast('You were signed out. Log in again to keep listening.', 'error', 8000); cmd('pause'); return; }
+      toast(unplayableMessage(t, why), 'error', 6000);
+      if (++skips <= 5) cmd('next'); else { skips = 0; cmd('pause'); toast('Several songs in a row could not play, so playback stopped.', 'error', 6000); }
+    },
+    wantsPlay: () => !!ps().state?.is_playing,
+    onPlayState: (playing, { external } = {}) => {
+      setPlaybackState(playing, !!getEngine().track);
+      if (playing) { playerStore.set({ blocked: false }); return; }
+      // The phone paused us (headphones out, a call, another app): show it as paused everywhere, so nothing restarts
+      // the song by surprise when the next update arrives.
+      if (external && isActive() && ps().state?.is_playing) {
+        const pos = getEngine().getPosition();
+        patchState({ is_playing: false, position_ms: pos, server_ts: nowServer() });
+        cmd('pause');
+      }
     },
     onSleep: () => { playerStore.set({ sleep: null }); cmd('pause'); toast('Sleep timer: playback stopped'); },
   };
@@ -534,6 +553,23 @@ function wireEngine() {
   });
 }
 let lastTrackLogged = null;
+
+/** The report that tells the server a song ended and which queue entry the device moved to. */
+export function advanceReport(finished, info) {
+  return { track_id: finished ? finished.id : info.track.id, position_ms: 0, is_playing: true, ended: true,
+    next_qid: info.qid, queue_index: info.index };
+}
+const KIND = { mp3: 'MP3', flac: 'FLAC', alac: 'Apple Lossless (ALAC)', aac: 'AAC', opus: 'Opus', vorbis: 'Ogg Vorbis', pcm: 'WAV/AIFF' };
+export function unplayableMessage(t, why) {
+  const name = t && t.title ? `"${t.title}"` : 'This song';
+  if (why === 'missing') return `${name} is missing its audio file on the server. Skipping.`;
+  if (why === 'format') {
+    const c = t && (t.codec || t.info?.codec);
+    const kind = c && KIND[String(c).toLowerCase()];
+    return `This browser can't play ${name}${kind ? ` (${kind})` : ''}. Skipping. Try another browser, or upload it as MP3 or AAC.`;
+  }
+  return `Could not play ${name}. Skipping.`;
+}
 let mpAt = 0;
 function setMediaPositionThrottled(pos, dur) {
   const n = Date.now();
@@ -593,9 +629,11 @@ function addListeners() {
   listenersOn = true;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (ps().local) tryLeaveLocal(); else resync(); } });
   window.addEventListener('online', () => { if (ps().local) tryLeaveLocal(); else connect(); });
-  // unlock audio on first gesture (autoplay policy)
-  const unlock = () => { const a = getEngine().els[0]; if (!a.src) { a.muted = true; a.play().catch(() => {}); a.pause(); a.muted = false; } window.removeEventListener('pointerdown', unlock); };
-  window.addEventListener('pointerdown', unlock, { once: true });
+  // Unlock both audio elements on the first real tap or key press (autoplay rules). Phones count a tap only when the
+  // finger lifts (touchend/click), not on pointerdown, and iPhones unlock each element separately.
+  const evs = ['click', 'touchend', 'keydown'];
+  const unlock = () => { getEngine().unlock(); evs.forEach((e) => window.removeEventListener(e, unlock, true)); };
+  evs.forEach((e) => window.addEventListener(e, unlock, true));
 }
 
 export function stopPlayer() {

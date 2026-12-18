@@ -8,6 +8,8 @@ import { go } from '../lib/nav';
 import { coverUrl } from '../lib/api';
 import { useDebounced } from '../lib/hooks';
 import { useDownloadJobs } from '../lib/offline';
+import { installStore, installMode } from '../lib/install';
+import { startInstall } from './InstallDialog';
 
 export function Avatar({ user, size = 36 }) {
   const [bad, setBad] = useState(false);
@@ -30,6 +32,7 @@ export function accountItems(user, theme) {
   items.push({ hr: true },
     { label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: 'moon', onClick: () => updateSettings({ theme: theme === 'dark' ? 'light' : 'dark' }) },
     { label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) },
+    ...(installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
     { hr: true },
     { label: 'Log out', icon: 'logout', onClick: async () => { await logout(); go('/login'); } });
   return items;
@@ -47,6 +50,17 @@ function DownloadPill() {
     <Link to="/downloads" className={`dl-pill ${run.length ? 'run' : last.state}`} role="status" aria-live="polite" data-testid="download-pill">
       <Icon name={run.length ? 'download' : last.state === 'done' ? 'check' : 'warn'} size={16} /><span>{text}</span>
     </Link>
+  );
+}
+
+/** One tap to install, shown where the browser says the app can be installed (not once it is). */
+function InstallButton() {
+  const st = useStore(installStore);
+  if (st.installed || !st.canPrompt) return null;
+  return (
+    <button className="dl-pill install-pill" onClick={() => startInstall()} aria-label="Install Songs as an app" data-testid="install-btn">
+      <Icon name="download" size={16} /><span>Install</span>
+    </button>
   );
 }
 
@@ -90,6 +104,7 @@ export default function Header() {
         <div className="top-end">
           {!online && <Link to="/downloads" className="off-pill" role="status" data-testid="offline-pill"><Icon name="offline" size={16} /><span>Offline</span></Link>}
           <DownloadPill />
+          <InstallButton />
           <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user, theme), { anchor: true, alignRight: true })} data-testid="account-menu">
             {user ? <Avatar user={user} /> : <Icon name="user" />}
           </button>

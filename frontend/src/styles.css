@@ -226,6 +226,9 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .off-pill, .dl-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .off-pill { background: var(--text); color: var(--bg); }
 .dl-pill { background: var(--panel); border: 2px solid var(--line-strong); }
+.install-pill { cursor: pointer; color: var(--text); background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.install-steps { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.45; }
+.install-dialog p { margin: 0 0 14px; }
 .dl-pill.run .icon { color: var(--accent-fg); animation: bob 1.2s ease-in-out infinite; }
 .dl-pill.done { border-color: var(--teal); }
 @keyframes bob { 50% { transform: translateY(2px); } }
@@ -641,6 +644,8 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 }
 @media (max-width: 380px) {
   .tabbar a { font-size: 10px; }
+  .install-pill span { display: none; }
+  .install-pill { padding: 0 9px; }
   .cards.row-scroll { grid-auto-columns: 46%; }
 }
 /* Swipe gestures on the phone player: stop the browser from claiming these drags as scroll or pull-to-refresh. */

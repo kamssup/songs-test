@@ -9,6 +9,7 @@ import { useMedia } from './lib/hooks';
 import Header from './shell/Header';
 import TabBar from './shell/TabBar';
 import ShortcutsDialog from './shell/ShortcutsDialog';
+import InstallDialog from './shell/InstallDialog';
 import useHotkeys from './shell/useHotkeys';
 import PlayerBar from './components/PlayerBar';
 import OnAir from './components/OnAir';
@@ -43,6 +44,7 @@ function Shell() {
   const rp = useStore(uiStore, (s) => s.rightPanel);
   const hdr = useStore(uiStore, (s) => s.headerColor);
   const shortcuts = useStore(uiStore, (s) => s.shortcutsOpen);
+  const installOpen = useStore(uiStore, (s) => s.installOpen);
   const amb = useStore(playerStore, (s) => { const t = s.state?.track; return t ? (t.color || hashColor(String(t.album?.id ?? t.cover_id ?? t.id))) : null; });
   const wide = useMedia('(min-width: 1180px)');
   const scroller = useRef(null);
@@ -95,6 +97,7 @@ function Shell() {
       <ContextMenu />
       <Dialogs />
       {shortcuts && <ShortcutsDialog />}
+      {installOpen && <InstallDialog />}
     </div>
   );
 }

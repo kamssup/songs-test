@@ -621,6 +621,13 @@ def _cmd_report(gs, st, uid, sender, a, t) -> bool:
     if tid is not None and (not cur or cur["track_id"] != tid):
         return False    # stale report from before a skip
     if a.get("ended"):
-        _advance(st, t, natural=True)
+        # The device names the queue entry it moved on to (it may have preloaded it already); follow it when it is in
+        # the queue, so server and device agree on what is playing. Without one, take the natural next track.
+        nq = core.to_int(a.get("next_qid"))
+        at = next((i for i, it in enumerate(st["queue"]) if it["qid"] == nq), None) if nq is not None else None
+        if at is not None:
+            _goto(st, at, t, True)
+        else:
+            _advance(st, t, natural=True)
         return True
     return _apply_report(gs, st, t, core.to_int(a.get("position_ms")), a.get("is_playing") if "is_playing" in a else None) and True

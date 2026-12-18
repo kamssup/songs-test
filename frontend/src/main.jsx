@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import './lib/install'; // listen for the browser's install prompt before the app renders
 import App from './App';
 import { applyTheme, settingsStore } from './lib/stores';
 import './styles.css';

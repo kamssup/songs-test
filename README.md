@@ -140,7 +140,7 @@ The table mirrors `frontend/src/lib/shortcuts.js`, which also drives the in-app 
 
 ## Install as an app (PWA)
 
-Open the site over HTTPS, then use Install in Chrome, Edge or Safari (Share, Add to Home Screen). Honest limits:
+Open the site over HTTPS. Where the browser allows it (Chrome and Edge on Android, Windows, macOS and Linux), an **Install** button shows in the header and in Settings > App, and one tap installs Songs. On iPhone and iPad (Safari: Share, Add to Home Screen), Firefox on Android and Safari on the Mac, Settings > App and **Install app** in the account menu show the steps for that browser. Honest limits:
 
 - iOS: web apps are suspended by the OS. Audio usually keeps playing with the screen locked once started, but iOS may stop it after the queue ends, on interruptions, or under memory pressure. Lock-screen controls work through Media Session. There is no background sync.
 - Android (Chrome): background playback and lock-screen controls work reliably while a track is playing. Battery savers can still kill the tab.

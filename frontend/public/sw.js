@@ -1,7 +1,7 @@
 /* Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
    connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
    always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
-const VERSION = 'songs-shell-v5';
+const VERSION = 'songs-shell-v6';
 // The icon and manifest addresses carry ?v=5 exactly as index.html asks for them, so a new icon shows at once.
 const SHELL = ['/', '/manifest.webmanifest?v=5', '/favicon.svg?v=5', '/favicon.ico', '/icons/favicon-32.png?v=5',
   '/icons/apple-touch-icon.png?v=5', '/icons/icon-192.png?v=5', '/icons/icon-512.png?v=5',
@@ -11,11 +11,13 @@ const SHELL_PATHS = SHELL.map((u) => u.split('?')[0]);
 // The built scripts and styles have hashed names: read them from the page so a fresh install works offline at once.
 async function precache() {
   const c = await caches.open(VERSION);
-  await c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))); // skip the browser's own cache so old icons never come back
+  // One by one, so a single missing file can't stop the worker installing (that also stopped "Install app").
+  // cache: 'reload' skips the browser's own cache so old icons never come back.
+  await Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: 'reload' }))));
   try {
     const html = await (await fetch('/', { cache: 'no-store' })).text();
     const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
-    await c.addAll([...new Set(assets)]);
+    await Promise.allSettled([...new Set(assets)].map((u) => c.add(u)));
   } catch { /* cached on first use instead */ }
 }
 
