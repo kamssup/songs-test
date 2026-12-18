@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import mimetypes
 import os
 import shutil
 import socket
@@ -37,6 +38,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com")
 
 log = logging.getLogger("songs")
+# Browsers expect this type for the install manifest; Python's own table may not know the extension.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 def _register_blueprints(app: Flask):

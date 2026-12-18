@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
@@ -36,15 +36,28 @@ export function SeekBar({ light }) {
   const track = useStore(playerStore, (s) => s.state?.track);
   const pos = usePosition();
   const [scrub, setScrub] = useState(null);
+  const scrubRef = useRef(null);
+  const input = useRef(null);
   const d = track?.duration_ms || 0;
   const v = scrub ?? pos;
-  const commit = () => { if (scrub != null) { seekTo(scrub); setScrub(null); } };
+  const commit = () => { const x = scrubRef.current; if (x != null) { scrubRef.current = null; setScrub(null); seekTo(x); } };
+  const move = (x) => { scrubRef.current = x; setScrub(x); };
+  // The native "change" event fires once the finger or mouse lets go, or on a key press. Phones often skip pointerup
+  // on a slider (the touch becomes a pointercancel), which used to leave the seek stuck and never sent.
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return undefined;
+    const onChange = () => { scrubRef.current = Number(el.value); commit(); };
+    el.addEventListener('change', onChange);
+    return () => el.removeEventListener('change', onChange);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { scrubRef.current = null; setScrub(null); }, [track?.id]);
   return (
     <div className="pl-seek">
       <span className="time" aria-hidden="true">{dur(v)}</span>
-      <input type="range" className="range" min={0} max={d || 1} step={250} value={Math.min(v, d || 1)} disabled={!track}
+      <input ref={input} type="range" className="range" min={0} max={d || 1} step={250} value={Math.min(v, d || 1)} disabled={!track}
         aria-label="Seek" aria-valuetext={`${dur(v)} of ${dur(d)}`} style={{ '--p': pct(v, d) }} data-testid="seek"
-        onChange={(e) => setScrub(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+        onChange={(e) => move(Number(e.target.value))} onPointerUp={commit} onTouchEnd={commit} onKeyUp={commit} onBlur={commit} />
       <span className="time" aria-hidden="true">{dur(d)}</span>
     </div>
   );

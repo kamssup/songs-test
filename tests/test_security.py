@@ -100,6 +100,40 @@ def test_spa_fallback_and_missing_asset(tmp_path, monkeypatch):
         a.extensions["gs"].db.close_all()
 
 
+def test_install_manifest_and_service_worker_are_installable(tmp_path, monkeypatch):
+    """What browsers check before they offer "Install app": a manifest with the right type, name, start URL,
+    standalone display and 192/512 icons, plus a service worker served from the root."""
+    import json
+    from pathlib import Path
+    real = Path(__file__).resolve().parent.parent / "frontend" / "public"
+    m = json.loads((real / "manifest.webmanifest").read_text())
+    assert m["name"] and m["short_name"] and m["start_url"] == "/" and m["scope"] == "/" and m["id"] == "/"
+    assert m["display"] == "standalone"
+    sizes = {i["sizes"] for i in m["icons"] if i.get("type") == "image/png"}
+    assert {"192x192", "512x512"} <= sizes and any(i.get("purpose") == "maskable" for i in m["icons"])
+    for i in m["icons"]:
+        assert (real / i["src"].split("?")[0].lstrip("/")).is_file(), i["src"]
+    sw = (real / "sw.js").read_text()
+    assert "addEventListener('fetch'" in sw
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>shell</html>")
+    (dist / "manifest.webmanifest").write_text(json.dumps(m))
+    (dist / "sw.js").write_text(sw)
+    monkeypatch.setenv("GSONGS_DIST", str(dist))
+    a = build_app(tmp_path / "run")
+    c = a.test_client()
+    try:
+        r = c.get("/manifest.webmanifest?v=5")
+        assert r.status_code == 200 and r.mimetype == "application/manifest+json" and r.get_json(force=True)["name"] == m["name"]
+        assert "manifest-src 'self'" in r.headers["Content-Security-Policy"]
+        r = c.get("/sw.js")
+        assert r.status_code == 200 and r.mimetype == "text/javascript" and r.headers["Service-Worker-Allowed"] == "/"
+    finally:
+        a.extensions["gs"].db.close_all()
+
+
 def test_frontend_not_built_message(tmp_path, monkeypatch):
     monkeypatch.setenv("GSONGS_DIST", str(tmp_path / "nodist"))
     a = build_app(tmp_path / "run")

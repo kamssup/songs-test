@@ -198,6 +198,32 @@ def test_report_ended_advances_and_repeat_one_loops(world, clock):
     assert state(c)["track"]["id"] == ids[1] and state(c)["version"] == v
 
 
+def test_device_advance_report_moves_server_to_the_next_song(world, clock):
+    """The web player reports the song that ended plus the queue entry it moved to (next_qid)."""
+    app, c, uid, ids = world
+    a = reg(c, "A")
+    st = cmd(c, a, "play", track_ids=ids[:3])
+    q = st["queue"]
+    st = cmd(c, a, "report", track_id=ids[0], ended=True, next_qid=q[1]["qid"], queue_index=1, position_ms=0, is_playing=True)
+    assert st["track"]["id"] == ids[1] and st["is_playing"] and st["position_ms"] < 100
+    # a later progress report for the new song is accepted (not thrown away as stale)
+    clock.advance(30)
+    st = cmd(c, a, "report", track_id=ids[1], position_ms=30_000, is_playing=True)
+    assert st["track"]["id"] == ids[1]
+    # repeat all: after the last song the device moves to the first entry
+    cmd(c, a, "repeat", value="all")
+    st = cmd(c, a, "report", track_id=ids[1], ended=True, next_qid=q[2]["qid"])
+    st = cmd(c, a, "report", track_id=ids[2], ended=True, next_qid=q[0]["qid"])
+    assert st["track"]["id"] == ids[0] and st["queue_index"] == 0
+    # an unknown next_qid falls back to the natural next song
+    st = cmd(c, a, "report", track_id=ids[0], ended=True, next_qid=99999)
+    assert st["track"]["id"] == ids[1]
+    # the report for the song that started (not the one that ended) is ignored, as before
+    v = state(c)["version"]
+    cmd(c, a, "report", track_id=ids[2], ended=True, next_qid=q[0]["qid"])
+    assert state(c)["track"]["id"] == ids[1] and state(c)["version"] == v
+
+
 def test_queue_add_next_remove_move_clear(world):
     app, c, uid, ids = world
     a = reg(c, "A")

@@ -30,9 +30,24 @@ const getSnap = () => snapshot;
 // playing track, the preloaded next one and a crossfade, without growing over a long offline session.
 const urlCache = new Map();
 const MAX_URLS = 4;
-function revoke(id) {
+// The player tells us which addresses its audio elements hold: those are never revoked, or a song that is playing
+// (or about to play) from a download would break when seeking or starting.
+let urlInUse = () => false;
+export function setOfflineUrlInUse(fn) { urlInUse = typeof fn === 'function' ? fn : () => false; }
+function revoke(id, { force = false } = {}) {
   const u = urlCache.get(id);
-  if (u) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } urlCache.delete(id); }
+  if (!u) return false;
+  if (!force && urlInUse(u)) return false;
+  try { URL.revokeObjectURL(u); } catch { /* ignore */ }
+  urlCache.delete(id);
+  return true;
+}
+function trimUrls() {
+  if (urlCache.size <= MAX_URLS) return;
+  for (const id of [...urlCache.keys()]) {
+    if (urlCache.size <= MAX_URLS) break;
+    revoke(id);
+  }
 }
 
 export const offlineSupported = () => hasCaches();
@@ -115,7 +130,7 @@ export async function removeDownload(id) {
 }
 
 export async function clearAll() {
-  [...urlCache.keys()].forEach(revoke);
+  [...urlCache.keys()].forEach((id) => revoke(id, { force: true }));
   if (hasCaches()) { try { await caches.delete(CACHE); } catch { /* ignore */ } }
   meta = {};
   commit();
@@ -130,7 +145,7 @@ export async function getOfflineBlobUrl(id) {
     if (!r) return null;
     const url = URL.createObjectURL(await r.blob());
     urlCache.set(id, url);
-    while (urlCache.size > MAX_URLS) revoke(urlCache.keys().next().value);
+    trimUrls();
     return url;
   } catch { return null; }
 }

@@ -16,11 +16,18 @@ export function updateMediaSession(track, playing) {
   } catch { /* ignore */ }
 }
 
+/** Keep the lock screen and notification play/pause button in step with what is actually heard. */
+export function setPlaybackState(playing, hasTrack = true) {
+  if (!('mediaSession' in navigator)) return;
+  try { navigator.mediaSession.playbackState = !hasTrack ? 'none' : playing ? 'playing' : 'paused'; } catch { /* ignore */ }
+}
+
 export function setMediaPosition(posMs, durMs, rate = 1) {
   if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
   try {
-    if (!durMs || !isFinite(durMs)) return;
-    navigator.mediaSession.setPositionState({ duration: durMs / 1000, position: Math.min(posMs, durMs) / 1000, playbackRate: rate });
+    if (!durMs || !isFinite(durMs) || durMs <= 0) return;
+    const pos = Math.max(0, Math.min(Number(posMs) || 0, durMs));
+    navigator.mediaSession.setPositionState({ duration: durMs / 1000, position: pos / 1000, playbackRate: rate > 0 ? rate : 1 });
   } catch { /* ignore */ }
 }
 
