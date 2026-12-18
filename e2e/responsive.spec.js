@@ -25,6 +25,13 @@ test('phone track actions fit narrow screens and keep navigation independent of 
   const rect = await menu.boundingBox();
   expect(rect.x + rect.width).toBeLessThanOrEqual(320);
   expect(rect.y + rect.height).toBeLessThanOrEqual(568);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Open now playing/ }).tap();
+  const nowPlaying = page.getByTestId('now-playing');
+  await expect(nowPlaying).toBeVisible();
+  const title = await nowPlaying.locator('.np-title-row').boundingBox();
+  const controls = await nowPlaying.locator('.np-ctl').boundingBox();
+  expect(title.y + title.height).toBeLessThanOrEqual(controls.y + 1);
 });
 
 test('search input follows navigation and pending searches do not reopen it', async ({ page }) => {
@@ -48,8 +55,13 @@ test('admin sections navigate correctly and the table scrolls within its own con
   await loginAs('admin@example.com');
   if (isPhone(ti)) await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/admin/dashboard');
-  if (isPhone(ti)) await page.getByRole('combobox', { name: 'Admin section' }).selectOption('tracks');
-  else await page.getByTestId('admin-nav').getByRole('link', { name: 'Tracks' }).click();
+  if (isPhone(ti)) {
+    await expect(page.getByTestId('admin-nav')).toBeHidden();
+    await page.getByRole('combobox', { name: 'Admin section' }).selectOption('tracks');
+  } else {
+    await expect(page.getByRole('combobox', { name: 'Admin section' })).toHaveCount(0);
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Tracks' }).click();
+  }
   await expect(page).toHaveURL(/\/admin\/tracks$/);
   await expect(page.getByTestId('admin-tracks-table')).toBeVisible();
   const overflow = await page.locator('.main-scroll').evaluate((e) => e.scrollWidth - e.clientWidth);

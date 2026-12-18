@@ -90,9 +90,9 @@
 [data-theme=light] .up-batch.warn, [data-theme=light] .up-rights.warn { border-color: #a16207; }
 .adm-sub { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line, rgba(255,255,255,.1)); }
 
-.admin-section-select { display: none; }
+.field.admin-section-select { display: none; }
 @media (max-width: 759px) {
-  .admin-nav { display: none; }
-  .admin-section-select { display: flex; }
+  .page .admin-nav { display: none; }
+  .field.admin-section-select { display: flex; }
   .adm-pager { flex-wrap: wrap; }
 }
