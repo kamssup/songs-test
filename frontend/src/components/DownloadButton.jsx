@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { authStore, toast, toastError } from '../lib/stores';
@@ -25,19 +25,26 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
   useDownloads(); // re-render when downloads change
   const job = useDownloadJobs()[dlKey];
   const canSave = useCanSave();
+  const [loadedTracks, setLoadedTracks] = useState(null);
+  useEffect(() => { setLoadedTracks(null); }, [dlKey, tracks?.length]);
   if (!offlineSupported() && !(zip && canSave)) return null;
-  const st = savedState(tracks || []);
+  const st = savedState(loadedTracks || tracks || []);
+  const load = async () => {
+    const all = loadAll ? await loadAll() : tracks || [];
+    if (loadAll) setLoadedTracks(all);
+    return all;
+  };
   const running = job && job.state === 'running';
   const start = async () => {
     if (!offlineSupported()) return;
-    const r = await downloadCollection(dlKey, label, loadAll || (async () => tracks || []));
+    const r = await downloadCollection(dlKey, label, load);
     if (r.cancelled) toast('Download cancelled');
     else if (r.error) toastError(r.error);
     else toast(`${label} is ready offline`, 'success');
   };
   const menu = (e) => openMenu(e, [
     ...(offlineSupported() && st.state !== 'all' ? [{ label: st.state === 'some' ? 'Download the rest' : 'Download for offline', icon: 'download', onClick: start }] : []),
-    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: () => removeTracks(tracks).then(() => toast('Downloads removed')) }] : []),
+    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: async () => { try { await removeTracks(await load()); toast('Downloads removed'); } catch (e) { toastError(e); } } }] : []),
     ...(zip && canSave ? [{ hr: true }, { label: 'Save files to this device (ZIP)', icon: 'save', onClick: () => { saveFile(zip); toast('Preparing the ZIP. Your browser will save it.'); } }] : []),
   ], { anchor: true });
 

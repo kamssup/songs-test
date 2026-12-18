@@ -18,6 +18,33 @@ test.describe('library features', () => {
     await expect(row(page, 'Slow Tide')).toHaveCount(0);
   });
 
+  test('rapid like and unlike requests preserve the final choice', async ({ page }) => {
+    await page.goto('/library?tab=songs');
+    const song = row(page, 'Slow Tide');
+    let release;
+    const delay = new Promise((resolve) => { release = resolve; });
+    let firstStarted = false;
+    let deleteStarted = false;
+    await page.route('**/api/tracks/*/like', async (route) => {
+      if (route.request().method() === 'POST') { firstStarted = true; await delay; }
+      if (route.request().method() === 'DELETE') deleteStarted = true;
+      await route.continue();
+    });
+    try {
+      await song.getByRole('button', { name: 'Like Slow Tide' }).click();
+      await expect.poll(() => firstStarted).toBe(true);
+      await song.getByRole('button', { name: 'Unlike Slow Tide' }).click();
+      await expect(song.getByRole('button', { name: 'Like Slow Tide' })).toBeVisible();
+      expect(deleteStarted).toBe(false);
+    } finally {
+      const done = page.waitForResponse((r) => r.url().endsWith('/like') && r.request().method() === 'DELETE');
+      release();
+      await done;
+    }
+    await page.reload();
+    await expect(song.getByRole('button', { name: 'Like Slow Tide' })).toBeVisible();
+  });
+
   test('likes: heart in the player bar toggles the current track', async ({ page }, ti) => {
     await playRow(page, 0);
     const c = await controls(page, ti);

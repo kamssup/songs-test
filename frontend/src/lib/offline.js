@@ -55,7 +55,18 @@ export const isDownloaded = (id) => !!meta[id];
 export const listDownloads = () => snapshot.list;
 export async function usageBytes() { return Object.values(meta).reduce((s, m) => s + (m.bytes || 0), 0); }
 
-export async function downloadTrack(track, quality, { signal } = {}) {
+// Keep storage accounting and cache writes consistent across concurrent collection jobs.
+let mutationTail = Promise.resolve();
+function mutate(fn) {
+  const result = mutationTail.then(fn);
+  mutationTail = result.catch(() => {});
+  return result;
+}
+export function downloadTrack(track, quality, options = {}) {
+  return mutate(() => saveTrack(track, quality, options));
+}
+async function saveTrack(track, quality, { signal } = {}) {
+  if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');
   if (!hasCaches()) throw new Error('Offline storage is not available in this browser.');
   const q = resolveQuality(quality || settingsStore.get().quality || 'high');
   const capBytes = (Number(settingsStore.get().offlineCap) || 2048) * 1024 * 1024;
@@ -110,7 +121,10 @@ export async function downloadMany(tracks, quality, onProgress) {
   return { done, failed, error };
 }
 
-export async function removeDownload(id) {
+export function removeDownload(id) {
+  return mutate(() => deleteDownload(id));
+}
+async function deleteDownload(id) {
   revoke(id);
   const m = meta[id];
   if (hasCaches()) {
@@ -129,21 +143,31 @@ export async function removeDownload(id) {
   commit();
 }
 
-export async function clearAll() {
-  [...urlCache.keys()].forEach((id) => revoke(id, { force: true }));
+export function clearAll() {
+  Object.values(running).forEach((job) => job.abort());
+  return mutate(clearDownloads);
+}
+async function clearDownloads() {
+  [...urlCache.keys()].forEach((id) => revoke(id));
   if (hasCaches()) { try { await caches.delete(CACHE); } catch { /* ignore */ } }
   meta = {};
   commit();
 }
 
 export async function getOfflineBlobUrl(id) {
+  const saved = meta[id];
+  if (!hasCaches() || !saved) return null;
   if (urlCache.has(id)) { const u = urlCache.get(id); urlCache.delete(id); urlCache.set(id, u); return u; }
-  if (!hasCaches() || !meta[id]) return null;
   try {
     const c = await caches.open(CACHE);
     const r = await c.match(key(id));
-    if (!r) return null;
-    const url = URL.createObjectURL(await r.blob());
+    if (!r) {
+      if (meta[id] === saved) { const next = { ...meta }; delete next[id]; meta = next; commit(); }
+      return null;
+    }
+    const blob = await r.blob();
+    if (!meta[id]) return null;
+    const url = URL.createObjectURL(blob);
     urlCache.set(id, url);
     trimUrls();
     return url;
@@ -201,6 +225,8 @@ export function downloadCollection(key, label, load, quality) {
     let list;
     try { list = (await load()).filter(Boolean); } catch (e) {
       setJob(key, { state: 'error', error: (e && e.message) || 'Could not load the songs.' });
+      const failedJob = jobs[key];
+      setTimeout(() => { if (jobs[key] === failedJob) setJob(key, null); }, 6000);
       return { done: 0, failed: 0, cancelled: false, error: e };
     }
     const todo = list.filter((t) => !meta[t.id]);
@@ -208,17 +234,21 @@ export function downloadCollection(key, label, load, quality) {
     let failed = 0, error = null;
     for (const t of todo) {
       if (ac.signal.aborted) break;
-      try { await downloadTrack(t, quality, { signal: ac.signal }); } catch (e) {
+      try {
+        await downloadTrack(t, quality, { signal: ac.signal });
+        setJob(key, { done: (jobs[key]?.done || 0) + 1, failed });
+      } catch (e) {
         if (e && e.name === 'AbortError') break;
         failed += 1; error = e;
+        setJob(key, { failed });
         if (e && e.message === 'Offline storage cap reached') break;
         if (e && /offline/i.test(e.message || '')) break;
       }
-      setJob(key, { done: (jobs[key]?.done || 0) + 1, failed });
     }
     const cancelled = ac.signal.aborted;
     setJob(key, { state: cancelled ? 'cancelled' : error ? 'error' : 'done', failed, error: error ? error.message : null });
-    setTimeout(() => { if (jobs[key] && jobs[key].state !== 'running') setJob(key, null); }, cancelled ? 500 : 6000);
+    const finalJob = jobs[key];
+    setTimeout(() => { if (jobs[key] === finalJob) setJob(key, null); }, cancelled ? 500 : 6000);
     return { done: jobs[key]?.done || 0, failed, cancelled, error };
   })().finally(() => { delete running[key]; });
   running[key] = { promise: run, abort: () => ac.abort() };

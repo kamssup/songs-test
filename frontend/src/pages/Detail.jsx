@@ -110,8 +110,8 @@ export function Artist() {
 
 export function Playlist() {
   const { id } = useParams();
-  const isMix = /^(genre|decade):/.test(decodeURIComponent(id));
-  return isMix ? <Mix id={decodeURIComponent(id)} /> : <PlaylistView id={id} />;
+  const isMix = /^(genre|decade):/.test(id || '');
+  return isMix ? <Mix id={id} /> : <PlaylistView id={id} />;
 }
 
 function Mix({ id }) {
@@ -139,7 +139,7 @@ function Mix({ id }) {
 
 function PlaylistView({ id }) {
   const nav = useNavigate();
-  const state = useApi(`/api/playlists/${id}`);
+  const state = useApi(`/api/playlists/${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
   const [order, setOrder] = useState(null);
   const d = state.data;
@@ -226,7 +226,7 @@ function PagedList({ path, params, kind, title, color, cover, context, emptyTitl
       <PageHeader kind={kind} title={title} color={color} cover={cover} meta={p.total != null ? plural(p.total, 'song') : null}
         actions={<>
           <PlayButton onClick={() => playContext(context.type, context.id, 0, title, p.all())} playing={playing} label="Play" />
-          {p.total > 1 && <button className="pill ghost" onClick={async () => shuffleTracks(await fetchAll(path), context)}><Icon name="shuffle" size={18} /> Shuffle</button>}
+          {p.total > 1 && <button className="pill ghost" onClick={async () => { try { await shuffleTracks(await fetchAll(path), context); } catch (e) { toastError(e); } }}><Icon name="shuffle" size={18} /> Shuffle</button>}
           {p.total > 0 && <DownloadButton dlKey={dlKey} label={title} tracks={Array.from({ length: p.total }, (_, i) => p.getTrack(i) || { id: `not-loaded-${i}` })} loadAll={() => fetchAll(path)} zip={zip} />}
         </>} />
       <div className="page">

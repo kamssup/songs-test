@@ -4,7 +4,7 @@ import { get, post, patch } from '../lib/api';
 import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
-import { peekNextIndex, nextIndex } from './queue';
+import { peekNextIndex } from './queue';
 import { livePosition, tsToMs, backoffMs } from './sync-math';
 import { updateMediaSession, bindMediaActions, setMediaPosition, setPlaybackState } from './mediasession';
 
@@ -35,18 +35,31 @@ function qinfo() {
   if (!s || !s.queue) return null;
   return { queue: s.queue, index: s.queue_index ?? -1, repeat: s.repeat || 'off' };
 }
+function upcomingIndex(q) {
+  if (!ps().local) return peekNextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat });
+  if (q.repeat === 'one' && playable(q.queue[q.index]?.track)) return q.index;
+  for (let offset = 1; offset <= q.queue.length; offset++) {
+    let i = q.index + offset;
+    if (i >= q.queue.length) {
+      if (q.repeat !== 'all') return null;
+      i %= q.queue.length;
+    }
+    if (playable(q.queue[i]?.track)) return i;
+  }
+  return null;
+}
 const provider = {
   peek() {
     const q = qinfo();
     if (!q || q.index < 0) return null;
-    const i = peekNextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat });
+    const i = upcomingIndex(q);
     if (i == null || !q.queue[i]) return null;
     return { track: q.queue[i].track, index: i, qid: q.queue[i].qid };
   },
   commit() {
     const q = qinfo();
     if (!q || q.index < 0) return null;
-    const i = nextIndex({ length: q.queue.length, index: q.index, repeat: q.repeat, manual: false });
+    const i = upcomingIndex(q);
     if (i == null || !q.queue[i]) return null;
     const e = q.queue[i];
     patchState({ queue_index: i, track: e.track, position_ms: 0, server_ts: nowServer(), is_playing: true });
@@ -121,9 +134,9 @@ function logPlay(track, ms, completed) {
 }
 
 // ---------------------------------------------------------------- commands
-export async function cmd(name, args = {}) {
+export async function cmd(name, args = {}, offlineArgs = args) {
   if (!started) return null;
-  if (ps().local) return localCmd(name, args);
+  if (ps().local) return localCmd(name, offlineArgs);
   const generation = sessionGeneration;
   const { deviceId } = ps();
   if (!deviceId) { toast('Player is still starting. Try again in a moment.'); return null; }
@@ -134,7 +147,7 @@ export async function cmd(name, args = {}) {
     return r;
   } catch (e) {
     if (generation !== sessionGeneration) return null;
-    if (e && e.status === 0) { enterLocal(); return localCmd(name, args); }
+    if (e && e.status === 0) { enterLocal(); return localCmd(name, offlineArgs); }
     toastError(e);
     resync();
     return null;
@@ -154,6 +167,8 @@ function emptyState(me) {
 }
 function enterLocal() {
   if (ps().local) return;
+  clearTimeout(reconnectTimer);
+  if (es) { es.close(); es = null; }
   const me = ps().deviceId || LSget('gs.device') || 'this-device';
   const old = ps().state;
   const mine = old && old.active_device_id === me;
@@ -261,21 +276,37 @@ async function tryLeaveLocal() {
     if (generation !== sessionGeneration) return;
     const s = ps().state;
     const eng = getEngine();
+    let handoff;
+    if (s && s.track && s.queue?.length) {
+      handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId,
+        track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0 });
+      if (generation !== sessionGeneration) return;
+      if (!s.is_playing) handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'pause' });
+    } else {
+      handoff = await get('/api/player/state');
+    }
+    if (generation !== sessionGeneration) return;
+    // Keep the local queue until the complete handoff succeeds. A failed write must be retried.
     playerStore.set({ local: false });
     clearInterval(reconnectTimer2);
     setOnline(true);
-    if (s && s.track && s.queue?.length) {
-      const r = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId,
-        track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0 });
-      if (generation !== sessionGeneration) return;
-      if (r) applyState(r, { local: true });
-      if (!s.is_playing) await cmd('pause');
-    }
+    if (handoff) applyState(handoff, { local: true });
     connect();
     if (!hb) startTimers();
     await resync();
     toast('Back online');
-  } catch { /* still offline */ } finally { leaving = false; }
+  } catch {
+    if (generation === sessionGeneration && ps().local) {
+      // Registration can assign a new ID before the handoff fails.
+      const local = ps().state;
+      if (local && local.active_device_id !== ps().deviceId) {
+        const devices = (local.devices || []).map((d) => ({ ...d, id: ps().deviceId }));
+        playerStore.set({ state: { ...local, active_device_id: ps().deviceId, devices }, devices });
+      }
+      setOnline(false);
+      scheduleReconnect();
+    }
+  } finally { leaving = false; }
 }
 function optimistic(p) {
   patchState({ ...p, server_ts: nowServer() });
@@ -340,7 +371,7 @@ export function deviceVolume() {
   const d = (s.devices || []).find((x) => x.id === s.active_device_id) || (s.devices || []).find((x) => x.id === ps().deviceId);
   return d && d.volume != null ? d.volume : s.volume ?? 60;
 }
-export function toggleShuffle() { const v = !ps().state?.shuffle; patchState({ shuffle: v }); return cmd('shuffle', { value: v }); }
+export function toggleShuffle() { const v = !ps().state?.shuffle; if (!ps().local) patchState({ shuffle: v }); return cmd('shuffle', { value: v }); }
 export function cycleRepeat() {
   const cur = ps().state?.repeat || 'off';
   const v = cur === 'off' ? 'all' : cur === 'all' ? 'one' : 'off';
@@ -364,9 +395,14 @@ export function moveInQueue(qid, to_index) {
 }
 export function clearQueue() { return cmd('queue_clear'); }
 export function addToQueue(tracks, nextUp = false) {
-  const ids = (Array.isArray(tracks) ? tracks : [tracks]).map((t) => t.id);
-  toast(nextUp ? 'Playing next' : 'Added to queue');
-  return cmd('queue_add', { track_ids: ids, next: nextUp });
+  const list = (Array.isArray(tracks) ? tracks : [tracks]).filter(Boolean);
+  remember(list);
+  const ids = list.map((t) => t.id);
+  if (!ids.length) return null;
+  return Promise.resolve(cmd('queue_add', { track_ids: ids, next: nextUp })).then((result) => {
+    if (result) toast(nextUp ? 'Playing next' : 'Added to queue');
+    return result;
+  });
 }
 // Where a new "play" goes. A click on this device plays here, unless the person picked another device
 // from this one (the device picker) and that device is still the one playing: then this device is a remote.
@@ -391,7 +427,7 @@ export function playTracks(tracks, index = 0, context = null) {
   if (ps().local) return localCmd('play', { track_ids: tracks.map((t) => t.id), index, context });
   const target = playTarget();
   const base = { target_device_id: target };
-  if (context && context.id != null && context.type) return cmd('play', { ...base, context: { type: context.type, id: context.id }, index, track_ids: undefined });
+  if (context && context.id != null && context.type) return cmd('play', { ...base, context: { type: context.type, id: context.id }, index }, { track_ids: tracks.map((t) => t.id), index, context });
   const lo = Math.max(0, index - 50), hi = Math.min(tracks.length, index + 450);
   return cmd('play', { ...base, track_ids: tracks.slice(lo, hi).map((t) => t.id), index: index - lo, context: context || undefined });
 }
@@ -399,7 +435,7 @@ export function playTracks(tracks, index = 0, context = null) {
 export function playContext(type, id, index = 0, title, tracks) {
   if (tracks && tracks.length) remember(tracks);
   if (ps().local) return localCmd('play', { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
-  return cmd('play', { target_device_id: playTarget(), context: { type, id, title }, index });
+  return cmd('play', { target_device_id: playTarget(), context: { type, id, title }, index }, { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
 }
 /** Shuffle a list of tracks (used for "Shuffle" buttons): turns shuffle on and starts at a random song. */
 export async function shuffleTracks(tracks, context = null) {

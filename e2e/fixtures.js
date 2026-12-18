@@ -75,7 +75,9 @@ export async function trackAudio(context) {
   });
 }
 export const audioState = (page) => page.evaluate(() => {
-  const a = (window.__audios || []).find((e) => e.src && !e.paused) || (window.__audios || []).find((e) => e.src) || null;
+  // The first user gesture briefly plays a muted, generated WAV to unlock mobile audio.
+  const media = (window.__audios || []).filter((e) => e.src && !e.muted);
+  const a = media.find((e) => !e.paused) || media[0] || null;
   return a ? { src: a.src, paused: a.paused, t: a.currentTime, vol: a.volume, muted: a.muted, ready: a.readyState } : null;
 });
 
