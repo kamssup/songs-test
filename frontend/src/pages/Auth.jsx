@@ -35,7 +35,11 @@ function GoogleButton({ label }) {
 function useRedirect() {
   const loc = useLocation();
   const next = new URLSearchParams(loc.search).get('next');
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  if (!next || !next.startsWith('/') || /[\\\x00-\x1f\x7f]/.test(next)) return '/';
+  try {
+    const target = new URL(next, window.location.origin);
+    return target.origin === window.location.origin && !next.startsWith('//') ? target.pathname + target.search + target.hash : '/';
+  } catch { return '/'; }
 }
 
 export function Login() {

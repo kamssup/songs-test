@@ -8,6 +8,7 @@ import { useStore } from '../lib/store';
 import { settingsStore } from '../lib/stores';
 import { useLiked, toggleLike } from '../lib/likes';
 import { openMenu, trackMenuItems } from './ContextMenu';
+import { useMedia } from '../lib/hooks';
 import { useDownloads } from '../lib/offline';
 
 /**
@@ -19,13 +20,13 @@ import { useDownloads } from '../lib/offline';
  * reorder: reorderable onReorder={(from,to)=>...}   entries: entryIds={(i)=>id} playlistId
  */
 const COLS = {
-  num: ['#', '48px', null], title: ['Title', 'minmax(180px,4fr)', 'title'], artist: ['Artist', 'minmax(120px,2fr)', 'artist'],
-  album: ['Album', 'minmax(120px,2fr)', 'album'], year: ['Year', '64px', 'year'], plays: ['Plays', '72px', 'plays'],
+  num: ['#', '48px', null], title: ['Title', 'minmax(0,4fr)', 'title'], artist: ['Artist', 'minmax(0,2fr)', 'artist'],
+  album: ['Album', 'minmax(0,2fr)', 'album'], year: ['Year', '64px', 'year'], plays: ['Plays', '72px', 'plays'],
   added: ['Added', '110px', 'added'], duration: ['Time', '64px', 'duration'],
 };
 const SM_HIDE = new Set(['artist', 'album', 'year', 'plays', 'added']);
 
-function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selected, onSelect, focused, ariaIndex, rowProps, saved }) {
+function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selected, onSelect, focused, ariaIndex, rowProps, saved, narrow }) {
   const liked = useLiked(track);
   const artists = (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).filter((a) => a && a.id != null && a.name);
   const showArtistSub = !cols.includes('artist');
@@ -35,7 +36,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
       case 'num': return (
         <div className="tt-c tt-num" role="gridcell" key={c}>
           <span className="n">{cur ? <Equalizer playing={playing} /> : (track.track_no || i + 1)}</span>
-          <button className="pl icon-btn" style={{ width: 28, height: 28 }} aria-label={`Play ${track.title}`} onClick={() => onPlay(i)}><Icon name={cur && playing ? 'pause' : 'play'} size={16} /></button>
+          <button className="pl icon-btn" style={{ width: 28, height: 28 }} aria-label={`${cur && playing ? 'Pause' : 'Play'} ${track.title}`} onClick={(e) => { e.stopPropagation(); onPlay(i); }}><Icon name={cur && playing ? 'pause' : 'play'} size={16} /></button>
         </div>);
       case 'title': return (
         <div className="tt-c tt-main" role="gridcell" key={c}>
@@ -54,7 +55,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
       default: return null;
     }
   };
-  const grid = gridTemplate(cols);
+  const grid = gridTemplate(cols, narrow);
   const props = { ...rowProps };
   return (
     <div
@@ -62,7 +63,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
       role="row" aria-rowindex={ariaIndex} aria-selected={selected}
       style={{ top, height: h, gridTemplateColumns: grid }}
       tabIndex={focused ? 0 : -1} data-testid="track-row" data-track-id={track.id}
-      onClick={() => { onSelect(i); if (window.matchMedia && window.matchMedia('(hover: none)').matches) onPlay(i); }} onDoubleClick={() => onPlay(i)} onContextMenu={menu}
+      onClick={(e) => { if (e.target.closest('button, a')) return; onSelect(i); if (window.matchMedia && window.matchMedia('(hover: none)').matches) onPlay(i); }} onDoubleClick={(e) => { if (!e.target.closest('button, a') && !window.matchMedia('(hover: none)').matches) onPlay(i); }} onContextMenu={menu}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onPlay(i); if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) menu(e); }}
       draggable={reorder || undefined}
       {...props}
@@ -71,14 +72,14 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
       {cols.map(cell)}
       <div className="tt-c" role="gridcell" style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
         <button className={`icon-btn tt-act ${liked ? 'on' : ''}`} aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`} aria-pressed={liked} onClick={(e) => { e.stopPropagation(); toggleLike(track); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>
-        <button className="icon-btn tt-act" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={(e) => menu(Object.assign(e, { }))}><Icon name="more" size={18} /></button>
+        <button className="icon-btn tt-act" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={menu}><Icon name="more" size={18} /></button>
       </div>
     </div>
   );
 }
 
-function gridTemplate(cols) {
-  return `${cols.map((c) => COLS[c][1]).join(' ')} 84px`;
+function gridTemplate(cols, narrow) {
+  return `${cols.map((c) => narrow && c === 'num' ? '44px' : narrow && c === 'duration' ? '44px' : COLS[c][1]).join(' ')} ${narrow ? '90px' : '84px'}`;
 }
 
 export default function TrackTable({
@@ -98,12 +99,14 @@ export default function TrackTable({
   const count = tracks ? tracks.length : total || 0;
   const get = tracks ? (i) => tracks[i] : getTrack;
   const [rowH, setRowH] = useState(56);
-  const cols = useMemo(() => columns, [columns.join(',')]); // eslint-disable-line
+  const narrow = useMedia('(max-width: 759px)');
+  const small = useMedia('(max-width: 380px)');
+  const cols = useMemo(() => narrow ? columns.filter((c) => !SM_HIDE.has(c) && !(small && c === 'duration')) : columns, [columns.join(','), narrow, small]); // eslint-disable-line
 
   useLayoutEffect(() => {
     const v = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h'), 10);
     setRowH(v || 56);
-  }, [density]);
+  }, [density, narrow]);
 
   const scroller = useRef(null);
   const update = useCallback(() => {
@@ -111,8 +114,8 @@ export default function TrackTable({
     if (!sc || !w) return;
     const off = w.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop; // table top within scroller
     const top = sc.scrollTop - off, vh = sc.clientHeight;
-    const start = Math.max(0, Math.floor((top - 36) / rowH) - 6);
-    const end = Math.min(count, Math.ceil((top + vh) / rowH) + 6);
+    const start = Math.min(count, Math.max(0, Math.floor((top - 40) / rowH) - 6));
+    const end = Math.max(start, Math.min(count, Math.ceil((top + vh) / rowH) + 6));
     setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
   }, [count, rowH]);
 
@@ -125,16 +128,19 @@ export default function TrackTable({
     const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); };
     sc.addEventListener('scroll', on, { passive: true });
     window.addEventListener('resize', on);
-    return () => { sc.removeEventListener('scroll', on); window.removeEventListener('resize', on); cancelAnimationFrame(raf); };
+    const observer = new ResizeObserver(on);
+    observer.observe(sc);
+    if (wrap.current) observer.observe(wrap.current);
+    return () => { observer.disconnect(); sc.removeEventListener('scroll', on); window.removeEventListener('resize', on); cancelAnimationFrame(raf); };
   }, [update]);
   useEffect(() => { update(); }, [count, rowH, update]);
-  useEffect(() => { onRange && count && onRange(range.start, Math.min(count, range.end)); }, [range.start, range.end, count]); // eslint-disable-line
+  useEffect(() => { onRange && count && onRange(range.start, Math.min(count, range.end)); }, [range.start, range.end, count, onRange]); // eslint-disable-line
 
   const onPlay = (i) => {
     const t = get(i);
     if (!t) return;
-    if (onPlayIndex) return onPlayIndex(i);
     if (cur === t.id) return togglePlay();
+    if (onPlayIndex) return onPlayIndex(i);
     if (tracks) playTracks(tracks, i, context);
     else playTracks([t], 0, null);
   };
@@ -144,7 +150,7 @@ export default function TrackTable({
     setFocusIdx(i);
     const sc = scroller.current, w = wrap.current;
     if (sc && w) {
-      const off = w.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop + 36;
+      const off = w.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop + 40;
       const y = off + i * rowH;
       const head = (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sticky-top'), 10) || 0) + 40;
       if (y < sc.scrollTop + head) sc.scrollTop = y - head - 20; else if (y + rowH > sc.scrollTop + sc.clientHeight) sc.scrollTop = y + rowH - sc.clientHeight + 10;
@@ -163,7 +169,7 @@ export default function TrackTable({
   for (let i = range.start; i < Math.min(range.end, count); i++) {
     const t = get(i);
     if (!t) {
-      rows.push(<div key={`sk${i}`} className="tt-row" role="row" style={{ top: i * rowH, height: rowH, gridTemplateColumns: gridTemplate(cols) }} aria-hidden="true"><div className="tt-c"><span className="skeleton" style={{ display: 'block', height: 14, width: '60%', borderRadius: 4 }} /></div></div>);
+      rows.push(<div key={`sk${i}`} className="tt-row" role="row" style={{ top: i * rowH, height: rowH, gridTemplateColumns: gridTemplate(cols, narrow) }} aria-hidden="true"><div className="tt-c"><span className="skeleton" style={{ display: 'block', height: 14, width: '60%', borderRadius: 4 }} /></div></div>);
       continue;
     }
     const rowProps = reorderable ? {
@@ -175,12 +181,12 @@ export default function TrackTable({
     rows.push(
       <Row key={t.id + ':' + i} track={t} i={i} top={i * rowH} h={rowH} cols={cols} cur={cur === t.id} playing={playing}
         onPlay={onPlay} ctx={{ showCover, menuCtx }} reorder={reorderable} selected={sel === i} onSelect={(x) => { setSel(x); setFocusIdx(x); }}
-        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} />,
+        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} narrow={narrow} />,
     );
   }
   return (
     <div className="tt" ref={wrap} role="grid" aria-label="Tracks" aria-rowcount={count + 1} onKeyDown={onKey} data-testid="track-table">
-      <div className="tt-head" role="row" aria-rowindex={1} style={{ gridTemplateColumns: gridTemplate(cols) }}>
+      <div className="tt-head" role="row" aria-rowindex={1} style={{ gridTemplateColumns: gridTemplate(cols, narrow) }}>
         {cols.map((c) => {
           const [label, , key] = COLS[c];
           const sortable = onSort && key;

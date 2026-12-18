@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const PASSWORD = 'e2e-password-123';
-export const FIXTURES = '/tmp/songs-e2e-run/fixtures';
+export const FIXTURES = path.join(process.env.E2E_DATA || '/tmp/songs-e2e-run', 'fixtures');
 export const fixture = (name) => path.join(FIXTURES, name);
 
 const isLocal = (u) => /^(https?|ws):\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u) || /^(data|blob|about):/.test(u);
@@ -84,7 +84,7 @@ export async function playRow(page, n = 0) {
   await page.goto('/library?tab=songs');
   const row = page.getByTestId('track-row').nth(n);
   await expect(row).toBeVisible();
-  if (await page.evaluate(() => matchMedia('(hover: none)').matches)) await row.locator('.tt-main').tap();   // touch: tapping a row plays it
+  if (await page.evaluate(() => matchMedia('(hover: none)').matches)) await row.locator('.tt-title').tap();   // touch: tapping a row plays it
   else { await row.hover(); await row.getByRole('button', { name: /^Play / }).click(); }
   await expect(page.getByTestId('player-bar')).toBeVisible();
   await expect.poll(async () => (await audioState(page))?.paused, { timeout: 15000 }).toBe(false);

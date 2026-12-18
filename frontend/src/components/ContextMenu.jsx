@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { uiStore, setUi, authStore } from '../lib/stores';
+import { uiStore, authStore } from '../lib/stores';
 import { useStore } from '../lib/store';
 import { isLiked, toggleLike } from '../lib/likes';
 import { addToQueue } from '../player/sync';
@@ -36,6 +36,8 @@ export function trackMenuItems(track, ctx = {}) {
     { label: 'Add to playlist…', icon: 'plus', onClick: () => openDialog('addToPlaylist', { tracks: [track] }) },
   ];
   if (ctx.playlist && ctx.entryId != null) {
+    if (ctx.moveUp) items.push({ label: 'Move up in playlist', icon: 'chevup', onClick: ctx.moveUp });
+    if (ctx.moveDown) items.push({ label: 'Move down in playlist', icon: 'chevdown', onClick: ctx.moveDown });
     items.push({
       label: 'Remove from this playlist', icon: 'trash',
       onClick: async () => { try { await del(`/api/playlists/${ctx.playlist}/tracks/${ctx.entryId}`); toast('Removed from playlist'); ctx.onChanged && ctx.onChanged(); } catch (e) { toastError(e); } },
@@ -66,8 +68,9 @@ export default function ContextMenu() {
   const [pos, setPos] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
     if (!menu || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    setPos({ left: Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4)), top: Math.max(4, Math.min(menu.y, window.innerHeight - r.height - 4)) });
+    // offsetWidth/Height report the final dimensions even during the opening scale animation.
+    const { offsetWidth, offsetHeight } = ref.current;
+    setPos({ left: Math.max(4, Math.min(menu.x, window.innerWidth - offsetWidth - 4)), top: Math.max(4, Math.min(menu.y, window.innerHeight - offsetHeight - 4)) });
     const first = ref.current.querySelector('button, a');
     first && first.focus();
   }, [menu]);
@@ -78,17 +81,18 @@ export default function ContextMenu() {
       if (e.key === 'Escape') { closeMenu(); menu.returnFocus && menu.returnFocus.focus && menu.returnFocus.focus(); }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        const els = [...ref.current.querySelectorAll('button')];
+        const els = [...(ref.current?.querySelectorAll('button') || [])];
+        if (!els.length) return;
         const i = els.indexOf(document.activeElement);
         els[(i + (e.key === 'ArrowDown' ? 1 : -1) + els.length) % els.length].focus();
       }
     };
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onDown);
+    window.addEventListener('pointerdown', onDown);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown); window.removeEventListener('blur', close); window.removeEventListener('resize', close); };
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onDown); window.removeEventListener('blur', close); window.removeEventListener('resize', close); };
   }, [menu]);
   if (!menu) return null;
   return (

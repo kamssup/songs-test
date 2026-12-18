@@ -53,7 +53,10 @@ function Shell() {
   const online = useStore(netStore, (s) => s.online);
   const wasOffline = useRef(!online);
   useEffect(() => { if (online && wasOffline.current) loadAuth(); wasOffline.current = !online; }, [online]);
-  useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [loc.pathname]);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    setUi({ npOpen: false, menu: null, deviceMenu: false, ...(wide ? {} : { rightPanel: null }) });
+  }, [loc.pathname]);
   const isAdmin = user && user.role === 'admin';
   const roomy = loc.pathname.startsWith('/admin') || loc.pathname.startsWith('/wrapped');
   const side = wide && !roomy;

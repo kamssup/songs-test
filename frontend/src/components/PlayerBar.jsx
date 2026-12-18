@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import Cover from './Cover';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
 import { playerStore, togglePlay, resumeHere, next, prev } from '../player/sync';
 import { useSwipe } from '../lib/swipe';
+import { getEngine } from '../player/engine';
 import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton, usePosition, pct } from './PlayerParts';
 
 const names = (t) => (t.artists?.length ? t.artists : [t.artist]).map((a) => a?.name).filter(Boolean).join(', ');
@@ -41,7 +42,7 @@ function Banner({ s, me, blocked, local }) {
       {!remote && orphan && <span>Playback is paused. Continue on this device?</span>}
       {!remote && !orphan && blocked && <span>Your browser blocked autoplay.</span>}
       {(remote || orphan) && <button onClick={() => resumeHere()}>Resume here</button>}
-      {blocked && !remote && <button onClick={() => { import('../player/engine').then((m) => m.getEngine().play()); }}>Tap to play</button>}
+      {blocked && !remote && <button onClick={() => getEngine().play()}>Tap to play</button>}
     </div>
   );
 }
@@ -53,8 +54,26 @@ export default function PlayerBar({ children }) {
   const local = useStore(playerStore, (x) => x.local);
   const rp = useStore(uiStore, (x) => x.rightPanel);
   const t = s?.track;
+  const dock = useRef(null);
+  useLayoutEffect(() => {
+    const el = dock.current;
+    const app = el.closest('.app');
+    const measure = () => {
+      const bottom = parseFloat(getComputedStyle(el).bottom) || 0;
+      app.style.setProperty('--dock-space', `${el.offsetHeight + bottom}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      app.style.removeProperty('--dock-space');
+    };
+  }, []);
   return (
-    <div className={`dock ${s?.is_playing && t ? 'playing' : ''}`}>
+    <div ref={dock} className={`dock ${s?.is_playing && t ? 'playing' : ''}`}>
       <Banner s={s} me={me} blocked={blocked} local={local} />
       <div className="player" role="region" aria-label="Player" data-testid="player-bar">
         <div className="now">

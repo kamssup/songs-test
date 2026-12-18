@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import './admin.css';
 import Dashboard from './Dashboard';
 import Upload from './Upload';
@@ -21,14 +21,23 @@ const NAV = [
 ];
 
 export default function AdminRoutes() {
+  const nav = useNavigate();
+  const { pathname } = useLocation();
+  const section = NAV.find(([p]) => pathname === `/admin/${p}`)?.[0] || 'dashboard';
   return (
     <div className="page" data-testid="admin-root">
       <h1 className="h-page">Admin</h1>
       <nav className="admin-nav" aria-label="Admin sections" data-testid="admin-nav">
-        {NAV.map(([p, label]) => <NavLink key={p} to={p} className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>)}
+        {NAV.map(([p, label]) => <NavLink key={p} to={`/admin/${p}`} className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>)}
       </nav>
+      <label className="field admin-section-select">
+        <span>Admin section</span>
+        <select className="select" aria-label="Admin section" value={section} onChange={(e) => nav(`/admin/${e.target.value}`)}>
+          {NAV.map(([p, label]) => <option key={p} value={p}>{label}</option>)}
+        </select>
+      </label>
       <Routes>
-        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route index element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="upload" element={<Upload />} />
         <Route path="tracks" element={<Tracks />} />
@@ -41,7 +50,7 @@ export default function AdminRoutes() {
         <Route path="audit" element={<Audit />} />
         <Route path="activity" element={<Activity />} />
         <Route path="jobs" element={<Jobs />} />
-        <Route path="*" element={<Navigate to="dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
       </Routes>
     </div>
   );

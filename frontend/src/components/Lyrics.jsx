@@ -24,7 +24,23 @@ export default function Lyrics({ track, compact = false }) {
   useEffect(() => {
     if (idx < 0 || !box.current || Date.now() - manual.current < 3000) return;
     const el = box.current.children[idx];
-    if (el) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: reduce ? 'auto' : 'smooth' });
+    if (!el) return;
+    const behavior = reduce ? 'auto' : 'smooth';
+    const lyrics = box.current;
+    if (lyrics.scrollHeight > lyrics.clientHeight) {
+      lyrics.scrollTo({ top: el.offsetTop - lyrics.clientHeight / 2 + el.clientHeight / 2, behavior });
+      return;
+    }
+    // On phones the full-screen player's outer container scrolls the lyrics.
+    // Follow the current line only after the listener scrolls into that section.
+    const outer = lyrics.closest('.np-inner');
+    if (outer) {
+      const bounds = outer.getBoundingClientRect();
+      const rect = lyrics.getBoundingClientRect();
+      if (rect.top < bounds.top + bounds.height / 2 && rect.bottom > bounds.top) {
+        el.scrollIntoView({ block: 'center', behavior });
+      }
+    }
   }, [idx, reduce]);
   if (data.loading) return <div className="lyrics plain" aria-busy="true"><p>Loading lyrics…</p></div>;
   if (lines.length) {

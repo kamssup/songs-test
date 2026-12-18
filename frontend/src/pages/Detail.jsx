@@ -155,6 +155,7 @@ function PlaylistView({ id }) {
   const canReorder = mine && !p.is_smart;
   const reload = () => { state.reload(); window.dispatchEvent(new CustomEvent('gs:library')); };
   const onReorder = async (from, to) => {
+    if (from === to || from < 0 || to < 0 || from >= tracks.length || to >= tracks.length) return;
     const next = tracks.slice();
     const [m] = next.splice(from, 1);
     next.splice(to, 0, m);
@@ -188,7 +189,9 @@ function PlaylistView({ id }) {
         {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : (
           <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'playlist', id: p.id, title: p.name }}
             reorderable={canReorder} onReorder={onReorder}
-            menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload }) : undefined} />
+            menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload,
+              moveUp: i > 0 ? () => onReorder(i, i - 1) : undefined,
+              moveDown: i < tracks.length - 1 ? () => onReorder(i, i + 1) : undefined }) : undefined} />
         )}
       </div>
       {confirm && <Confirm title="Delete playlist?" message={`"${p.name}" will be permanently deleted.`} confirmLabel="Delete" danger onConfirm={remove} onClose={() => setConfirm(false)} />}
@@ -210,6 +213,11 @@ async function fetchAll(path) {
 
 function PagedList({ path, params, kind, title, color, cover, context, emptyTitle, emptyText, dlKey, zip }) {
   const p = usePagedTracks(path, params);
+  useEffect(() => {
+    if (context.type !== 'likes') return undefined;
+    window.addEventListener('gs:likes', p.reload);
+    return () => window.removeEventListener('gs:likes', p.reload);
+  }, [context.type, p.reload]);
   const playing = useIsPlayingContext(context.type, context.id);
   useDocTitle(title);
   const onPlayIndex = (i) => playContext(context.type, context.id, i, title, p.all());
@@ -222,7 +230,7 @@ function PagedList({ path, params, kind, title, color, cover, context, emptyTitl
           {p.total > 0 && <DownloadButton dlKey={dlKey} label={title} tracks={Array.from({ length: p.total }, (_, i) => p.getTrack(i) || { id: `not-loaded-${i}` })} loadAll={() => fetchAll(path)} zip={zip} />}
         </>} />
       <div className="page">
-        {p.error && p.total === 0 ? <ErrorState error={p.error} /> : (
+        {p.error ? <ErrorState error={p.error} onRetry={p.reload} /> : (
           <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={onPlayIndex}
             emptyMessage={p.total === 0 ? <Empty icon="heart" title={emptyTitle}>{emptyText}</Empty> : null} />
         )}
@@ -239,7 +247,7 @@ export function Liked() {
 
 export function Genre() {
   const { name } = useParams();
-  const g = decodeURIComponent(name);
+  const g = name || '';
   const color = useMemo(() => hashColor(g), [g]);
   return <PagedList key={g} path={`/api/genres/${encodeURIComponent(g)}`} params={{}} kind="Genre" title={g} color={color} context={{ type: 'genre', id: g }} dlKey={`genre:${g}`}
     cover={<Cover label={g} size={300} />}

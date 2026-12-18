@@ -3,8 +3,15 @@ import React from 'react';
 export default function Tabs({ tabs, value, onChange, label = 'Sections' }) {
   const onKey = (e) => {
     const i = tabs.findIndex((t) => t[0] === value);
-    if (e.key === 'ArrowRight') onChange(tabs[(i + 1) % tabs.length][0]);
-    if (e.key === 'ArrowLeft') onChange(tabs[(i - 1 + tabs.length) % tabs.length][0]);
+    let next;
+    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    else return;
+    e.preventDefault();
+    onChange(tabs[next][0]);
+    e.currentTarget.querySelectorAll('[role=tab]')[next]?.focus();
   };
   return (
     <div className="tabs" role="tablist" aria-label={label} onKeyDown={onKey}>

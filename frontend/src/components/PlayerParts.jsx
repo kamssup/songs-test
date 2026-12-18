@@ -9,7 +9,7 @@ import { dur } from '../lib/fmt';
 import { useLiked, toggleLike } from '../lib/likes';
 import { openMenu } from './ContextMenu';
 
-export function usePosition(interval = 250) {
+function usePositionState(interval = 250) {
   const [p, setP] = useState(0);
   const track = useStore(playerStore, (s) => s.state?.track);
   useEffect(() => {
@@ -18,7 +18,11 @@ export function usePosition(interval = 250) {
     const t = setInterval(f, interval);
     return () => clearInterval(t);
   }, [interval, track?.id]);
-  return p;
+  return [p, setP];
+}
+
+export function usePosition(interval = 250) {
+  return usePositionState(interval)[0];
 }
 
 export const pct = (v, max) => `${max ? Math.min(100, Math.max(0, (v / max) * 100)) : 0}%`;
@@ -26,38 +30,40 @@ export const pct = (v, max) => `${max ? Math.min(100, Math.max(0, (v / max) * 10
 /** A track's artists that can be linked (songs uploaded without an artist tag have none). */
 export const artistsOf = (track) => (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).filter((a) => a && a.id != null && a.name);
 
-export function ArtistLinks({ track }) {
+export function ArtistLinks({ track, onClick }) {
   const artists = artistsOf(track);
   if (!artists.length) return <span>Unknown artist</span>;
-  return <>{artists.map((a, i) => <React.Fragment key={a.id}>{i > 0 && ', '}<Link to={`/artist/${a.id}`}>{a.name}</Link></React.Fragment>)}</>;
+  return <>{artists.map((a, i) => <React.Fragment key={a.id}>{i > 0 && ', '}<Link to={`/artist/${a.id}`} onClick={onClick}>{a.name}</Link></React.Fragment>)}</>;
 }
 
 export function SeekBar({ light }) {
   const track = useStore(playerStore, (s) => s.state?.track);
-  const pos = usePosition();
+  const [pos, setPos] = usePositionState();
   const [scrub, setScrub] = useState(null);
-  const scrubRef = useRef(null);
   const input = useRef(null);
   const d = track?.duration_ms || 0;
   const v = scrub ?? pos;
-  const commit = () => { const x = scrubRef.current; if (x != null) { scrubRef.current = null; setScrub(null); seekTo(x); } };
-  const move = (x) => { scrubRef.current = x; setScrub(x); };
-  // The native "change" event fires once the finger or mouse lets go, or on a key press. Phones often skip pointerup
-  // on a slider (the touch becomes a pointercancel), which used to leave the seek stuck and never sent.
+  // Commit on the native change event only. Pointer, touch and keyboard end
+  // events can all follow it and would otherwise send stale duplicate seeks.
   useEffect(() => {
     const el = input.current;
     if (!el) return undefined;
-    const onChange = () => { scrubRef.current = Number(el.value); commit(); };
+    const onChange = () => {
+      const target = Number(el.value);
+      seekTo(target);
+      setPos(target);
+      setScrub(null);
+    };
     el.addEventListener('change', onChange);
     return () => el.removeEventListener('change', onChange);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { scrubRef.current = null; setScrub(null); }, [track?.id]);
+  }, []);
+  useEffect(() => { setScrub(null); }, [track?.id]);
   return (
     <div className="pl-seek">
       <span className="time" aria-hidden="true">{dur(v)}</span>
       <input ref={input} type="range" className="range" min={0} max={d || 1} step={250} value={Math.min(v, d || 1)} disabled={!track}
         aria-label="Seek" aria-valuetext={`${dur(v)} of ${dur(d)}`} style={{ '--p': pct(v, d) }} data-testid="seek"
-        onChange={(e) => move(Number(e.target.value))} onPointerUp={commit} onTouchEnd={commit} onKeyUp={commit} onBlur={commit} />
+        onChange={(e) => { if (e.nativeEvent.type === 'input') setScrub(Number(e.target.value)); }} onPointerCancel={() => setScrub(null)} />
       <span className="time" aria-hidden="true">{dur(d)}</span>
     </div>
   );

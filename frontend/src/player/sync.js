@@ -122,14 +122,18 @@ function logPlay(track, ms, completed) {
 
 // ---------------------------------------------------------------- commands
 export async function cmd(name, args = {}) {
+  if (!started) return null;
   if (ps().local) return localCmd(name, args);
+  const generation = sessionGeneration;
   const { deviceId } = ps();
   if (!deviceId) { toast('Player is still starting. Try again in a moment.'); return null; }
   try {
     const r = await post('/api/player/command', { device_id: deviceId, cmd: name, ...args });
+    if (generation !== sessionGeneration) return null;
     if (r && (r.state || r.queue || 'is_playing' in r)) applyState(r);
     return r;
   } catch (e) {
+    if (generation !== sessionGeneration) return null;
     if (e && e.status === 0) { enterLocal(); return localCmd(name, args); }
     toastError(e);
     resync();
@@ -249,10 +253,12 @@ function scheduleReconnect() {
 }
 let leaving = false;
 async function tryLeaveLocal() {
-  if (!ps().local || leaving) return;
+  if (!started || !ps().local || leaving) return;
+  const generation = sessionGeneration;
   leaving = true;
   try {
     await register();
+    if (generation !== sessionGeneration) return;
     const s = ps().state;
     const eng = getEngine();
     playerStore.set({ local: false });
@@ -261,6 +267,7 @@ async function tryLeaveLocal() {
     if (s && s.track && s.queue?.length) {
       const r = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId,
         track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0 });
+      if (generation !== sessionGeneration) return;
       if (r) applyState(r, { local: true });
       if (!s.is_playing) await cmd('pause');
     }
@@ -424,11 +431,13 @@ export function currentPosition() {
 }
 
 // ---------------------------------------------------------------- realtime
+let sessionGeneration = 0;
 let es = null, attempt = 0, lastEvent = 0, watchdog = null, hb = null, repTimer = null, reconnectTimer = null, started = false, listenersOn = false;
 
 export async function resync() {
-  if (ps().local) return;
-  try { const s = await get('/api/player/state'); applyState(s); } catch { /* offline */ }
+  if (!started || ps().local) return;
+  const generation = sessionGeneration;
+  try { const s = await get('/api/player/state'); if (generation === sessionGeneration) applyState(s); } catch { /* offline */ }
 }
 
 // Each browser tab is its own device. Two tabs that shared one id would both think they are the active
@@ -453,12 +462,16 @@ async function pickDeviceId() {
   return undefined;
 }
 async function register() {
+  if (!started) return;
+  const generation = sessionGeneration;
   const g = guessDevice();
   const name = LSget('gs.devname') || g.name;
   const id = ps().deviceId && heldLocks.has(ps().deviceId) ? ps().deviceId : await pickDeviceId();
+  if (generation !== sessionGeneration) return;
   const r = await post('/api/devices/register', { id, name, type: g.type });
   const did = r.device_id || r.id;
   if (did !== id) await claim(did);
+  if (generation !== sessionGeneration) return;
   SSset('gs.device', did);
   LSset('gs.device', did);
   playerStore.set({ deviceId: did, deviceName: r.name || name });
@@ -466,36 +479,42 @@ async function register() {
 }
 
 function connect() {
+  if (!started || !ps().deviceId) return;
   clearTimeout(reconnectTimer);
   if (es) es.close();
   const id = ps().deviceId;
-  es = new EventSource(`/api/realtime?device_id=${encodeURIComponent(id)}`);
+  const source = new EventSource(`/api/realtime?device_id=${encodeURIComponent(id)}`);
+  es = source;
   lastEvent = Date.now();
-  es.onopen = () => { attempt = 0; playerStore.set({ connected: true }); resync(); };
+  source.onopen = () => { if (es !== source) return; attempt = 0; playerStore.set({ connected: true }); resync(); };
   const js = (e) => { try { return JSON.parse(e.data); } catch { return null; } };
-  es.addEventListener('state', (e) => { lastEvent = Date.now(); applyState(js(e)); });
-  es.addEventListener('devices', (e) => {
+  source.addEventListener('state', (e) => { if (es !== source) return; lastEvent = Date.now(); applyState(js(e)); });
+  source.addEventListener('devices', (e) => {
+    if (es !== source) return;
     lastEvent = Date.now();
     const d = js(e);
     const list = Array.isArray(d) ? d : d?.devices;
     if (list) { playerStore.set({ devices: list }); const s = ps().state; if (s) playerStore.set({ state: { ...s, devices: list } }); }
   });
-  es.addEventListener('device_command', (e) => {
+  source.addEventListener('device_command', (e) => {
+    if (es !== source) return;
     lastEvent = Date.now();
     const c = js(e);
     if (c && c.cmd === 'volume' && c.value != null && isActive()) getEngine().setVolume(c.value / 100);
   });
-  es.addEventListener('toast', (e) => { lastEvent = Date.now(); const d = js(e); toast(d?.message || d?.text || String(d || '')); });
-  es.addEventListener('ping', (e) => {
+  source.addEventListener('toast', (e) => { if (es !== source) return; lastEvent = Date.now(); const d = js(e); toast(d?.message || d?.text || String(d || '')); });
+  source.addEventListener('ping', (e) => {
+    if (es !== source) return;
     lastEvent = Date.now();
     const d = js(e);
     const t = tsToMs(d && (d.ts ?? d.server_ts ?? d.time));
     if (t) { const sk = t - Date.now(); if (Math.abs(sk) < 300000) playerStore.set({ skew: Math.round(ps().skew * 0.6 + sk * 0.4) }); }
   });
-  es.onerror = () => {
-    es.close(); es = null;
+  source.onerror = () => {
+    if (es !== source) return;
+    source.close(); es = null;
     playerStore.set({ connected: false });
-    if (ps().local) return;
+    if (!started || ps().local) return;
     reconnectTimer = setTimeout(async () => { try { await register(); } catch { /* retry */ } connect(); }, backoffMs(attempt++, 1000, 20000));
   };
 }
@@ -581,9 +600,10 @@ function setMediaPositionThrottled(pos, dur) {
 export function reportNow(extra = {}) {
   const eng = getEngine();
   const { deviceId } = ps();
-  if (!deviceId || !isActive() || ps().local) return;
+  if (!started || !deviceId || !isActive() || ps().local) return;
+  const generation = sessionGeneration;
   const body = { device_id: deviceId, cmd: 'report', position_ms: eng.getPosition(), is_playing: eng.playing, track_id: eng.track?.id, ...extra };
-  post('/api/player/command', body).then((r) => { if (r && (r.queue || r.state)) applyState(r); }).catch(() => {});
+  post('/api/player/command', body).then((r) => { if (generation === sessionGeneration && r && (r.queue || r.state)) applyState(r); }).catch(() => {});
 }
 
 export function setSleep(kind) {
@@ -597,17 +617,21 @@ let wired = false;
 export async function startPlayer() {
   if (started) return;
   started = true;
+  const generation = ++sessionGeneration;
   try {
     if (!wired) { wireEngine(); wired = true; }
     await register();
+    if (generation !== sessionGeneration) return;
     connect();
     await resync();
   } catch (e) {
+    if (generation !== sessionGeneration) return;
     if (e && e.status === 0) { enterLocal(); return; } // no server: play downloads on this device
     started = false;
     toastError(e);
     return;
   }
+  if (generation !== sessionGeneration) return;
   playerStore.set({ ready: true });
   startTimers();
 }
@@ -627,8 +651,8 @@ function startTimers() {
 function addListeners() {
   if (listenersOn) return;
   listenersOn = true;
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (ps().local) tryLeaveLocal(); else resync(); } });
-  window.addEventListener('online', () => { if (ps().local) tryLeaveLocal(); else connect(); });
+  document.addEventListener('visibilitychange', () => { if (started && document.visibilityState === 'visible') { if (ps().local) tryLeaveLocal(); else resync(); } });
+  window.addEventListener('online', () => { if (!started) return; if (ps().local) tryLeaveLocal(); else connect(); });
   // Unlock both audio elements on the first real tap or key press (autoplay rules). Phones count a tap only when the
   // finger lifts (touchend/click), not on pointerdown, and iPhones unlock each element separately.
   const evs = ['click', 'touchend', 'keydown'];
@@ -638,12 +662,18 @@ function addListeners() {
 
 export function stopPlayer() {
   started = false;
+  sessionGeneration += 1;
+  clearTimeout(reconnectTimer);
   clearInterval(reconnectTimer2);
+  setRemote(null);
+  known.clear();
+  logged.clear();
   playerStore.set({ local: false });
   if (es) es.close(); es = null;
   clearInterval(hb); clearInterval(repTimer); clearInterval(watchdog);
   hb = null;
   getEngine().stop();
   if (ps().deviceId) post(`/api/devices/${ps().deviceId}/heartbeat`, {}).catch(() => {});
-  playerStore.set({ state: null, connected: false, ready: false, devices: [] });
+  updateMediaSession(null, false);
+  playerStore.set({ state: null, connected: false, ready: false, devices: [], blocked: false, buffering: false, sleep: null });
 }

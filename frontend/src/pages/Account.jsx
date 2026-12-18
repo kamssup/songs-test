@@ -51,7 +51,7 @@ function Profile({ user }) {
             <input type="file" accept="image/*" onChange={upload} disabled={busy} data-testid="account-avatar-input" />
           </label>
         </div>
-        <form onSubmit={save} style={{ flex: 1, minWidth: 240, maxWidth: 420 }}>
+        <form onSubmit={save} style={{ flex: '1 1 240px', minWidth: 0, maxWidth: 420 }}>
           <label className="field">Display name
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required data-testid="account-name" autoComplete="name" />
           </label>
