@@ -45,8 +45,19 @@ test('download an album, then play it with no connection and hand it back when o
     await expect.poll(async () => (await audioState(page)).src).not.toBe(src1);
   }
 
-  // Back online: playback carries on and the server learns what is playing here.
+  // A failed first handoff must leave local playback intact and allow another attempt.
+  let failedHandoff = false;
+  await page.route('**/api/player/command', async (route) => {
+    if (!failedHandoff && route.request().postDataJSON()?.cmd === 'play') {
+      failedHandoff = true;
+      await route.fulfill({ status: 503, body: 'Temporarily unavailable' });
+    } else await route.continue();
+  });
   await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => failedHandoff).toBe(true);
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
+  await page.unroute('**/api/player/command');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByTestId('offline-pill')).toHaveCount(0, { timeout: 20000 });
   await expect.poll(async () => {

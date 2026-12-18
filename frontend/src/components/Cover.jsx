@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { coverUrl } from '../lib/api';
 import { hashColor } from '../lib/fmt';
 import { getOfflineCoverUrl } from '../lib/offline';
@@ -23,9 +23,18 @@ export function initials(label = '') {
 export default function Cover({ id, color, size = 300, round = false, className = '', alt = '', icon = 'album', label }) {
   const [src, setSrc] = useState(id ? coverUrl(id, size) : null);
   const [bad, setBad] = useState(false);
-  useEffect(() => { setSrc(id ? coverUrl(id, size) : null); setBad(false); }, [id, size]);
+  const request = useRef(0);
+  useEffect(() => {
+    request.current++;
+    setSrc(id ? coverUrl(id, size) : null);
+    setBad(false);
+    return () => { request.current++; };
+  }, [id, size]);
+  useEffect(() => () => { if (src?.startsWith('blob:')) URL.revokeObjectURL(src); }, [src]);
   const onError = async () => {
+    const current = ++request.current;
     const off = id && !String(src).startsWith('blob:') ? await getOfflineCoverUrl(id) : null;
+    if (current !== request.current) { if (off) URL.revokeObjectURL(off); return; }
     if (off) setSrc(off); else setBad(true);
   };
   if (src && !bad) {

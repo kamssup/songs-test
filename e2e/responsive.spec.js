@@ -13,7 +13,9 @@ test('phone track actions fit narrow screens and keep navigation independent of 
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
   await row.getByRole('link', { name: 'Nova Ensemble' }).tap();
   await expect(page).toHaveURL(/\/artist\/\d+/);
-  expect((await audioState(page))?.paused ?? true).toBe(true);
+  await expect(page.getByTestId('mini-player')).toHaveCount(0);
+  const state = await (await page.request.get('/api/player/state')).json();
+  expect(state.track).toBeNull();
   await page.goto('/library?tab=songs');
   await row.locator('.tt-title').tap();
   await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
@@ -66,4 +68,22 @@ test('admin sections navigate correctly and the table scrolls within its own con
   await expect(page.getByTestId('admin-tracks-table')).toBeVisible();
   const overflow = await page.locator('.main-scroll').evaluate((e) => e.scrollWidth - e.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('malformed playlist paths show an error without crashing the app', async ({ page }) => {
+  await page.goto('/playlist/%25');
+  await expect(page.getByRole('heading', { name: 'That did not work' })).toBeVisible();
+  await expect(page.getByTestId('account-menu')).toBeVisible();
+});
+
+test('short listening history shows accurate wrapped totals', async ({ page, context }, ti) => {
+  const result = await context.request.post('/api/history', { data: { track_id: 1, ms_played: 39000, completed: true }, headers: { 'X-Request': 'GaiaSongs' } });
+  expect(result.ok()).toBe(true);
+  if (isPhone(ti)) await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/wrapped');
+  await expect(page.getByTestId('wrapped-minutes')).toHaveText('1');
+  await expect(page.getByText('That is about 1 hour of music.')).toHaveCount(0);
+  await page.getByTestId('wrapped-next').click();
+  await expect(page.getByText(/Card 2 of/)).toBeVisible();
+  expect(await page.locator('.main-scroll').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
 });
