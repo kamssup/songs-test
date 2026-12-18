@@ -46,6 +46,14 @@ test.describe('playback', () => {
     void title1;
   });
 
+  test('Shuffle on All songs starts playing with shuffle on', async ({ page }, testInfo) => {
+    await page.goto('/songs');
+    await page.getByTestId('all-songs-shuffle').click();
+    await expect.poll(async () => (await audioState(page))?.paused, { timeout: 10000 }).toBe(false);
+    const c = await controls(page, testInfo);
+    await expect(c.getByTestId('shuffle')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('now playing view has no serious a11y issues', async ({ page }, testInfo) => {
     await playRow(page, 0);
     await controls(page, testInfo);

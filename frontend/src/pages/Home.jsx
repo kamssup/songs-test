@@ -5,7 +5,7 @@ import { Async, SkeletonShelf, Empty } from '../components/States';
 import { Shelf } from '../components/Cards';
 import Cover from '../components/Cover';
 import Icon from '../components/Icon';
-import { playContext, playTracks, cmd } from '../player/sync';
+import { playContext, playTracks, shuffleContext } from '../player/sync';
 import { useStore } from '../lib/store';
 import { authStore } from '../lib/stores';
 
@@ -42,7 +42,7 @@ function Feature({ greeting, shelves }) {
         <p>{t ? `${t.title} by ${artistOf(t.artist)} is the newest song here.` : 'Your own little radio station. Add music to get it on air.'}</p>
         <div className="feat-acts">
           {t && <button className="pill" onClick={() => playTracks(fresh, 0)}><Icon name="play" size={18} /> Play what's new</button>}
-          {t && <button className="pill ghost" onClick={() => playContext('library', 'all', 0, 'All songs').then(() => cmd('shuffle', { value: true }))}><Icon name="shuffle" size={18} /> Shuffle all</button>}
+          {t && <button className="pill ghost" onClick={() => shuffleContext('library', 'all', 'All songs')}><Icon name="shuffle" size={18} /> Shuffle all</button>}
         </div>
       </div>
     </section>

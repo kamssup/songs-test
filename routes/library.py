@@ -168,7 +168,7 @@ def album(alid):
     r = d.q(_album_select(vis) + "WHERE al.id=?", (alid,))
     if not r or not r[0]["n"]:
         raise ApiError(404, "not_found", "Album not found.")
-    rows = d.q(f"SELECT t.* FROM tracks t WHERE t.album_id=? AND {vis} ORDER BY IFNULL(t.disc_no,1), IFNULL(t.track_no,9999), t.title COLLATE NOCASE", (alid,))
+    rows = d.q(f"SELECT t.* FROM tracks t WHERE t.album_id=? AND {vis} ORDER BY IFNULL(t.disc_no,1), IFNULL(t.track_no,9999), t.title COLLATE NOCASE, t.id", (alid,))
     ts = tracks_out(d, rows, _uid())
     discs = {}
     for t in ts:

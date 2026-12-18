@@ -6,7 +6,7 @@ import { Async, SkeletonShelf, Empty, ErrorState } from '../components/States';
 import { MediaCard } from '../components/Cards';
 import Tabs from '../components/Tabs';
 import TrackTable from '../components/TrackTable';
-import { playContext, playTracks, cmd } from '../player/sync';
+import { playContext, playTracks, shuffleContext } from '../player/sync';
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { go } from '../lib/nav';
 import Icon from '../components/Icon';
@@ -45,7 +45,7 @@ export function SongsPage() {
         {n > 0 && (
           <div className="songs-acts">
             <button className="pill" onClick={() => playContext('library', 'all', 0, 'All songs')} data-testid="all-songs-play"><Icon name="play" size={18} /> Play</button>
-            <button className="pill ghost" onClick={() => playContext('library', 'all', 0, 'All songs').then(() => cmd('shuffle', { value: true }))} data-testid="all-songs-shuffle"><Icon name="shuffle" size={18} /> Shuffle</button>
+            <button className="pill ghost" onClick={() => shuffleContext('library', 'all', 'All songs')} data-testid="all-songs-shuffle"><Icon name="shuffle" size={18} /> Shuffle</button>
           </div>
         )}
       </div>

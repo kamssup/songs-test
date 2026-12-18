@@ -1,6 +1,9 @@
 """Playlists: manual (float-ordered), smart (rule based), M3U import/export."""
 from __future__ import annotations
 
+import datetime
+import hashlib
+import random
 import re
 
 from flask import Blueprint, Response, g, jsonify, request
@@ -108,7 +111,9 @@ def _cond_sql(c, uid):
     return f"{col} {cmp_[op]} ?", [*pre, n]
 
 
-def smart_track_ids(d, uid, rules, admin=False, limit=None) -> list[int]:
+def smart_track_ids(d, uid, rules, admin=False, limit=None, seed=None) -> list[int]:
+    """Track ids for a smart playlist. A "random" sort is shuffled once a day per playlist (`seed`), so the page,
+    the queue and downloads agree: tapping the fifth song plays the fifth song."""
     vis = visible_sql(admin)
     rules = validate_rules(rules) or {"match": "all", "conditions": [], "limit": 50, "sort": "random"}
     parts, params = [], []
@@ -124,6 +129,11 @@ def smart_track_ids(d, uid, rules, admin=False, limit=None) -> list[int]:
     if rules["sort"] == "plays":
         params = [*params, uid]
     lim = min(limit or rules["limit"], rules["limit"])
+    if rules["sort"] == "random":
+        ids = [r["id"] for r in d.q(f"SELECT t.id FROM tracks t WHERE {vis} AND ({cond}) ORDER BY t.id", params)]
+        day = datetime.date.today().isoformat()
+        random.Random(hashlib.sha256(f"{uid}|{seed}|{day}".encode()).hexdigest()).shuffle(ids)
+        return ids[:lim]
     return [r["id"] for r in d.q(f"SELECT t.id FROM tracks t WHERE {vis} AND ({cond}) ORDER BY {order}, t.id LIMIT ?", [*params, lim])]
 
 
@@ -144,14 +154,14 @@ def playlist_track_ids(gs, uid, pid, admin=False):
     d = gs.db
     p = _get_pl(d, pid, uid)
     if p["rules"]:
-        return smart_track_ids(d, p["user_id"], jload(p["rules"]), admin), p["name"]
+        return smart_track_ids(d, p["user_id"], jload(p["rules"]), admin, seed=p["id"]), p["name"]
     return [r["id"] for r in _entries(d, pid, admin)], p["name"]
 
 
 def _pl_out(d, p, admin, uid):
     rules = jload(p["rules"])
     if rules:
-        ids = smart_track_ids(d, p["user_id"], rules, admin)
+        ids = smart_track_ids(d, p["user_id"], rules, admin, seed=p["id"])
         n = len(ids)
         dur = sum(r["duration_ms"] or 0 for r in d.q("SELECT duration_ms FROM tracks WHERE id IN (%s)" % ",".join("?" * len(ids)), ids)) if ids else 0
         cov = None
@@ -228,7 +238,7 @@ def get_one(pid):
     p = _get_pl(d, pid, uid)
     out = _pl_out(d, p, admin, uid)
     if out["is_smart"]:
-        ids = smart_track_ids(d, p["user_id"], out["rules"], admin)
+        ids = smart_track_ids(d, p["user_id"], out["rules"], admin, seed=p["id"])
         ts = core.tracks_by_ids(d, ids, uid, admin)
         items = [{**t, "entry_id": None, "position": i + 1} for i, t in enumerate(ts)]
     else:
@@ -427,7 +437,7 @@ def export_m3u(pid):
     d, uid, admin = db(), _uid(), is_admin()
     p = _get_pl(d, pid, uid)
     if p["rules"]:
-        ids = smart_track_ids(d, p["user_id"], jload(p["rules"]), admin)
+        ids = smart_track_ids(d, p["user_id"], jload(p["rules"]), admin, seed=p["id"])
         rows = core.tracks_by_ids(d, ids, uid, admin)
     else:
         rows = tracks_out(d, _entries(d, pid, admin), uid)

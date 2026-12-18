@@ -12,6 +12,15 @@ All notable changes to this project are documented here. Format follows
 - The manifest now has an id, a Downloads shortcut and short names for every shortcut, and is served as `application/manifest+json`.
 
 ### Fixed
+- Tapping a song in an album whose songs have no track numbers now plays that song. The page listed them A to Z but the queue used upload order, so a different song started.
+- Smart playlists sorted "random" now keep one order for the day. Each page load and each play used to shuffle again, so the song you tapped was not the one that played, and Up next didn't match the page.
+- Shuffle buttons (Shuffle all on Home, the On air card and All songs; artist, mix, Liked Songs and genre pages) now start on a random song in one step. "Shuffle all" used to start with the first song A to Z every time, and while offline it failed with an error. The artist Shuffle now covers every song by the artist, not only the ten popular ones.
+- Phones and tablets now show as phones in the device list. The app reported "phone", "tablet" and "computer", which the server didn't know, so every device was saved as "other" and shown as a laptop.
+- Coming back online no longer reshuffles the queue that was playing offline.
+- Changing the volume of this device from another device now applies at once, not only on the next update.
+- If the active device went silent, a progress report from another device now tells every screen that playback paused.
+- Importing a data export with a broken smart-playlist rule no longer breaks the playlists list for good; that playlist is skipped. Imports also respect the 500-playlist limit.
+- Songs with the same title in a genre or Liked Songs now keep the same order on the page and in the queue.
 - Songs no longer jump back to the previous song after one ends on its own. The device told the server about the new song instead of the one that finished, so the server ignored it, kept the old song and then sent it back to every device. The device now reports the song that finished and which queue entry it moved to, and the server follows it.
 - Shuffle: the order shown in Up next is now the order that plays. The app used to shuffle a second time on top of the server's shuffled queue.
 - Pausing or seeking back in the last moment of a song no longer jumps to the next song anyway.
