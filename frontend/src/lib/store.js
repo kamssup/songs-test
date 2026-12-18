@@ -25,10 +25,11 @@ export function useStore(store, selector = (s) => s) {
   const last = useRef({ state: undefined, value: undefined });
   const getSnap = useCallback(() => {
     const st = store.get();
-    if (last.current.state !== st || last.current.value === undefined) {
+    if (last.current.state !== st || last.current.selector !== sel.current || last.current.value === undefined) {
       const v = sel.current(st);
       if (last.current.value === undefined || !shallowEq(last.current.value, v)) last.current.value = v;
       last.current.state = st;
+      last.current.selector = sel.current;
     }
     return last.current.value;
   }, [store]);

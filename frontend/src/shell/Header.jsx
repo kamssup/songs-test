@@ -1,18 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import Icon, { Logo } from '../components/Icon';
 import { useStore } from '../lib/store';
 import { authStore, logout, netStore, settingsStore, updateSettings, setUi } from '../lib/stores';
 import { openMenu } from '../components/ContextMenu';
-import { go } from '../lib/nav';
+import { go, primarySection } from '../lib/nav';
 import { coverUrl } from '../lib/api';
-import { useDebounced } from '../lib/hooks';
 import { useDownloadJobs } from '../lib/offline';
 import { installStore, installMode } from '../lib/install';
 import { startInstall } from './InstallDialog';
 
 export function Avatar({ user, size = 36 }) {
   const [bad, setBad] = useState(false);
+  useEffect(() => setBad(false), [user.avatar_id]);
   const initial = (user.display_name || user.email || '?').trim().charAt(0).toUpperCase();
   return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.42 }}>{user.avatar_id && !bad ? <img src={coverUrl(user.avatar_id, 96)} alt="" onError={() => setBad(true)} /> : initial}</span>;
 }
@@ -47,7 +47,7 @@ function DownloadPill() {
   const last = jobs[jobs.length - 1];
   const text = run.length ? `Downloading ${done}/${total || '…'}` : last.state === 'done' ? 'Downloaded' : last.state === 'error' ? 'Download stopped' : 'Cancelled';
   return (
-    <Link to="/downloads" className={`dl-pill ${run.length ? 'run' : last.state}`} role="status" aria-live="polite" data-testid="download-pill">
+    <Link to="/downloads" className={`dl-pill ${run.length ? 'run' : last.state}`} role="status" aria-live="polite" aria-label={text} title={text} data-testid="download-pill">
       <Icon name={run.length ? 'download' : last.state === 'done' ? 'check' : 'warn'} size={16} /><span>{text}</span>
     </Link>
   );
@@ -72,16 +72,38 @@ export default function Header() {
   const loc = useLocation();
   const onSearch = loc.pathname === '/search';
   const [q, setQ] = useState(onSearch ? new URLSearchParams(loc.search).get('q') || '' : '');
-  const dq = useDebounced(q, 250);
-  const first = useRef(true);
-  useEffect(() => { if (!onSearch) setQ(''); else setQ(new URLSearchParams(loc.search).get('q') || ''); }, [onSearch]); // eslint-disable-line
+  const searchTimer = useRef(null);
+  useLayoutEffect(() => {
+    clearTimeout(searchTimer.current);
+    setQ(onSearch ? new URLSearchParams(loc.search).get('q') || '' : '');
+    return () => clearTimeout(searchTimer.current);
+  }, [loc.pathname, loc.search, onSearch]);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    const cur = new URLSearchParams(window.location.search).get('q') || '';
-    if (dq === cur && window.location.pathname === '/search') return;
-    if (!dq && window.location.pathname !== '/search') return;
-    nav(`/search${dq ? `?q=${encodeURIComponent(dq)}` : ''}`, { replace: window.location.pathname === '/search' });
-  }, [dq]); // eslint-disable-line
+    const cancelForNavigation = (event) => {
+      const link = event.target.closest?.('a[href]');
+      if (link && link.origin === window.location.origin && link.href !== window.location.href) {
+        clearTimeout(searchTimer.current);
+      }
+    };
+    document.addEventListener('pointerdown', cancelForNavigation, true);
+    document.addEventListener('click', cancelForNavigation, true);
+    return () => {
+      document.removeEventListener('pointerdown', cancelForNavigation, true);
+      document.removeEventListener('click', cancelForNavigation, true);
+    };
+  }, []);
+  const search = (value) => {
+    clearTimeout(searchTimer.current);
+    nav(`/search${value ? `?q=${encodeURIComponent(value)}` : ''}`, { replace: onSearch });
+  };
+  const changeSearch = (value) => {
+    setQ(value);
+    clearTimeout(searchTimer.current);
+    const origin = window.location.href;
+    searchTimer.current = setTimeout(() => {
+      if (window.location.href === origin) search(value);
+    }, 250);
+  };
 
   const deep = !['/', '/search', '/library', '/downloads', '/account'].includes(loc.pathname);
   return (
@@ -89,20 +111,20 @@ export default function Header() {
       <div className="top-row">
         {deep && <button className="icon-btn back-btn" aria-label="Go back" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav('/'))} data-testid="nav-back"><Icon name="back" /></button>}
         <Link to="/" className="brand"><Logo /></Link>
-        <form className="srch" role="search" onSubmit={(e) => { e.preventDefault(); nav(`/search?q=${encodeURIComponent(q)}`); }}>
+        <form className="srch" role="search" onSubmit={(e) => { e.preventDefault(); search(q); }}>
           <Icon name="search" />
           <label htmlFor="global-search" className="sr-only">Search songs, artists, albums and playlists</label>
-          <input id="global-search" type="search" placeholder="Find a song, artist or album" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" data-testid="search-input"
+          <input id="global-search" type="search" placeholder="Search your library" value={q} onChange={(e) => changeSearch(e.target.value)} autoComplete="off" data-testid="search-input"
             onFocus={() => { if (!onSearch) nav('/search'); }} />
           <kbd aria-hidden="true">/</kbd>
         </form>
         <nav className="seg" aria-label="Main" data-testid="main-nav">
           {NAV.map(([to, label, icon, end]) => (
-            <NavLink key={to} to={to} end={end} className={({ isActive }) => `sg ${isActive ? 'on' : ''}`}><Icon name={icon} size={18} /><span>{label}</span></NavLink>
+            <NavLink key={to} to={to} end={end} className={({ isActive }) => `sg ${isActive || primarySection(loc.pathname) === to ? 'on' : ''}`}><Icon name={icon} size={18} /><span>{label}</span></NavLink>
           ))}
         </nav>
         <div className="top-end">
-          {!online && <Link to="/downloads" className="off-pill" role="status" data-testid="offline-pill"><Icon name="offline" size={16} /><span>Offline</span></Link>}
+          {!online && <Link to="/downloads" className="off-pill" role="status" aria-label="Offline" title="Offline" data-testid="offline-pill"><Icon name="offline" size={16} /><span>Offline</span></Link>}
           <DownloadPill />
           <InstallButton />
           <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user, theme), { anchor: true, alignRight: true })} data-testid="account-menu">

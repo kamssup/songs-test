@@ -19,21 +19,21 @@ export default function DevicePicker() {
     if (!open) return undefined;
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('[data-testid=connect-btn]')) setUi({ deviceMenu: false }); };
     const onKey = (e) => { if (e.key === 'Escape') setUi({ deviceMenu: false }); };
-    window.addEventListener('mousedown', onDown);
+    window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
     ref.current && ref.current.querySelector('button')?.focus();
-    return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
+    return () => { window.removeEventListener('pointerdown', onDown); window.removeEventListener('keydown', onKey); };
   }, [open]);
   if (!open) return null;
   const active = st?.active_device_id;
-  const list = devices && devices.length ? devices : st?.devices || [];
+  const list = (devices && devices.length ? devices : st?.devices || []).filter((d) => d.online !== false);
   const canResume = st?.track && active !== me;
   return (
     <div className="devpick" role="dialog" aria-label="Connect to a device" ref={ref} style={{ right: 8, bottom: 'calc(var(--player-h) + var(--tabbar-h) + 16px)' }} data-testid="device-picker">
       <h3>Connect to a device</h3>
       {canResume && <button className="btn btn-primary btn-block" style={{ marginBottom: 8 }} onClick={() => { resumeHere(); setUi({ deviceMenu: false }); }} data-testid="resume-here">Resume here</button>}
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {list.filter((d) => d.online !== false).map((d) => (
+        {list.map((d) => (
           <li key={d.id}>
             <button className={`dev ${d.id === active ? 'active' : ''}`} aria-current={d.id === active ? 'true' : undefined} onClick={() => { if (d.id !== active) transferTo(d.id); }} data-testid="device-item">
               {d.id === active ? <Equalizer playing={!!st?.is_playing} /> : <Icon name={typeIcon(d.type)} />}

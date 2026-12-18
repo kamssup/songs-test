@@ -1,0 +1,57 @@
+import { test, expect, trackAudio, audioState, isPhone } from './fixtures.js';
+
+test.beforeEach(async ({ context, freshUser }) => { await trackAudio(context); void freshUser; });
+
+test('phone track actions fit narrow screens and keep navigation independent of playback', async ({ page }, ti) => {
+  test.skip(!isPhone(ti), 'touch layout');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/library?tab=songs');
+  const row = page.getByTestId('track-row').first();
+  await expect(row).toBeVisible();
+  const more = row.getByRole('button', { name: /More options/ });
+  const bounds = await more.boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+  await row.getByRole('link', { name: 'Nova Ensemble' }).tap();
+  await expect(page).toHaveURL(/\/artist\/\d+/);
+  expect((await audioState(page))?.paused ?? true).toBe(true);
+  await page.goto('/library?tab=songs');
+  await row.locator('.tt-title').tap();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
+  await row.getByRole('button', { name: /Pause Aurora Drift/ }).tap();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
+  await more.tap();
+  const menu = page.getByTestId('context-menu');
+  await expect(menu).toBeVisible();
+  const rect = await menu.boundingBox();
+  expect(rect.x + rect.width).toBeLessThanOrEqual(320);
+  expect(rect.y + rect.height).toBeLessThanOrEqual(568);
+});
+
+test('search input follows navigation and pending searches do not reopen it', async ({ page }) => {
+  await page.goto('/search?q=Slow');
+  const search = page.getByTestId('search-input');
+  await expect(search).toHaveValue('Slow');
+  // Dispatch the input and navigation in the same task to exercise a truly pending debounce.
+  await search.evaluate((input) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Velvet');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('.top .brand').click();
+  });
+  await expect(page).toHaveURL(/\/$/);
+  await page.waitForTimeout(400);
+  await expect(page).toHaveURL(/\/$/);
+  await page.goBack();
+  await expect(search).toHaveValue('Slow');
+});
+
+test('admin sections navigate correctly and the table scrolls within its own container', async ({ page, loginAs }, ti) => {
+  await loginAs('admin@example.com');
+  if (isPhone(ti)) await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/admin/dashboard');
+  if (isPhone(ti)) await page.getByRole('combobox', { name: 'Admin section' }).selectOption('tracks');
+  else await page.getByTestId('admin-nav').getByRole('link', { name: 'Tracks' }).click();
+  await expect(page).toHaveURL(/\/admin\/tracks$/);
+  await expect(page.getByTestId('admin-tracks-table')).toBeVisible();
+  const overflow = await page.locator('.main-scroll').evaluate((e) => e.scrollWidth - e.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});

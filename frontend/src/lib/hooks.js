@@ -1,29 +1,24 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { get } from './api';
 
 // const {data, error, loading, reload, setData} = useApi('/api/home')  (pass null path to skip)
 export function useApi(path, deps = []) {
-  const [st, setSt] = useState({ data: null, error: null, loading: !!path });
-  const tick = useRef(0);
+  const [st, setSt] = useState({ path, data: null, error: null, loading: !!path });
+  const [tick, setTick] = useState(0);
   const run = useCallback(() => {
-    if (!path) { setSt({ data: null, error: null, loading: false }); return () => {}; }
+    if (!path) { setSt({ path, data: null, error: null, loading: false }); return () => {}; }
     const ac = new AbortController();
-    setSt((s) => ({ ...s, loading: true, error: null }));
+    setSt((s) => ({ path, data: s.path === path ? s.data : null, loading: true, error: null }));
     get(path, { signal: ac.signal })
-      .then((data) => setSt({ data, error: null, loading: false }))
-      .catch((error) => { if (error.name !== 'AbortError') setSt({ data: null, error, loading: false }); });
+      .then((data) => { if (!ac.signal.aborted) setSt({ path, data, error: null, loading: false }); })
+      .catch((error) => { if (!ac.signal.aborted && error.name !== 'AbortError') setSt({ path, data: null, error, loading: false }); });
     return () => ac.abort();
   }, [path, ...deps]); // eslint-disable-line
-  useEffect(() => run(), [run, tick.current]); // eslint-disable-line
-  const reload = useCallback(() => run(), [run]);
+  useEffect(() => run(), [run, tick]); // eslint-disable-line
+  const reload = useCallback(() => setTick((n) => n + 1), []);
   const setData = useCallback((fn) => setSt((s) => ({ ...s, data: typeof fn === 'function' ? fn(s.data) : fn })), []);
-  return { ...st, reload, setData };
-}
-
-export function useDebounced(v, ms = 200) {
-  const [x, setX] = useState(v);
-  useEffect(() => { const t = setTimeout(() => setX(v), ms); return () => clearTimeout(t); }, [v, ms]);
-  return x;
+  const current = st.path === path ? st : { data: null, error: null, loading: !!path };
+  return { ...current, reload, setData };
 }
 
 export function useMedia(q) {

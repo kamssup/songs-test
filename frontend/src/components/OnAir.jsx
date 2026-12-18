@@ -19,8 +19,18 @@ function Credits({ track }) {
   const [info, setInfo] = useState(null);
   const [artist, setArtist] = useState(null);
   const artistId = (track.artists?.[0] || track.artist)?.id;
-  useEffect(() => { setInfo(null); get(`/api/tracks/${track.id}`).then((r) => setInfo(r.info || {})).catch(() => setInfo({})); }, [track.id]);
-  useEffect(() => { setArtist(null); if (artistId) get(`/api/artists/${artistId}`).then((r) => setArtist(r.artist || null)).catch(() => {}); }, [artistId]);
+  useEffect(() => {
+    const ac = new AbortController();
+    setInfo(null);
+    get(`/api/tracks/${track.id}`, { signal: ac.signal }).then((r) => { if (!ac.signal.aborted) setInfo(r.info || {}); }).catch(() => { if (!ac.signal.aborted) setInfo({}); });
+    return () => ac.abort();
+  }, [track.id]);
+  useEffect(() => {
+    const ac = new AbortController();
+    setArtist(null);
+    if (artistId) get(`/api/artists/${artistId}`, { signal: ac.signal }).then((r) => { if (!ac.signal.aborted) setArtist(r.artist || null); }).catch(() => {});
+    return () => ac.abort();
+  }, [artistId]);
   const rows = info ? [['Album', track.album?.title], ['Year', track.year], ['Licence', info.licence], ['Credit', info.credit_text], ['Composer', info.composer], ['Label', info.label],
     ['Format', [info.codec, info.bitrate ? `${Math.round(info.bitrate / 1000)} kbps` : null].filter(Boolean).join(' · ')]].filter(([, v]) => v) : [];
   return (

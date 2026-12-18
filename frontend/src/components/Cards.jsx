@@ -117,5 +117,5 @@ export function PageHeader({ kind, title, meta, cover, color, children, actions 
 }
 
 export function PlayButton({ onClick, label = 'Play', playing }) {
-  return <button className="pill" onClick={onClick} aria-label={playing ? 'Pause' : label} data-testid="play-all"><Icon name={playing ? 'pause' : 'play'} size={18} /><span aria-hidden="true">{playing ? 'Pause' : 'Play'}</span></button>;
+  return <button className="pill" onClick={playing ? togglePlay : onClick} aria-label={playing ? 'Pause' : label} data-testid="play-all"><Icon name={playing ? 'pause' : 'play'} size={18} /><span aria-hidden="true">{playing ? 'Pause' : 'Play'}</span></button>;
 }

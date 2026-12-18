@@ -242,19 +242,33 @@ def search():
     if not fq:
         return jsonify(empty)
     core.log_activity(d, uid, "search", {"q": q})
-    ids = [r["ref"] for r in d.q("SELECT ref FROM search_idx WHERE search_idx MATCH ? AND kind='track' ORDER BY rank LIMIT 60", (fq,))]
+    # Rank matches once. Repeating the full-text scan for each kind is costly
+    # when a common term matches thousands of tracks but few artists or albums.
+    limits = {"track": 60, "artist": 20, "album": 20}
+    matches = {kind: [] for kind in limits}
+    cursor = d.conn.execute("SELECT kind,ref FROM search_idx WHERE search_idx MATCH ? ORDER BY rank", (fq,))
+    try:
+        for r in cursor:
+            kind = r["kind"]
+            if kind in limits and len(matches[kind]) < limits[kind]:
+                matches[kind].append(r["ref"])
+                if all(len(matches[k]) == limit for k, limit in limits.items()):
+                    break
+    finally:
+        cursor.close()
+    ids = matches["track"]
     songs = []
     if ids:
         ph = ",".join("?" * len(ids))
         rows = {r["id"]: r for r in d.q(f"SELECT t.* FROM tracks t WHERE t.id IN ({ph}) AND {vis}", ids)}
         songs = tracks_out(d, [rows[i] for i in ids if i in rows][:20], uid)
-    aids = [r["ref"] for r in d.q("SELECT ref FROM search_idx WHERE search_idx MATCH ? AND kind='artist' ORDER BY rank LIMIT 20", (fq,))]
+    aids = matches["artist"]
     arts = []
     for aid in aids:
         r = d.q(_artist_select(vis) + "WHERE a.id=?", (aid,))
         if r and r[0]["n"]:
             arts.append({"id": r[0]["id"], "name": r[0]["name"], "image_id": r[0]["image_id"], "track_count": r[0]["n"]})
-    alids = [r["ref"] for r in d.q("SELECT ref FROM search_idx WHERE search_idx MATCH ? AND kind='album' ORDER BY rank LIMIT 20", (fq,))]
+    alids = matches["album"]
     albs = []
     for alid in alids:
         r = d.q(_album_select(vis) + "WHERE al.id=?", (alid,))

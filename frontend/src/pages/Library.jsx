@@ -21,7 +21,8 @@ export function Songs() {
     for (let j = Math.max(0, i - 50); j < i + 450; j++) { const t = p.getTrack(j); if (!t) { if (j > i) break; continue; } if (j === i) start = list.length; list.push(t); }
     return playTracks(list, start);
   };
-  if (p.error && p.total === 0) return <ErrorState error={p.error} />;
+  if (p.loading) return <SkeletonShelf />;
+  if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
   return (
     <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'artist', 'album', 'year', 'duration']}
       sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover
@@ -103,7 +104,7 @@ export default function Library() {
         <span className="spacer" />
         <button className="btn btn-sm" onClick={createMenu} aria-haspopup="menu"><Icon name="plus" size={16} /> New</button>
       </div>
-      <div style={{ marginTop: 16 }}><Tabs tabs={TABS} value={tab} onChange={(v) => setSp({ tab: v }, { replace: true })} label="Library sections" /></div>
+      <div className="library-tabs" style={{ marginTop: 16 }}><Tabs tabs={TABS} value={tab} onChange={(v) => setSp({ tab: v }, { replace: true })} label="Library sections" /></div>
       {tab === 'playlists' && <Playlists />}
       {tab === 'albums' && <Grid state={albums} kind="albums" keys={['albums']} empty={<Empty icon="album" title="No albums yet" />} />}
       {tab === 'artists' && <Grid state={artists} kind="artists" keys={['artists']} empty={<Empty icon="user" title="No artists yet" />} />}

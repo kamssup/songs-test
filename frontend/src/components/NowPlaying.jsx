@@ -1,15 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Cover from './Cover';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
-import { playerStore, seekTo, next, prev } from '../player/sync';
+import { playerStore, next, prev } from '../player/sync';
 import { hashColor } from '../lib/fmt';
 import { openMenu, trackMenuItems } from './ContextMenu';
-import { get } from '../lib/api';
 import Lyrics from './Lyrics';
-import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton, usePosition } from './PlayerParts';
+import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton } from './PlayerParts';
 import { useMedia } from '../lib/hooks';
 import { useSwipe } from '../lib/swipe';
 
@@ -20,13 +19,13 @@ export default function NowPlaying() {
   const open = useStore(uiStore, (s) => s.npOpen);
   const s = useStore(playerStore, (x) => x.state);
   const rp = useStore(uiStore, (x) => x.rightPanel);
-  const phone = useMedia('(max-width: 700px)');
+  const phone = useMedia('(max-width: 759px)');
   const t = s?.track;
   const ref = useRef(null);
   const lyrRef = useRef(null);
   const close = () => setUi({ npOpen: false });
   // Phones: swipe down on the header to close, left or right on the artwork to change track.
-  const headSwipe = useSwipe({ down: close });
+  const headSwipe = useSwipe({ down: close }, { ignore: 'button' });
   const artSwipe = useSwipe({ left: () => next(), right: () => prev() });
   useEffect(() => {
     if (!open) return undefined;
@@ -34,7 +33,7 @@ export default function NowPlaying() {
       if (e.key !== 'Escape') return;
       const u = uiStore.get();
       if (u.menu || u.dialog || u.deviceMenu) return;
-      if (u.rightPanel && window.matchMedia('(max-width: 700px)').matches) { setUi({ rightPanel: null }); return; }
+      if (u.rightPanel && window.matchMedia('(max-width: 759px)').matches) { setUi({ rightPanel: null }); return; }
       close();
     };
     window.addEventListener('keydown', onKey);
@@ -65,7 +64,7 @@ export default function NowPlaying() {
           <div className="np-title-row">
             <div className="art-meta">
               <h1 className="ell">{t.title}</h1>
-              <div className="art-sub ell"><ArtistLinks track={t} />{t.album ? <> · <Link to={`/album/${t.album.id}`} onClick={close}>{t.album.title}</Link></> : null}</div>
+              <div className="art-sub ell"><ArtistLinks track={t} onClick={close} />{t.album ? <> · <Link to={`/album/${t.album.id}`} onClick={close}>{t.album.title}</Link></> : null}</div>
             </div>
             <LikeButton track={t} />
           </div>

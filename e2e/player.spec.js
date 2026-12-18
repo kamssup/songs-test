@@ -22,10 +22,11 @@ test.describe('playback', () => {
     await expect.poll(async () => (await audioState(page))?.src).not.toBe(src1);
     await c.getByTestId('prev').click();   // restarts or goes back; either way playback continues
     await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
-    // seek with keyboard on the slider
+    // Seek within the song, then use the keyboard without seeking to the
+    // very end (which legitimately advances to the next track).
     const seek = c.getByTestId('seek');
-    await seek.focus();
-    await seek.press('End');
+    await seek.fill('26000');
+    await seek.press('ArrowRight');
     await expect.poll(async () => (await audioState(page)).t, { timeout: 8000 }).toBeGreaterThan(20);
     // shuffle + repeat toggles
     const shuffle = c.getByTestId('shuffle');
