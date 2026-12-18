@@ -229,6 +229,10 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .install-pill { cursor: pointer; color: var(--text); background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .install-steps { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.45; }
 .install-dialog p { margin: 0 0 14px; }
+.songs-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; }
+.songs-head .h-page { margin-bottom: 4px; }
+.songs-head p { margin: 0; }
+.songs-acts { display: flex; gap: 10px; }
 .dl-pill.run .icon { color: var(--accent-fg); animation: bob 1.2s ease-in-out infinite; }
 .dl-pill.done { border-color: var(--teal); }
 @keyframes bob { 50% { transform: translateY(2px); } }

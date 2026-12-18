@@ -229,3 +229,31 @@ def test_import_cannot_smuggle_draft_tracks(app, seeded, user_client, other_clie
            "playlists": [{"name": "p", "tracks": [{"id": seeded.draft, "title": "Secret Draft"}]}]}
     res = other_client.post("/api/me/import", json=bad).get_json()
     assert res["likes"] == 0 and res["playlist_tracks"] == 0 and res["skipped"] == 2
+
+
+def test_home_shows_an_all_songs_playlist_that_follows_the_library(app, seeded, user_client):
+    def all_songs():
+        home = user_client.get("/api/home").get_json()
+        mine = next((s for s in home["shelves"] if s["id"] == "your_playlists"), None)
+        return home, mine and next((x for x in mine["items"] if x["type"] == "library"), None)
+    home, card = all_songs()
+    assert home["shelves"][0]["id"] == "your_playlists"
+    assert card["name"] == "All songs" and card["id"] == "all"
+    assert card["track_count"] == 3                       # drafts and trashed songs stay out
+    seed_track(app, "Delta Shore", "Aurora Band", "First Light")
+    assert all_songs()[1]["track_count"] == 4             # a new upload joins on its own
+    user_client.post(f"/api/tracks/{seeded.a}/like")
+    mine = next(s for s in all_songs()[0]["shelves"] if s["id"] == "your_playlists")
+    assert [x["name"] for x in mine["items"]] == ["All songs", "Liked Songs"]
+
+
+def test_queue_window_keeps_the_chosen_song_in_a_long_list():
+    import player_state as ps
+    ids = list(range(5000))
+    w, i = ps.queue_window(ids, 4321, 2000)
+    assert len(w) == 2000 and w[i] == 4321
+    w, i = ps.queue_window(ids, 10, 2000)
+    assert w[0] == 0 and w[i] == 10
+    w, i = ps.queue_window(ids, 4999, 2000)
+    assert w[-1] == 4999 and w[i] == 4999
+    assert ps.queue_window([1, 2, 3], 1, 2000) == ([1, 2, 3], 1)

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **All songs on Home.** A "Your playlists" row at the top of Home holds an **All songs** playlist with every published song, next to Liked Songs. Its count and covers are worked out each time Home loads, so new uploads join and removed songs drop out on their own. Tap it for the All songs page (A to Z, with Play and Shuffle), or press its play button. It is also the first card in Library > Playlists.
+- Playing a list longer than the queue limit (2,000 songs by default, Admin > Settings) now starts the song you picked, with the queue trimmed around it, instead of cutting the list off at the first 2,000.
 - **Install as an app.** An Install button in the header (and in Settings > App) installs Songs in one tap where the browser allows it: Chrome and Edge on Android, Windows, macOS and Linux. On iPhone and iPad, Firefox on Android and Safari on the Mac, Settings > App and "Install app" in the account menu show the steps for that browser. Once installed, the button goes away.
 - The manifest now has an id, a Downloads shortcut and short names for every shortcut, and is served as `application/manifest+json`.
 
