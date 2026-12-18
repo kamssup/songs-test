@@ -211,6 +211,14 @@ function localCmd(name, a = {}) {
       if (!asked.length) { toast("You're offline. Open Downloads to play the songs saved on this device."); return null; }
       const list = asked.filter(playable);
       if (!list.length) { toast("That song isn't downloaded, so it can't play offline."); return null; }
+      if (a.shuffle) {
+        // like the server: a random first song (unless one was picked), the rest mixed after it
+        const first = a.index != null ? Math.max(0, list.findIndex((t) => t.id === asked[a.index]?.id)) : Math.floor(Math.random() * list.length);
+        const rest = list.filter((_, k) => k !== first);
+        for (let k = rest.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [rest[k], rest[j]] = [rest[j], rest[k]]; }
+        const mixed = [list[first], ...rest];
+        return setLocal({ queue: mixed.map(entry), queue_index: 0, track: mixed[0], position_ms: 0, is_playing: true, shuffle: true, context: a.context || null });
+      }
       const want = asked[a.index || 0];
       const i = Math.max(0, list.findIndex((t) => t.id === want?.id));
       return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: a.position_ms || 0, is_playing: true, context: a.context || null });
@@ -278,7 +286,8 @@ async function tryLeaveLocal() {
     const eng = getEngine();
     let handoff;
     if (s && s.track && s.queue?.length) {
-      handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId,
+      // keep_order: the offline queue is already in play order (shuffled or not), so the server must not mix it again
+      handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId, keep_order: true,
         track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0 });
       if (generation !== sessionGeneration) return;
       if (!s.is_playing) handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'pause' });
@@ -439,10 +448,20 @@ export function playContext(type, id, index = 0, title, tracks) {
 }
 /** Shuffle a list of tracks (used for "Shuffle" buttons): turns shuffle on and starts at a random song. */
 export async function shuffleTracks(tracks, context = null) {
-  if (!tracks || !tracks.length) return;
-  const i = Math.floor(Math.random() * tracks.length);
-  await playTracks(tracks, i, context);
-  if (!ps().state?.shuffle) toggleShuffle();
+  if (!tracks || !tracks.length) return null;
+  if (context && context.id != null && context.type) return shuffleContext(context.type, context.id, context.title, tracks);
+  remember(tracks);
+  const ids = tracks.map((t) => t.id);
+  if (ps().local) return localCmd('play', { track_ids: ids, shuffle: true });
+  // one command: shuffle on, a random first song, the rest mixed (the server picks, so every device agrees)
+  return cmd('play', { target_device_id: playTarget(), track_ids: ids, shuffle: true }, { track_ids: ids, shuffle: true });
+}
+/** Shuffle a whole album, playlist, artist, Liked Songs or All songs by reference. Always returns a promise. */
+export async function shuffleContext(type, id, title, tracks) {
+  if (tracks && tracks.length) remember(tracks);
+  const offline = { track_ids: (tracks || []).map((t) => t.id), shuffle: true, context: { type, id, title } };
+  if (ps().local) return localCmd('play', offline);
+  return cmd('play', { target_device_id: playTarget(), context: { type, id, title }, shuffle: true }, offline);
 }
 export function playTrackNow(track) { return playTracks([track], 0); }
 export function transferTo(id) { setRemote(id); return cmd('transfer', { target_device_id: id }); }
@@ -536,7 +555,8 @@ function connect() {
     if (es !== source) return;
     lastEvent = Date.now();
     const c = js(e);
-    if (c && c.cmd === 'volume' && c.value != null && isActive()) getEngine().setVolume(c.value / 100);
+    const v = c && (c.args?.value ?? c.value);
+    if (c && c.cmd === 'volume' && v != null && isActive()) getEngine().setVolume(v / 100);
   });
   source.addEventListener('toast', (e) => { if (es !== source) return; lastEvent = Date.now(); const d = js(e); toast(d?.message || d?.text || String(d || '')); });
   source.addEventListener('ping', (e) => {

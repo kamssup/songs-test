@@ -129,7 +129,7 @@ def album_zip(alid):
     if not al:
         raise ApiError(404, "not_found", "Album not found.")
     rows = d.q(f"SELECT t.* FROM tracks t WHERE t.album_id=? AND {visible_sql(is_admin())} "
-               "ORDER BY IFNULL(t.disc_no,1), IFNULL(t.track_no,9999), t.title COLLATE NOCASE", (alid,))
+               "ORDER BY IFNULL(t.disc_no,1), IFNULL(t.track_no,9999), t.title COLLATE NOCASE, t.id", (alid,))
     return _zip(d, rows, al["title"], numbered=True)
 
 
@@ -150,7 +150,7 @@ def likes_zip():
     d = db()
     _check(d)
     rows = d.q(f"SELECT t.* FROM likes l JOIN tracks t ON t.id=l.track_id WHERE l.user_id=? AND {visible_sql(is_admin())} "
-               "ORDER BY l.ts DESC", (g.user["id"],))
+               "ORDER BY l.ts DESC, t.id", (g.user["id"],))
     return _zip(d, rows, "Liked Songs", numbered=False)
 
 

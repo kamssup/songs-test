@@ -14,7 +14,8 @@ DEVICE_TIMEOUT = 20.0     # active device without heartbeat for this long -> pau
 DRIFT_MS = 1500           # accepted divergence between server-extrapolated and reported position
 MAX_DEVICES = 50
 STALE_DEVICE_S = 14 * 86400   # devices unseen this long are forgotten when a new one registers
-DEVICE_TYPES = ("web", "mobile", "desktop", "tv", "speaker", "other")
+# The web app sends phone / tablet / computer; API clients may use the older web / mobile / desktop names.
+DEVICE_TYPES = ("web", "mobile", "desktop", "phone", "tablet", "computer", "tv", "speaker", "other")
 
 
 # --------------------------------------------------------------------------- pub/sub
@@ -364,7 +365,7 @@ def resolve_context(gs, uid, admin, ctx: dict):
     d = gs.db
     vis = core.visible_sql(admin)
     if typ == "album":
-        rows = d.q(f"SELECT t.id FROM tracks t WHERE t.album_id=? AND {vis} ORDER BY IFNULL(t.disc_no,1), IFNULL(t.track_no,9999), t.id", (core.to_int(cid, -1),))
+        rows = d.q(f"SELECT t.id FROM tracks t WHERE t.album_id=? AND {vis} ORDER BY IFNULL(t.disc_no,1), IFNULL(t.track_no,9999), t.title COLLATE NOCASE, t.id", (core.to_int(cid, -1),))
         title = (d.one("SELECT title FROM albums WHERE id=?", (core.to_int(cid, -1),)) or {"title": "Album"})["title"]
     elif typ == "artist":
         rows = d.q(f"SELECT t.id FROM tracks t JOIN track_artists ta ON ta.track_id=t.id WHERE ta.artist_id=? AND {vis} "
@@ -374,10 +375,10 @@ def resolve_context(gs, uid, admin, ctx: dict):
         ids, title = playlists.playlist_track_ids(gs, uid, core.to_int(cid, -1), admin)
         return ids, title
     elif typ == "likes":
-        rows = d.q(f"SELECT t.id FROM likes l JOIN tracks t ON t.id=l.track_id WHERE l.user_id=? AND {vis} ORDER BY l.ts DESC", (uid,))
+        rows = d.q(f"SELECT t.id FROM likes l JOIN tracks t ON t.id=l.track_id WHERE l.user_id=? AND {vis} ORDER BY l.ts DESC, t.id", (uid,))
         title = "Liked Songs"
     elif typ == "genre":
-        rows = d.q(f"SELECT t.id FROM tracks t WHERE EXISTS (SELECT 1 FROM json_each(t.genres) g WHERE g.value=? COLLATE NOCASE) AND {vis} ORDER BY t.title COLLATE NOCASE", (str(cid),))
+        rows = d.q(f"SELECT t.id FROM tracks t WHERE EXISTS (SELECT 1 FROM json_each(t.genres) g WHERE g.value=? COLLATE NOCASE) AND {vis} ORDER BY t.title COLLATE NOCASE, t.id", (str(cid),))
         title = str(cid)
     elif typ == "mix":
         ids, title = library.mix_track_ids(gs, uid, str(cid), admin)
@@ -442,12 +443,13 @@ def command(gs, user, sender_id, cmd, a: dict) -> dict:
             raise ApiError(400, "unknown_device", "Register this device first (POST /api/devices/register).")
         gs.db.x("UPDATE devices SET last_seen=? WHERE id=?", (t, sender_id))
         st = load(gs, uid)
-        check_timeout(gs, uid, st, t)
+        timed_out = check_timeout(gs, uid, st, t)
         before_active = st["active"]
         remote = bool(st["active"] and st["active"] != sender_id)
         notify = True
         if cmd == "report":
-            notify = _cmd_report(gs, st, uid, sender_id, a, t)
+            # a stale report changes nothing, but a reaped device (above) still has to reach every screen
+            notify = _cmd_report(gs, st, uid, sender_id, a, t) or timed_out
         else:
             _dispatch(gs, st, uid, admin, sender_id, cmd, a, t)
             if remote and cmd != "transfer":
@@ -499,12 +501,19 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         ids = _visible_ids(gs, uid, ids, admin) if not a.get("context") else [i for i in ids if i]
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
-        index = core.to_int(a.get("index"), 0) or 0
+        if a.get("shuffle"):
+            # "Shuffle" buttons: turn shuffle on and start from a random song unless one was picked.
+            st["shuffle"] = True
+            index = core.to_int(a.get("index"))
+            if index is None:
+                index = random.randrange(len(ids))
+        else:
+            index = core.to_int(a.get("index"), 0) or 0
         index = max(0, min(index, len(ids) - 1))
         ids, index = queue_window(ids, index, max_q)
         st["queue"] = [_new_item(st, i, "context") for i in ids]
         st["context"] = ctx
-        if st["shuffle"] and len(ids) > 1:
+        if st["shuffle"] and len(ids) > 1 and not a.get("keep_order"):
             cur = st["queue"].pop(index)
             random.shuffle(st["queue"])
             st["queue"].insert(0, cur)

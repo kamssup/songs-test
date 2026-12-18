@@ -5,7 +5,7 @@ import Icon, { Equalizer } from './Icon';
 import Lyrics from './Lyrics';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
-import { playerStore, removeFromQueue, moveInQueue, clearQueue, cmd, togglePlay, playContext } from '../player/sync';
+import { playerStore, removeFromQueue, moveInQueue, clearQueue, cmd, togglePlay, shuffleContext } from '../player/sync';
 import { ArtistLinks, LikeButton } from './PlayerParts';
 import { get } from '../lib/api';
 import { dur } from '../lib/fmt';
@@ -115,7 +115,7 @@ export default function OnAir({ sheet = false }) {
           {s.is_playing && <Equalizer playing />}
         </div>
       ) : (
-        <button className="sub" onClick={() => playContext('library', 'all', 0, 'All songs').then(() => cmd('shuffle', { value: true }))} data-testid="shuffle-all"><Icon name="shuffle" size={16} /> Shuffle all songs</button>
+        <button className="sub" onClick={() => shuffleContext('library', 'all', 'All songs')} data-testid="shuffle-all"><Icon name="shuffle" size={16} /> Shuffle all songs</button>
       )}
       <Tabs tabs={[['queue', 'Up next'], ['lyrics', 'Lyrics'], ['details', 'Credits']]} value={tab} onChange={setTab} label="On air panel" />
       <div className="onair-body">

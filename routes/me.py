@@ -244,11 +244,24 @@ def import_data():
             ts = it.get("ts") if isinstance(it.get("ts"), (int, float)) else now()
             if d.x("INSERT OR IGNORE INTO likes(user_id,track_id,ts) VALUES (?,?,?)", (uid, tid, ts)).rowcount:
                 res["likes"] += 1
+        from routes.playlists import MAX_PLAYLISTS, validate_rules
+        room = MAX_PLAYLISTS - d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=?", (uid,))["c"]
         for p in (data.get("playlists") or [])[:500]:
             if not isinstance(p, dict):
                 continue
+            if room <= 0:
+                res["skipped"] += 1
+                continue
             name = core.clean_str(p.get("name"), 200) or "Imported playlist"
-            rules = p.get("rules") if isinstance(p.get("rules"), dict) else None
+            rules = None
+            if isinstance(p.get("rules"), dict):
+                # Stored rules are read back on every playlist list; a broken rule set would break that list for good.
+                try:
+                    rules = validate_rules(p["rules"])
+                except ApiError:
+                    res["skipped"] += 1
+                    continue
+            room -= 1
             t = now()
             pid = d.x("INSERT INTO playlists(user_id,name,description,rules,is_public,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                       (uid, name, core.clean_str(p.get("description"), 2000), jdump(rules) if rules else None, 0, t, t)).lastrowid

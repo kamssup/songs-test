@@ -4,7 +4,7 @@ import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
 import { playerStore, transferTo, setVolume, renameDevice, resumeHere } from '../player/sync';
 
-const typeIcon = (t) => (t === 'phone' ? 'phone' : t === 'tablet' ? 'phone' : t === 'speaker' ? 'speaker' : 'laptop');
+const typeIcon = (t) => (t === 'phone' || t === 'tablet' || t === 'mobile' ? 'phone' : t === 'speaker' || t === 'tv' ? 'speaker' : 'laptop');
 
 export default function DevicePicker() {
   const open = useStore(uiStore, (s) => s.deviceMenu);
