@@ -1,6 +1,8 @@
 package com.abinaavk.songs.core
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
@@ -139,7 +141,17 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     fun coverUrl(id: Long?, size: Int = 300): String? = id?.let { url("api/covers/$it?size=$size").toString() }
 
     // ------------------------------------------------------------------ plumbing
-    private suspend fun raw(method: String, path: String, body: RequestBody? = null): Response {
+    /** Network and body reads run on [Dispatchers.IO]: Android stops any app that reads a socket on the main thread. */
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        try { block() } catch (e: IOException) {
+            if (e is ApiException) throw e
+            throw ApiException(0, "network", "Can't reach the server. Check your connection.")
+        }
+    }
+
+    private suspend fun raw(method: String, path: String, body: RequestBody? = null): Response = io { rawIo(method, path, body) }
+
+    private suspend fun rawIo(method: String, path: String, body: RequestBody?): Response {
         val b = Request.Builder().url(url(path)).header("Accept", "application/json")
         if (method != "GET") b.header("X-Request", "GaiaSongs")
         b.method(method, body ?: if (method == "GET" || method == "DELETE") null else ByteArray(0).toRequestBody(null))
@@ -170,19 +182,17 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
 
     suspend fun <T> call(method: String, path: String, ser: KSerializer<T>, body: JsonElement? = null): T {
         val rb = body?.let { SongsJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
-        raw(method, path, rb).use { res ->
-            val text = res.body?.string().orEmpty()
-            return try {
-                SongsJson.decodeFromString(ser, text.ifBlank { "{}" })
-            } catch (e: Exception) {
-                throw ApiException(res.code, "bad_response", "The server sent something this app doesn't understand. Is it a Songs server?")
-            }
+        val (code, text) = io { rawIo(method, path, rb).use { res -> res.code to res.body?.string().orEmpty() } }
+        return try {
+            SongsJson.decodeFromString(ser, text.ifBlank { "{}" })
+        } catch (e: Exception) {
+            throw ApiException(code, "bad_response", "The server sent something this app doesn't understand. Is it a Songs server?")
         }
     }
 
     suspend fun send(method: String, path: String, body: JsonElement? = null) {
         val rb = body?.let { SongsJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
-        raw(method, path, rb).close()
+        io { rawIo(method, path, rb).close() }
     }
 
     suspend fun get(path: String): JsonElement = call("GET", path, JsonElement.serializer())
@@ -307,9 +317,8 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     suspend fun uploadStatus(base: String, id: String) = call("GET", "$base/${encPath(id)}", UploadProgress.serializer())
     suspend fun putChunk(base: String, id: String, offset: Long, bytes: ByteArray, count: Int): UploadProgress {
         val body = bytes.toRequestBody("application/octet-stream".toMediaType(), 0, count)
-        raw("PUT", "$base/${encPath(id)}?offset=$offset", body).use { res ->
-            return runCatching { SongsJson.decodeFromString(UploadProgress.serializer(), res.body?.string().orEmpty()) }.getOrDefault(UploadProgress(offset + count))
-        }
+        val text = io { rawIo("PUT", "$base/${encPath(id)}?offset=$offset", body).use { res -> res.body?.string().orEmpty() } }
+        return runCatching { SongsJson.decodeFromString(UploadProgress.serializer(), text) }.getOrDefault(UploadProgress(offset + count))
     }
     suspend fun cancelUpload(base: String, id: String) = send("DELETE", "$base/${encPath(id)}")
     suspend fun finishAdminUpload(id: String) = call("POST", "api/admin/uploads/${encPath(id)}/complete", UploadDone.serializer(), JsonObject(emptyMap()))

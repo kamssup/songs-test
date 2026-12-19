@@ -108,7 +108,9 @@ class Updater(private val app: SongsApp, private val graph: AppGraph) {
 
     fun permissionHandled() { _state.value = _state.value.copy(needsPermission = false) }
 
-    private suspend fun download(rel: AndroidRelease): File {
+    private suspend fun download(rel: AndroidRelease): File = withContext(Dispatchers.IO) { downloadIo(rel) }
+
+    private suspend fun downloadIo(rel: AndroidRelease): File {
         val dir = File(app.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val out = File(dir, "songs-${rel.version_code}.apk")
