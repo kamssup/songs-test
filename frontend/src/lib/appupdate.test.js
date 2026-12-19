@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('./stores', () => ({ toast: vi.fn() }));
+vi.mock('./stores', () => ({ toast: vi.fn(), uiStore: { get: () => ({}) } }));
+vi.mock('./upload', () => ({ isUploading: () => false }));
+vi.mock('./offline', () => ({ downloadsBusy: () => false }));
 vi.mock('../player/engine', () => ({ getEngine: () => null }));
 const { buildOf, updateAction } = await import('./appupdate');
 

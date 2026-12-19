@@ -71,15 +71,16 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
     >
       {cols.map(cell)}
       <div className="tt-c" role="gridcell" style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-        <button className={`icon-btn tt-act ${liked ? 'on' : ''}`} aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`} aria-pressed={liked} onClick={(e) => { e.stopPropagation(); toggleLike(track); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>
+        {/* Phones keep the row for the title: liking moves to the song menu, a small heart marks liked songs. */}
+        {narrow ? (liked && <Icon name="heart-fill" size={14} className="liked-dot" title="Liked" />) : <button className={`icon-btn tt-act ${liked ? 'on' : ''}`} aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`} aria-pressed={liked} onClick={(e) => { e.stopPropagation(); toggleLike(track); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>}
         <button className="icon-btn tt-act" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={menu}><Icon name="more" size={18} /></button>
       </div>
     </div>
   );
 }
 
-function gridTemplate(cols, narrow) {
-  return `${cols.map((c) => narrow && c === 'num' ? '44px' : narrow && c === 'duration' ? '44px' : COLS[c][1]).join(' ')} ${narrow ? '90px' : '84px'}`;
+export function gridTemplate(cols, narrow) {
+  return `${cols.map((c) => narrow && c === 'num' ? '44px' : narrow && c === 'duration' ? '44px' : COLS[c][1]).join(' ')} ${narrow ? '62px' : '84px'}`;
 }
 
 export default function TrackTable({

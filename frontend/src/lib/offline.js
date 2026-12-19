@@ -62,8 +62,14 @@ function mutate(fn) {
   mutationTail = result.catch(() => {});
   return result;
 }
+let saving = 0;
+/** True while songs are being saved for offline (an automatic reload would cut them off). */
+export const downloadsBusy = () => saving > 0;
 export function downloadTrack(track, quality, options = {}) {
-  return mutate(() => saveTrack(track, quality, options));
+  saving += 1;
+  const p = mutate(() => saveTrack(track, quality, options));
+  p.then(() => { saving -= 1; }, () => { saving -= 1; });
+  return p;
 }
 async function saveTrack(track, quality, { signal } = {}) {
   if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');

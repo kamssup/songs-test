@@ -7,7 +7,7 @@ from flask import current_app, Blueprint, g, jsonify, request
 import core
 import workers
 from auth import is_admin, login_required
-from core import ApiError, cfg, db, gs, jload, now
+from core import ApiError, cfg, db, gs, jload
 from routes import common, uploads
 
 bp = Blueprint("contribute", __name__)

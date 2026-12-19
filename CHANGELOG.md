@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 
+
+### Fixed (full check, Dec 19)
+- Phones: the Back button now closes what is open on top (the song menu, a dialog, the queue sheet, the full-screen player) one layer at a time, instead of leaving the page or closing the installed app.
+- Phones: song lists give the title more room. The heart button moved into the song menu ("Save to Liked Songs"), and a small heart still marks liked songs.
+- A public playlist's own cover image now shows for other listeners; it used to fall back to the first song's cover or a blank square.
+- The automatic reload after a server update now waits while files are uploading or saving for offline, or a dialog is open, and offers a Reload button instead.
+- Every read and write in the server API was tried with malformed input (wrong types, huge or negative numbers, empty bodies) as a listener and as an admin: none caused a server error.
+
 ### Fixed (phone layout)
 - The song menu (the three dots, or a long press) opens as a sheet along the bottom of the screen on phones, with the song's name at the top and a dimmed page behind it. It used to pop up next to the button and could be cut off at the bottom or right edge of the screen. On computers it still opens by the button, now kept 8px inside the window.
 - Dark theme on phones: the thin square outline around the floating player is gone; the outline now follows the player's rounded corners.

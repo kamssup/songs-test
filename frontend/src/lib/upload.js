@@ -146,6 +146,9 @@ async function acquire() {
 const onVisible = () => { if (holders > 0 && document.visibilityState === 'visible') acquire(); };
 const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
 
+/** True while files are being sent (an automatic reload would cut them off). */
+export const isUploading = () => holders > 0;
+
 /** Call with true while uploads are running and false when they stop. */
 export function setUploading(active) {
   if (typeof window === 'undefined') return;

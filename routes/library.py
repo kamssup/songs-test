@@ -9,7 +9,7 @@ from flask import Blueprint, g, jsonify, request
 
 import core
 from auth import login_required, is_admin
-from core import ApiError, body, db, jdump, jload, now, page_args, tracks_out, visible_sql
+from core import ApiError, db, jdump, jload, now, page_args, tracks_out, visible_sql
 
 bp = Blueprint("library", __name__)
 

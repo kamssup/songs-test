@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import html
-import json
 import logging
 from functools import wraps
 from pathlib import Path
