@@ -33,7 +33,7 @@ bp = Blueprint("app_android", __name__)
 # Bump when the app needs something new from the server. The app checks it (android Compat.MIN_SERVER_API).
 API_VERSION = 1
 
-APP_SCHEME = "songs"
+APP_SCHEMES = ("songs", "songs-debug")     # release app, test build
 CHALLENGE_COOKIE = "gs_app_challenge"
 CODE_TTL = 120
 CHALLENGE_TTL = 600
@@ -95,9 +95,15 @@ def android_apk():
 
 
 # --------------------------------------------------------------------------- app sign-in through the browser
-def _to_app(**params):
+def _pending() -> tuple[str, str]:
+    """(challenge, scheme) from this browser's sign-in-for-the-app cookie."""
+    challenge, _, scheme = request.cookies.get(CHALLENGE_COOKIE, "").partition("|")
+    return challenge, (scheme if scheme in APP_SCHEMES else APP_SCHEMES[0])
+
+
+def _to_app(scheme=None, **params):
     from urllib.parse import urlencode
-    return redirect(f"{APP_SCHEME}://auth?{urlencode(params)}", 302)
+    return redirect(f"{scheme or _pending()[1]}://auth?{urlencode(params)}", 302)
 
 
 def app_login_pending() -> bool:
@@ -114,8 +120,11 @@ def to_app_failed(code: str):
 @bp.get("/api/auth/app/start")
 def app_start():
     challenge = request.args.get("challenge", "")
+    scheme = request.args.get("scheme", APP_SCHEMES[0])
     if not _B64URL.match(challenge):
         raise ApiError(422, "bad_value", "challenge must be a base64url SHA-256 value.")
+    if scheme not in APP_SCHEMES:
+        raise ApiError(422, "bad_value", "Unknown app.")
     d, c = db(), cfg()
     ok, _ = core.rate_hit(d, f"appstart:{core.client_ip()}", 30, 600)
     if not ok:
@@ -125,15 +134,15 @@ def app_start():
     elif c.google_enabled:
         resp = redirect("/api/auth/google/start", 302)
     else:
-        return _to_app(error="google_off")
-    resp.set_cookie(CHALLENGE_COOKIE, challenge, max_age=CHALLENGE_TTL, httponly=True, samesite="Lax",
+        return _to_app(scheme, error="google_off")
+    resp.set_cookie(CHALLENGE_COOKIE, f"{challenge}|{scheme}", max_age=CHALLENGE_TTL, httponly=True, samesite="Lax",
                     secure=c.secure_cookie, path="/api/auth")
     return resp
 
 
 @bp.get("/api/auth/app/done")
 def app_done():
-    challenge = request.cookies.get(CHALLENGE_COOKIE, "")
+    challenge, _ = _pending()
     if not _B64URL.match(challenge):
         return _to_app(error="expired")
     if not g.get("user"):

@@ -121,6 +121,15 @@ def test_code_expires(app, monkeypatch):
     assert r.status_code == 401
 
 
+def test_test_build_gets_its_own_scheme(app):
+    verifier, challenge = pkce()
+    browser = new_client(app, "user@example.com")
+    browser.get(f"/api/auth/app/start?challenge={challenge}&scheme=songs-debug")
+    r = browser.get("/api/auth/app/done")
+    assert r.headers["Location"].startswith("songs-debug://auth?code=")
+    assert browser.get(f"/api/auth/app/start?challenge={challenge}&scheme=evil").status_code == 422
+
+
 def test_start_validates_and_needs_google_or_session(app, client):
     assert client.get("/api/auth/app/start?challenge=short").status_code == 422
     _, challenge = pkce()
