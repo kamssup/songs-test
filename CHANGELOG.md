@@ -11,7 +11,8 @@ All notable changes to this project are documented here. Format follows
 
 ### Changed (Dec 19, later)
 - Phones: the bottom bar has four tabs, Home, Search, Library and Downloads, the same places as the top bar. The You tab is gone: Account, Settings, Stats and the rest open from the round account button at the top right, which was already there.
-- Library shows what is on this device. Library > Songs (and the All songs page) gray out songs that aren't downloaded, with a line saying how many are, and Library > Playlists has a Downloaded card that opens Downloads. Grayed-out songs still play with a connection.
+- Library shows what is on this device: Library > Playlists has a Downloaded card that opens Downloads.
+- Offline, songs that aren't downloaded are grayed out wherever songs are listed (Library, All songs, albums, playlists), because they can't play without a connection. Online, every song looks normal.
 - Offline, Library opens on Songs and lists the downloaded songs, instead of an error.
 
 ### Added (Dec 19)

@@ -15,7 +15,7 @@ import { netStore } from '../lib/stores';
 import { useDownloads } from '../lib/offline';
 import { plural } from '../lib/fmt';
 
-/** Songs on this device, A to Z, for when there is no connection. */
+/** Songs on this device, A to Z, for when there is no connection and no list was loaded. */
 function OfflineSongs() {
   const { list } = useDownloads();
   const tracks = useMemo(() => list.map((m) => m.track).filter(Boolean)
@@ -28,16 +28,12 @@ function OfflineSongs() {
   );
 }
 
+/** Every song, A to Z. Offline, songs that aren't downloaded are grayed out (they can't play without a connection);
+ *  with no list loaded yet and no connection, the downloaded songs show instead. */
 export function Songs() {
   const online = useStore(netStore, (s) => s.online);
-  return online ? <OnlineSongs /> : <OfflineSongs />;
-}
-
-/** Every song, A to Z. Songs downloaded to this device show at full strength; the rest are grayed out. */
-function OnlineSongs() {
   const [sort, setSort] = useState({ key: 'title', order: 'asc' });
   const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order });
-  const saved = useDownloads().list.length;
   const onSort = (key) => setSort((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
   const onPlayIndex = (i) => {
     if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs');
@@ -45,17 +41,16 @@ function OnlineSongs() {
     for (let j = Math.max(0, i - 50); j < i + 450; j++) { const t = p.getTrack(j); if (!t) { if (j > i) break; continue; } if (j === i) start = list.length; list.push(t); }
     return playTracks(list, start);
   };
+  if (!online && !p.total) return <OfflineSongs />;
   if (p.loading) return <SkeletonShelf />;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
   return (
     <>
-      {p.total > 0 && (
-        <p className="muted lib-note" data-testid="library-downloaded-note">
-          {saved ? `${plural(Math.min(saved, p.total), 'song')} of ${p.total} downloaded to this device. The rest are grayed out.` : 'No songs downloaded to this device yet. Grayed-out songs need a connection.'}
-        </p>
+      {!online && p.total > 0 && (
+        <p className="muted lib-note" data-testid="library-offline-note">You're offline. Songs that aren't downloaded are grayed out until the connection is back.</p>
       )}
       <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'artist', 'album', 'year', 'duration']}
-        sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover dimUnsaved
+        sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover
         emptyMessage={p.total === 0 ? <Empty icon="album" title="No songs yet">Published songs will show up here.</Empty> : null} />
     </>
   );
