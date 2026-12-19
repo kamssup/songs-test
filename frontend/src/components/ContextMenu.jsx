@@ -21,7 +21,17 @@ export function openMenu(e, items, opts = {}) {
     const r = e.currentTarget.getBoundingClientRect();
     x = opts.alignRight ? r.right - 220 : r.left; y = r.bottom;
   }
-  uiStore.set({ menu: { x, y, items, returnFocus: document.activeElement } });
+  uiStore.set({ menu: { x, y, items, title: opts.title || null, returnFocus: document.activeElement } });
+}
+
+/** Phones and small windows get the menu as a sheet along the bottom of the screen, not a popup by the button. */
+export function menuAsSheet(win = typeof window !== 'undefined' ? window : null) {
+  return !!(win && win.matchMedia && win.matchMedia('(max-width: 759px)').matches);
+}
+
+/** Where a popup menu goes: next to the point asked for, kept fully on screen. */
+export function menuPosition(x, y, w, h, vw, vh, pad = 8) {
+  return { left: Math.max(pad, Math.min(x, vw - w - pad)), top: Math.max(pad, Math.min(y, vh - h - pad)) };
 }
 
 export function trackMenuItems(track, ctx = {}) {
@@ -66,14 +76,21 @@ export default function ContextMenu() {
   const menu = useStore(uiStore, (s) => s.menu);
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
+  const sheet = !!menu && menuAsSheet();
   useLayoutEffect(() => {
     if (!menu || !ref.current) return;
-    // offsetWidth/Height report the final dimensions even during the opening scale animation.
-    const { offsetWidth, offsetHeight } = ref.current;
-    setPos({ left: Math.max(4, Math.min(menu.x, window.innerWidth - offsetWidth - 4)), top: Math.max(4, Math.min(menu.y, window.innerHeight - offsetHeight - 4)) });
+    if (!sheet) {
+      // offsetWidth/Height report the final dimensions even during the opening scale animation.
+      // The visual viewport is what is really on screen (the address bar and on-screen keyboard excluded).
+      const vv = window.visualViewport;
+      const vw = Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth, vv ? vv.width : Infinity);
+      const vh = Math.min(window.innerHeight, vv ? vv.height : Infinity);
+      const { offsetWidth, offsetHeight } = ref.current;
+      setPos(menuPosition(menu.x, menu.y, offsetWidth, offsetHeight, vw, vh));
+    }
     const first = ref.current.querySelector('button, a');
-    first && first.focus();
-  }, [menu]);
+    first && first.focus({ preventScroll: true });
+  }, [menu, sheet]);
   useEffect(() => {
     if (!menu) return undefined;
     const close = () => { closeMenu(); };
@@ -87,7 +104,8 @@ export default function ContextMenu() {
         els[(i + (e.key === 'ArrowDown' ? 1 : -1) + els.length) % els.length].focus();
       }
     };
-    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
+    // A tap on the sheet's backdrop closes it on click instead, so the tap doesn't fall through to the page.
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target) && !(e.target.closest && e.target.closest('.menu-back'))) close(); };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('blur', close);
@@ -95,13 +113,26 @@ export default function ContextMenu() {
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onDown); window.removeEventListener('blur', close); window.removeEventListener('resize', close); };
   }, [menu]);
   if (!menu) return null;
+  const items = menu.items.map((it, i) => it.hr ? <hr key={i} /> : it.header ? <div className="grp" key={i}>{it.header}</div> : (
+    <button key={i} role="menuitem" onClick={() => { closeMenu(); it.onClick && it.onClick(); }}>
+      {it.icon && <Icon name={it.icon} size={18} />}<span>{it.label}</span>
+    </button>
+  ));
+  if (sheet) {
+    return (
+      <>
+        <div className="menu-back" aria-hidden="true" onClick={(e) => { e.preventDefault(); e.stopPropagation(); closeMenu(); }} data-testid="menu-backdrop" />
+        <div className="menu sheet" role="menu" aria-label={menu.title || 'Options'} ref={ref} data-testid="context-menu">
+          <div className="menu-grab" aria-hidden="true" />
+          {menu.title && <div className="menu-title ell">{menu.title}</div>}
+          {items}
+        </div>
+      </>
+    );
+  }
   return (
-    <div className="menu" role="menu" ref={ref} style={{ left: pos.left, top: pos.top }} data-testid="context-menu">
-      {menu.items.map((it, i) => it.hr ? <hr key={i} /> : it.header ? <div className="grp" key={i}>{it.header}</div> : (
-        <button key={i} role="menuitem" onClick={() => { closeMenu(); it.onClick && it.onClick(); }}>
-          {it.icon && <Icon name={it.icon} size={18} />}<span>{it.label}</span>
-        </button>
-      ))}
+    <div className="menu" role="menu" aria-label={menu.title || undefined} ref={ref} style={{ left: pos.left, top: pos.top }} data-testid="context-menu">
+      {items}
     </div>
   );
 }

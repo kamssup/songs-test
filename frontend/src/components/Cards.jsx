@@ -58,7 +58,7 @@ export function SongRow({ track, list, index }) {
   const liked = useLiked(track);
   const artists = (track.artists?.length ? track.artists : [track.artist]).filter((a) => a && a.id != null && a.name);
   return (
-    <li className={`ep song ${cur ? 'on' : ''}`} onContextMenu={(e) => openMenu(e, trackMenuItems(track))} data-testid="song-row">
+    <li className={`ep song ${cur ? 'on' : ''}`} onContextMenu={(e) => openMenu(e, trackMenuItems(track), { title: track.title })} data-testid="song-row">
       <button className="pb" aria-label={cur && playing ? `Pause ${track.title}` : `Play ${track.title}`} onClick={() => (cur ? togglePlay() : playTracks(list, index))}>
         <Icon name={cur && playing ? 'pause' : 'play'} size={15} />
       </button>
@@ -70,7 +70,7 @@ export function SongRow({ track, list, index }) {
       {cur && <Equalizer playing={playing} />}
       {liked && <Icon name="heart-fill" size={14} className="liked-dot" title="Liked" />}
       <span className="ep-dur">{dur(track.duration_ms)}</span>
-      <button className="icon-btn sm" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={(e) => openMenu(e, trackMenuItems(track), { anchor: true, alignRight: true })}><Icon name="more" size={18} /></button>
+      <button className="icon-btn sm" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={(e) => openMenu(e, trackMenuItems(track), { anchor: true, alignRight: true, title: track.title })}><Icon name="more" size={18} /></button>
     </li>
   );
 }

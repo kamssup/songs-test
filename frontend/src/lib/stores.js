@@ -115,9 +115,9 @@ export function setUi(p) {
   LSset('gs.sbw', s.sidebarW); LSset('gs.sbc', s.sidebarCollapsed); LSset('gs.rp', s.rightPanel);
 }
 let tid = 1;
-export function toast(message, kind = 'info', ms = 4000) {
+export function toast(message, kind = 'info', ms = 4000, action = null) {
   const id = tid++;
-  uiStore.set((s) => ({ toasts: [...s.toasts, { id, message, kind }] }));
+  uiStore.set((s) => ({ toasts: [...s.toasts, { id, message, kind, action }] }));
   setTimeout(() => uiStore.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), ms);
 }
 export const toastError = (e) => toast((e && e.message) || 'Something went wrong.', 'error', 6000);
