@@ -357,9 +357,8 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, small: String? = 
     val e = LocalEcho.current
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 24.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.headlineSmall, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
+            modifier = Modifier.weight(1f))
         if (small != null) { Spacer(Modifier.width(8.dp)); Text(small, style = MaterialTheme.typography.bodySmall, color = e.muted) }
-        Spacer(Modifier.weight(1f))
         action?.invoke()
     }
 }

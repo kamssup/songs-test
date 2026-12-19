@@ -293,7 +293,7 @@ fun SearchScreen() {
         item {
             TextField(
                 q, { q = it }, singleLine = true,
-                placeholder = { Text("What do you want to listen to?", color = Color(0xFF6B6B6B), fontWeight = FontWeight.SemiBold) },
+                placeholder = { Text("What do you want to listen to?", color = Color(0xFF6B6B6B), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFF121212)) },
                 trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFF121212)) } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

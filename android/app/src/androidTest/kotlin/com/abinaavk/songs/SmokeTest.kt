@@ -26,6 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -91,15 +92,27 @@ class SmokeTest {
 
     /** Saves a screenshot to /sdcard/Download/songs-shots (CI pulls them, to check the screens by eye). */
     private fun shot(name: String) {
+        dismissSystemDialogs()
         compose.waitForIdle()
         Thread.sleep(700)   // let images and fades finish
         device.executeShellCommand("mkdir -p /sdcard/Download/songs-shots")
         device.executeShellCommand("screencap -p /sdcard/Download/songs-shots/$name.png")
     }
 
+    /** A slow emulator sometimes shows "Pixel Launcher isn't responding"; it isn't our app, so wait it out. */
+    private fun dismissSystemDialogs() {
+        repeat(3) {
+            val wait = device.findObject(By.text("Wait")) ?: return
+            if (device.findObject(By.textContains("isn't responding")) == null) return
+            wait.click()
+            device.waitForIdle()
+        }
+    }
+
     @Test
     fun signInPlayBrowseDownloadAndKeepPlayingInBackground() {
         onMain { graph.settings.setTheme("dark") }
+        dismissSystemDialogs()
         if (onMain { graph.user.value } != null) { onMain { graph.signOut() }; waitFor("signed out") { onMain { graph.user.value } == null } }
 
         // Sign in. The app has its server built in; the test points it at the test server instead.
@@ -172,6 +185,8 @@ class SmokeTest {
 
         // Download a song from its menu; it ends up in Downloads
         compose.onNodeWithTag("tab-home").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
+        compose.onNodeWithTag("home-list").performScrollToIndex(0)
         compose.waitUntilAtLeastOneExists(hasText("Liked Songs"), 20_000)
         compose.onNodeWithTag("home-list").performScrollToNode(hasContentDescription("More for Aurora Drift"))
         compose.onAllNodesWithContentDescription("More for Aurora Drift").onFirst().performClick()
@@ -185,6 +200,8 @@ class SmokeTest {
 
         // An album page and Settings
         compose.onNodeWithTag("tab-home").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
+        compose.onNodeWithTag("home-list").performScrollToIndex(0)
         compose.waitUntilAtLeastOneExists(hasText("Liked Songs"), 20_000)
         compose.onAllNodesWithText("Liked Songs").onFirst().performClick()
         compose.waitUntilAtLeastOneExists(hasText("Playlist", substring = true), 10_000)
