@@ -3,7 +3,9 @@ package com.abinaavk.songs
 import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -64,11 +66,13 @@ class SmokeTest {
         compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("user@example.com")
         compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput(password)
         compose.onNodeWithText("Sign in").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Recently added"), 30_000)
+        waitFor(30_000) { onMain { graph.user.value } != null }
         assertEquals("user@example.com", onMain { graph.user.value?.email })
+        compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 30_000)
         waitFor { onMain { graph.player.ui.value.ready && graph.player.ui.value.connected } }
 
         // Play a song from Home: ExoPlayer plays it and the server says this phone is playing
+        compose.onNodeWithTag("home-list").performScrollToNode(hasText("Slow Tide"))
         compose.onAllNodesWithText("Slow Tide").onFirst().performClick()
         waitFor(30_000) { onMain { graph.player.exo.isPlaying } }
         val me = onMain { graph.player.ui.value.deviceId }
@@ -101,7 +105,8 @@ class SmokeTest {
 
         // Download a song from its menu; it ends up in Downloads
         compose.onNodeWithTag("tab-home").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Recently added"), 20_000)
+        compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 20_000)
+        compose.onNodeWithTag("home-list").performScrollToNode(hasContentDescription("More for Aurora Drift"))
         compose.onAllNodesWithContentDescription("More for Aurora Drift").onFirst().performClick()
         compose.onNodeWithText("Download").performClick()
         waitFor(60_000) { onMain { graph.downloads.songs.value.values.any { it.track.title == "Aurora Drift" && it.done } } }
