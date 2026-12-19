@@ -4,6 +4,8 @@ import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
@@ -137,18 +139,18 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasContentDescription("Close player"), 10_000)
         shot("04-player")
         val before = onMain { graph.player.engine.track?.id }
-        compose.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        compose.onNode(hasContentDescription("Next") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("next song plays", 20_000) { onMain { graph.player.engine.track?.id } != before && onMain { graph.player.exo.isPlaying } }
 
         // Pause and play again
-        compose.onAllNodesWithContentDescription("Pause").onFirst().performClick()
+        compose.onNode(hasContentDescription("Pause") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("paused here") { !onMain { graph.player.exo.playWhenReady } }
         waitFor("paused on the server") { !runBlocking { graph.api.playerState() }.is_playing }
-        compose.onAllNodesWithContentDescription("Play").onFirst().performClick()
+        compose.onNode(hasContentDescription("Play") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("plays again", 20_000) { onMain { graph.player.exo.isPlaying } }
 
         // Devices sheet and the song menu
-        compose.onNodeWithContentDescription("Devices").performClick()
+        compose.onNode(hasContentDescription("Devices") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         compose.waitUntilAtLeastOneExists(hasText("Play on"), 10_000)
         shot("05-devices")
         device.pressBack()
