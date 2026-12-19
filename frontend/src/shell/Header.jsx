@@ -105,7 +105,7 @@ export default function Header() {
     }, 250);
   };
 
-  const deep = !['/', '/search', '/library', '/downloads', '/account'].includes(loc.pathname);
+  const deep = !['/', '/search', '/library', '/downloads'].includes(loc.pathname);
   return (
     <header className="top" data-testid="topbar">
       <div className="top-row">

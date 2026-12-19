@@ -8,6 +8,12 @@ All notable changes to this project are documented here. Format follows
 
 
 
+
+### Changed (Dec 19, later)
+- Phones: the bottom bar has four tabs, Home, Search, Library and Downloads, the same places as the top bar. The You tab is gone: Account, Settings, Stats and the rest open from the round account button at the top right, which was already there.
+- Library shows what is on this device. Library > Songs (and the All songs page) gray out songs that aren't downloaded, with a line saying how many are, and Library > Playlists has a Downloaded card that opens Downloads. Grayed-out songs still play with a connection.
+- Offline, Library opens on Songs and lists the downloaded songs, instead of an error.
+
 ### Added (Dec 19)
 - **Tidy song names.** Uploads named like videos come out clean: "Tesher - Jalebi Baby (Official Music Video)" becomes Jalebi Baby by Tesher, "SEETI MAAR Full VideoSong" becomes Seeti Maar, and "Selfie Pulla Full Video Song | Kaththi | Vijay" becomes Selfie Pulla on the album Kaththi. Tags in the file and anything typed at upload are kept. Admin > Settings > Song names turns it off, and "Tidy names of songs already here" shows the changes for the existing library to tick and apply. Names split as "Artist - Song" start unticked there, because film songs are often named "Film - Song".
 - **Missing details from MusicBrainz.** After each upload (and after tidying), a background job looks up a missing album, year and cover on MusicBrainz and Cover Art Archive. It accepts only a close match, fills only empty fields, waits behind uploads, and does nothing when the server is offline. When "Film - Song" was read as artist and song, the lookup moves the film to the album and fills in the real artist. Switch it off in Admin > Settings > Song names.

@@ -26,7 +26,7 @@ const COLS = {
 };
 const SM_HIDE = new Set(['artist', 'album', 'year', 'plays', 'added']);
 
-function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selected, onSelect, focused, ariaIndex, rowProps, saved, narrow }) {
+function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selected, onSelect, focused, ariaIndex, rowProps, saved, narrow, dim }) {
   const liked = useLiked(track);
   const artists = (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).filter((a) => a && a.id != null && a.name);
   const showArtistSub = !cols.includes('artist');
@@ -59,7 +59,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
   const props = { ...rowProps };
   return (
     <div
-      className={`tt-row ${cur ? 'cur' : ''} ${selected ? 'sel' : ''}`}
+      className={`tt-row ${cur ? 'cur' : ''} ${selected ? 'sel' : ''} ${dim && !saved ? 'unsaved' : ''}`}
       role="row" aria-rowindex={ariaIndex} aria-selected={selected}
       style={{ top, height: h, gridTemplateColumns: grid }}
       tabIndex={focused ? 0 : -1} data-testid="track-row" data-track-id={track.id}
@@ -85,7 +85,7 @@ export function gridTemplate(cols, narrow) {
 
 export default function TrackTable({
   tracks, total, getTrack, onRange, columns = ['num', 'title', 'album', 'duration'], context = null, showCover = false,
-  sort, onSort, reorderable = false, onReorder, menuCtx, onPlayIndex, emptyMessage = null, stickyTop = 0,
+  sort, onSort, reorderable = false, onReorder, menuCtx, onPlayIndex, emptyMessage = null, stickyTop = 0, dimUnsaved = false,
 }) {
   const wrap = useRef(null);
   const [range, setRange] = useState({ start: 0, end: 30 });
@@ -182,7 +182,7 @@ export default function TrackTable({
     rows.push(
       <Row key={t.id + ':' + i} track={t} i={i} top={i * rowH} h={rowH} cols={cols} cur={cur === t.id} playing={playing}
         onPlay={onPlay} ctx={{ showCover, menuCtx }} reorder={reorderable} selected={sel === i} onSelect={(x) => { setSel(x); setFocusIdx(x); }}
-        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} narrow={narrow} />,
+        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} narrow={narrow} dim={dimUnsaved} />,
     );
   }
   return (
