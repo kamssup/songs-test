@@ -96,3 +96,15 @@
   .field.admin-section-select { display: flex; }
   .adm-pager { flex-wrap: wrap; }
 }
+
+/* Tidy song names preview */
+.tidy-list { list-style: none; margin: 0; padding: 0; max-height: 55dvh; overflow-y: auto; border-top: 2px dotted var(--line); }
+.tidy-list li { border-bottom: 2px dotted var(--line); }
+.tidy-list label { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px 4px; cursor: pointer; }
+.tidy-old { color: var(--muted); text-decoration: line-through; overflow-wrap: anywhere; font-size: 13px; }
+.tidy-new { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.tidy-new small { color: var(--muted); font-size: 12.5px; }
+@media (max-width: 759px) {
+  .tidy-list label { grid-template-columns: auto minmax(0, 1fr); }
+  .tidy-new { grid-column: 2; }
+}

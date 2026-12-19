@@ -73,7 +73,7 @@ function UpNext({ s }) {
             <button className="pb" onClick={() => jump(e, i)} aria-label={`Play ${e.track.title}`}><Icon name="play" size={15} /></button>
             <div className="ep-t">
               <b className="ell t">{e.track.title}</b>
-              <small className="ell">{names(e.track)} · {dur(e.track.duration_ms)}{e.source === 'queue' ? ' · Queued' : ''}{isDownloaded(e.track.id) ? ' · Saved' : ''}</small>
+              <small className="ell">{names(e.track)} · {dur(e.track.duration_ms)}{e.source === 'queue' ? ' · Queued' : e.source === 'autoplay' ? ' · Autoplay' : ''}{isDownloaded(e.track.id) ? ' · Saved' : ''}</small>
             </div>
             <button className="icon-btn sm" aria-label={`Move ${e.track.title} up`} onClick={() => moveInQueue(e.qid, Math.max(idx + 1, i - 1))} disabled={i <= idx + 1}><Icon name="chevup" size={16} /></button>
             <button className="icon-btn sm" aria-label={`Remove ${e.track.title} from queue`} onClick={() => removeFromQueue(e.qid)} data-testid="queue-remove"><Icon name="close" size={16} /></button>

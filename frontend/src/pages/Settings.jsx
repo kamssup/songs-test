@@ -198,6 +198,7 @@ export default function Settings() {
           </div>
         </div>
         <Toggle id="set-gapless" label="Gapless playback" hint="Remove silence between tracks" checked={s.gapless} onChange={(v) => set({ gapless: v })} testid="settings-gapless" />
+        <Toggle id="set-autoplay" label="Autoplay" hint="When the queue ends, keep playing similar songs from the library" checked={s.autoplay !== false} onChange={(v) => set({ autoplay: v })} testid="settings-autoplay" />
         <Toggle id="set-norm" label="Normalize volume" hint="Use ReplayGain so tracks play at a similar loudness" checked={s.normalize} onChange={(v) => set({ normalize: v })} testid="settings-normalize" />
         {transcodes ? (
           <div className="set-row">

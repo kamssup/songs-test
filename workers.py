@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 import core
+import tidy
 from core import ApiError, jdump, jload, now
 
 log = logging.getLogger("songs.workers")
@@ -643,6 +644,11 @@ def run_ingest(gs, job) -> dict:
         if "artist" in user_meta or "artists" in user_meta:
             meta.pop("artists", None)
         meta.update(user_meta)
+        guess = False
+        if settings.get("tidy_names", True):
+            # "Tesher - Jalebi Baby (Official Video)" -> artist Tesher, title Jalebi Baby. What the uploader typed is kept.
+            meta = tidy.tidy_meta(meta, keep=set(user_meta))
+            guess = bool(meta.pop("_artists_guess", False))
         # cover
         cover_id = d.one("SELECT cover_id FROM tracks WHERE id=?", (tid,))["cover_id"]
         cover_bytes = None
@@ -669,7 +675,9 @@ def run_ingest(gs, job) -> dict:
             cover_bytes = f.read_bytes() if f.exists() else None
         folder = lib_dir(c, tid)
         if not convert:
-            return _finish_light(gs, job, p, tid, src, info, meta, cover_id, folder, external, report)
+            res = _finish_light(gs, job, p, tid, src, info, meta, cover_id, folder, external, report)
+            _queue_lookup(gs, job, tid, settings, guess)
+            return res
         main = folder / "main.m4a"
         report("Converting", 0.30)
         convert_audio(c, src, main, "aac", int(settings.get("aac_bitrate_k") or 256), dur, _span(report, "Converting", 0.30, 0.85))
@@ -715,6 +723,7 @@ def run_ingest(gs, job) -> dict:
             if p.get("autopublish") and rights_ok(d, tid):
                 publish_track(d, tid, job["user_id"])
         core.log_activity(d, job["user_id"], "upload", {"track_id": tid, "title": meta.get("title")})
+        _queue_lookup(gs, job, tid, settings, guess)
         return {"track_id": tid, "status": d.one("SELECT status FROM tracks WHERE id=?", (tid,))["status"]}
     except Exception as e:
         msg = e.message if isinstance(e, ApiError) else str(e)
@@ -778,7 +787,74 @@ def run_import_url(gs, job) -> dict:
         raise
 
 
-HANDLERS = {"ingest": run_ingest, "reconvert": run_reconvert, "import_url": run_import_url}
+def _queue_lookup(gs, job, tid, settings, guess=False):
+    """After an upload: look up the album, year and cover online in a job of its own, so a slow lookup never holds up the upload."""
+    if settings.get("lookup_online", True):
+        try:
+            gs.jobs.enqueue("lookup", {"artists_guess": bool(guess)}, user_id=job["user_id"], track_id=tid)
+        except Exception as e:                     # a lookup is a nice extra: never fail the upload for it
+            log.warning("could not queue a lookup for track %s: %s", tid, e)
+
+
+def lookup_track(gs, tid, user_id=None, artists_guess=False, http=None) -> dict:
+    """Fill in a song's missing artist, album, year and cover from MusicBrainz. Only empty fields change."""
+    d = gs.db
+    t = d.one("SELECT * FROM tracks WHERE id=? AND deleted_at IS NULL", (tid,))
+    if not t:
+        return {"track_id": tid, "found": False}
+    names = [x["name"] for x in d.q("SELECT a.name FROM track_artists ta JOIN artists a ON a.id=ta.artist_id WHERE ta.track_id=? ORDER BY ta.position", (tid,))]
+    ar = d.one("SELECT title FROM albums WHERE id=?", (t["album_id"],)) if t["album_id"] else None
+    album = ar["title"] if ar else None
+    if names and album and t["cover_id"] and t["year"]:
+        return {"track_id": tid, "found": False, "skipped": "complete"}
+    kw = {"http": http} if http else {}
+    m = tidy.lookup(t["title"], names, album, **kw)
+    film = None
+    if not m and artists_guess and names:
+        # Film songs are often named "Film - Song": try the name we took for the artist as the album instead.
+        m = tidy.lookup(t["title"], [], names[0], **kw)
+        if m:
+            film = names[0]
+    if not m:
+        return {"track_id": tid, "found": False}
+    meta = {}
+    if film is not None:
+        meta["artists"] = m.get("artists") or []
+        if not album:
+            meta["album"] = m.get("album") or film
+    else:
+        if not names and m.get("artists"):
+            meta["artists"] = m["artists"]
+        if not album and m.get("album"):
+            meta["album"] = m["album"]
+    if not t["year"] and m.get("year"):
+        meta["year"] = m["year"]
+    with d.tx():
+        if meta:
+            apply_metadata(d, tid, meta)
+    cover = False
+    if not t["cover_id"] and m.get("release_id"):
+        data = tidy.cover_for(m["release_id"], **kw)
+        if data:
+            try:
+                cid = process_image(gs, data, "cover", user_id)
+                with d.tx():
+                    d.x("UPDATE tracks SET cover_id=? WHERE id=? AND cover_id IS NULL", (cid, tid))
+                    r = d.one("SELECT album_id FROM tracks WHERE id=?", (tid,))
+                    if r and r["album_id"]:
+                        d.x("UPDATE albums SET cover_id=? WHERE id=? AND cover_id IS NULL", (cid, r["album_id"]))
+                cover = True
+            except ApiError as e:
+                log.info("cover for track %s not used: %s", tid, e.message)
+    return {"track_id": tid, "found": True, "filled": sorted(meta) + (["cover"] if cover else [])}
+
+
+def run_lookup(gs, job) -> dict:
+    p = jload(job["payload"], {})
+    return lookup_track(gs, job["track_id"], job["user_id"], bool(p.get("artists_guess")))
+
+
+HANDLERS = {"ingest": run_ingest, "reconvert": run_reconvert, "import_url": run_import_url, "lookup": run_lookup}
 
 
 # --------------------------------------------------------------------------- transcode cache
@@ -967,9 +1043,10 @@ class JobQueue:
         return n
 
     def run_one(self) -> bool:
+        # Online lookups wait behind everything else, so a long batch of them never holds up a new upload.
         d = self.gs.db
         rows = d.q("""UPDATE upload_jobs SET state='running', attempts=attempts+1, stage=NULL, progress=0, heartbeat_at=?, updated_at=?
-                      WHERE id=(SELECT id FROM upload_jobs WHERE state='queued' ORDER BY id LIMIT 1) RETURNING *""", (now(), now()))
+                      WHERE id=(SELECT id FROM upload_jobs WHERE state='queued' ORDER BY kind='lookup', id LIMIT 1) RETURNING *""", (now(), now()))
         if not rows:
             return False
         job = rows[0]

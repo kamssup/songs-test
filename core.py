@@ -329,6 +329,8 @@ DEFAULT_SETTINGS = {
     "allow_contribute": True,
     "allow_downloads": True,       # listeners may save song files (single songs, album / playlist ZIPs)
     "max_queue": 2000,
+    "tidy_names": True,            # clean up names like "Song (Official Video)" and split "Artist - Song" on upload
+    "lookup_online": True,         # fill in a missing album, year and cover from MusicBrainz after an upload
 }
 
 

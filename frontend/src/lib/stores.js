@@ -54,7 +54,7 @@ export async function logout() {
 // ---- settings (local first, mirrored to /api/settings)
 export const SETTING_DEFAULTS = {
   theme: 'light', accent: '#e2622b', density: 'comfortable', crossfade: 0, gapless: true,
-  normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false,
+  normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false, autoplay: true,
 };
 export const ACCENTS = [
   ['Radio orange', '#e2622b'], ['Mustard', '#e9b44c'], ['Pine teal', '#2f8f87'], ['Plum', '#9b4f86'], ['Brick', '#c2452d'], ['Night blue', '#4b67c4'],

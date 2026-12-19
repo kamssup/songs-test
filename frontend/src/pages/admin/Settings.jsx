@@ -4,6 +4,7 @@ import { put } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { toast, toastError } from '../../lib/stores';
 import { PageTitle, Field, Check } from './common';
+import TidyNames from './TidyNames';
 
 const REG_LABEL = { invite: 'Invite only', open: 'Anyone can sign up', closed: 'Closed to new people' };
 
@@ -11,6 +12,7 @@ export default function Settings() {
   const state = useApi('/api/admin/settings');
   const [v, setV] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [tidyOpen, setTidyOpen] = useState(false);
   useEffect(() => { if (state.data) setV({ ...state.data }); }, [state.data]);
   const set = (p) => setV((x) => ({ ...x, ...p }));
 
@@ -28,7 +30,8 @@ export default function Settings() {
     <div>
       <PageTitle title="Settings" />
       <Async state={state} skeleton={<SkeletonRows n={5} />}>
-        {() => v && (
+        {() => v && (<>
+          {tidyOpen && <TidyNames lookupOnline={v.lookup_online !== false} onClose={() => setTidyOpen(false)} />}
           <form onSubmit={save} data-testid="settings-form" className="adm-settings">
             <section className="card">
               <h3>People</h3>
@@ -71,6 +74,15 @@ export default function Settings() {
               )}
             </section>
             <section className="card">
+              <h3>Song names</h3>
+              <Check label='Tidy names on upload ("Tesher - Jalebi Baby (Official Video)" becomes Jalebi Baby by Tesher)' checked={v.tidy_names !== false}
+                onChange={(x) => set({ tidy_names: x })} testid="settings-tidy-names" />
+              <Check label="Look up a missing album, year and cover online (MusicBrainz) after each upload" checked={v.lookup_online !== false}
+                onChange={(x) => set({ lookup_online: x })} testid="settings-lookup-online" />
+              <p className="muted small" style={{ margin: '4px 0 10px' }}>Only empty details are filled in. A tag or name you typed is never changed.</p>
+              <button type="button" className="btn" onClick={() => setTidyOpen(true)} data-testid="tidy-open">Tidy names of songs already here…</button>
+            </section>
+            <section className="card">
               <h3>Playback</h3>
               <Field label="Longest queue (songs)" hint="10 to 100000">
                 <input className="input" type="number" min="10" max="100000" step="1" value={v.max_queue ?? ''} onChange={(e) => set({ max_queue: e.target.value })} />
@@ -78,7 +90,7 @@ export default function Settings() {
             </section>
             <div className="row"><span className="spacer" /><button className="btn btn-primary" type="submit" disabled={busy}>Save settings</button></div>
           </form>
-        )}
+        </>)}
       </Async>
     </div>
   );

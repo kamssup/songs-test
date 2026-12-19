@@ -7,6 +7,12 @@ All notable changes to this project are documented here. Format follows
 
 
 
+
+### Added (Dec 19)
+- **Tidy song names.** Uploads named like videos come out clean: "Tesher - Jalebi Baby (Official Music Video)" becomes Jalebi Baby by Tesher, "SEETI MAAR Full VideoSong" becomes Seeti Maar, and "Selfie Pulla Full Video Song | Kaththi | Vijay" becomes Selfie Pulla on the album Kaththi. Tags in the file and anything typed at upload are kept. Admin > Settings > Song names turns it off, and "Tidy names of songs already here" shows the changes for the existing library to tick and apply. Names split as "Artist - Song" start unticked there, because film songs are often named "Film - Song".
+- **Missing details from MusicBrainz.** After each upload (and after tidying), a background job looks up a missing album, year and cover on MusicBrainz and Cover Art Archive. It accepts only a close match, fills only empty fields, waits behind uploads, and does nothing when the server is offline. When "Film - Song" was read as artist and song, the lookup moves the film to the album and fills in the real artist. Switch it off in Admin > Settings > Song names.
+- **Autoplay.** When the last song in the queue starts, Songs adds 10 similar songs after it (same artists, genres or album first, then others, leaving out songs heard in the last three hours), so music keeps going and the next song still starts without a gap. They are marked "Autoplay" in Up next, and songs you add to the queue go before them. Turn it off in Settings > Playback > Autoplay. Repeat turns it off for that queue.
+
 ### Fixed (full check, Dec 19)
 - Phones: the Back button now closes what is open on top (the song menu, a dialog, the queue sheet, the full-screen player) one layer at a time, instead of leaving the page or closing the installed app.
 - Phones: song lists give the title more room. The heart button moved into the song menu ("Save to Liked Songs"), and a small heart still marks liked songs.
