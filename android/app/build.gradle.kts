@@ -76,7 +76,10 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = false
-        disable += setOf("MissingTranslation", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+        textReport = true
+        textOutput = file("stdout")
+        // Media3's unstable APIs are opted in with Kotlin's @file:OptIn, which this Java-annotation check doesn't see.
+        disable += setOf("UnsafeOptInUsageError", "MissingTranslation", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
