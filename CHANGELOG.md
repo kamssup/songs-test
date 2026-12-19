@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+
+### Fixed (phone layout)
+- The song menu (the three dots, or a long press) opens as a sheet along the bottom of the screen on phones, with the song's name at the top and a dimmed page behind it. It used to pop up next to the button and could be cut off at the bottom or right edge of the screen. On computers it still opens by the button, now kept 8px inside the window.
+- Dark theme on phones: the thin square outline around the floating player is gone; the outline now follows the player's rounded corners.
+- An installed Songs app now picks up a server update on its own: when it comes back to the screen it checks for a new version and reloads if nothing is playing, or shows a Reload button if a song is playing on that device.
+
 ### Added
 - **All songs on Home.** A "Your playlists" row at the top of Home holds an **All songs** playlist with every published song, next to Liked Songs. Its count and covers are worked out each time Home loads, so new uploads join and removed songs drop out on their own. Tap it for the All songs page (A to Z, with Play and Shuffle), or press its play button. It is also the first card in Library > Playlists.
 - Playing a list longer than the queue limit (2,000 songs by default, Admin > Settings) now starts the song you picked, with the queue trimmed around it, instead of cutting the list off at the first 2,000.

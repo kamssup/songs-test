@@ -501,6 +501,16 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .menu { position: fixed; z-index: 200; min-width: 240px; max-width: 320px; background: var(--panel); border-radius: 18px; padding: 6px; box-shadow: var(--shadow-2); border: 2px solid var(--line); max-height: 80vh; overflow-y: auto;
   animation: menu-in var(--t-fast) var(--ease); transform-origin: top left; }
 @keyframes menu-in { from { opacity: 0; transform: scale(.96); } }
+/* Phones: the menu is a sheet along the bottom, above a dimmed page, so it is never cut off at an edge. */
+.menu-back { position: fixed; inset: 0; z-index: 199; background: rgba(20, 12, 8, .45); animation: fade-in var(--t-fast) var(--ease); }
+@keyframes fade-in { from { opacity: 0; } }
+.menu.sheet { left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); top: auto; bottom: calc(8px + env(safe-area-inset-bottom));
+  min-width: 0; max-width: none; width: auto; max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  border-radius: 24px; padding: 4px 8px 8px; overscroll-behavior: contain; animation: menu-up var(--t) var(--ease); transform-origin: bottom center; }
+@keyframes menu-up { from { opacity: 0; transform: translateY(32px); } }
+.menu.sheet button, .menu.sheet a { min-height: 48px; font-size: 15.5px; }
+.menu-grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line-strong); margin: 6px auto 4px; }
+.menu-title { padding: 6px 12px 10px; font-weight: 700; font-size: 15px; border-bottom: 2px dotted var(--line); margin: 0 4px 4px; }
 .menu button, .menu a { display: flex; width: 100%; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; text-align: left; min-height: 42px; font-size: 14.5px; }
 .menu button .icon { color: var(--muted); }
 .menu button:hover, .menu a:hover, .menu button:focus-visible { background: var(--elev); text-decoration: none; }
@@ -521,6 +531,8 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .toast { background: var(--accent); color: var(--accent-ink); padding: 10px 20px; border-radius: 999px; font-weight: 600; box-shadow: var(--shadow-2); animation: pop var(--t) var(--spring); text-align: center; }
 .toast.success { background: var(--teal); color: #fffaf0; }
 .toast.error { background: var(--danger); color: #fff; }
+.toast.has-act { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 18px; pointer-events: auto; }
+.toast-act { min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--accent-ink); color: var(--accent); font-weight: 700; flex: none; }
 [data-theme=dark] .toast.error { color: #1c0606; }
 @keyframes pop { from { transform: translateY(12px) scale(.96); opacity: 0; } }
 .devpick { position: fixed; z-index: 210; width: 350px; max-width: calc(100vw - 16px); background: var(--panel); border-radius: 22px; padding: 16px; box-shadow: var(--shadow-2); border: 2px solid var(--line); color: var(--text); animation: menu-in var(--t-fast) var(--ease); }
@@ -605,6 +617,8 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
   .dock { left: 0; right: 0; transform: none; width: auto; bottom: 0; gap: 6px; padding: 0 8px calc(6px + env(safe-area-inset-bottom)); }
   .player { display: block; min-height: 0; padding: 0; background: none; box-shadow: none; animation: none; border-radius: 0; }
   .player > .now, .player-full, .eq-deco { display: none; }
+  [data-theme=dark] .player { box-shadow: none; }
+  [data-theme=dark] .mini { box-shadow: 0 0 0 1px var(--line), 0 12px 30px rgba(0, 0, 0, .55); }
   .mini { display: flex; align-items: center; gap: 6px; height: var(--player-h); background: var(--player); color: var(--player-ink); border-radius: 20px; padding: 6px 8px 6px 6px; position: relative; overflow: hidden;
     box-shadow: 0 12px 30px rgba(59, 42, 32, .3); touch-action: pan-y; }
   .mini-open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; }

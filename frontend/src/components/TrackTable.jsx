@@ -30,7 +30,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
   const liked = useLiked(track);
   const artists = (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).filter((a) => a && a.id != null && a.name);
   const showArtistSub = !cols.includes('artist');
-  const menu = (e) => openMenu(e, trackMenuItems(track, ctx.menuCtx ? ctx.menuCtx(i, track) : {}));
+  const menu = (e) => openMenu(e, trackMenuItems(track, ctx.menuCtx ? ctx.menuCtx(i, track) : {}), { title: track.title });
   const cell = (c) => {
     switch (c) {
       case 'num': return (

@@ -8,7 +8,12 @@ export default function Toasts() {
   return (
     <>
       <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.message}</div>)}
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.kind} ${t.action ? 'has-act' : ''}`}>
+            {t.message}
+            {t.action && <button className="toast-act" onClick={t.action.onClick}>{t.action.label}</button>}
+          </div>
+        ))}
       </div>
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="live-region">{ann}</div>
     </>
