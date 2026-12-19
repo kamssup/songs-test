@@ -4,7 +4,7 @@ test.describe('authentication', () => {
   test('unauthenticated visit redirects to login; a11y', async ({ page }) => {
     await page.goto('/library');
     await expect(page).toHaveURL(/\/login/);
-    await expect(page.getByRole('heading', { name: /Log in to Songs/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Welcome back/ })).toBeVisible();
     await axe(page);
   });
 

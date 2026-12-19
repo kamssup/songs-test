@@ -38,11 +38,12 @@ object GoogleSignIn {
     }
 
     fun errorMessage(code: String?): String = when (code) {
-        "google_off" -> "Google sign-in isn't set up on this server. Sign in with your email and password."
+        "google_off" -> "Google sign-in isn't set up yet. Sign in with your email and password."
         "google_denied" -> "Google sign-in was cancelled."
-        "registration_closed" -> "This server isn't taking new accounts."
-        "invite_required" -> "You need an invite to join this server."
-        "account_disabled" -> "This account is disabled."
+        "registration_closed" -> "Songs isn't taking new accounts right now."
+        "invite_required" -> "You need an invite to join. Ask the admin."
+        "account_disabled" -> "This account is turned off. Ask the admin."
+        "approval_pending" -> "Thanks for signing up. The admin needs to approve your account before your first sign-in. Once it's approved you can sign in any time."
         "expired" -> "The sign-in took too long. Try again."
         else -> "Google sign-in didn't work. Try again, or use your email and password."
     }

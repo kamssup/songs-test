@@ -1,23 +1,25 @@
-@file:OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.abinaavk.songs.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,28 +34,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -62,23 +63,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,9 +87,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,16 +103,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.abinaavk.songs.AppGraph
 import com.abinaavk.songs.MainActivity
-import com.abinaavk.songs.R
 import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.core.Playlist
 import com.abinaavk.songs.core.SyncMath
 import com.abinaavk.songs.core.Track
-import com.abinaavk.songs.graph
-import com.abinaavk.songs.upload.PickedFile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
+import java.util.Calendar
 
 /** Extra actions for a song's menu on some pages (for example "Remove from this playlist"). */
 data class MenuExtra(val label: String, val icon: ImageVector, val run: () -> Unit)
@@ -124,7 +121,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var menuTrack by mutableStateOf<Track?>(null)
     var menuExtras by mutableStateOf<List<MenuExtra>>(emptyList())
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
-    var pendingUploads by mutableStateOf<List<PickedFile>>(emptyList())
+    /** The "New playlist" dialog (opened from Library's + button). */
+    var newPlaylist by mutableStateOf(false)
 
     val sync get() = graph.player.sync
 
@@ -173,11 +171,13 @@ fun SongsRoot(activity: MainActivity) {
     if (user == null) LoginScreen(activity) else MainScaffold(activity)
 }
 
+private data class Tab(val route: String, val label: String, val on: ImageVector, val off: ImageVector)
+
 private val TABS = listOf(
-    Triple("home", "Home", Icons.Rounded.Home),
-    Triple("search", "Search", Icons.Rounded.Search),
-    Triple("library", "Library", Icons.Rounded.LibraryMusic),
-    Triple("downloads", "Downloads", Icons.Rounded.Download),
+    Tab("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    Tab("search", "Search", Icons.Rounded.Search, Icons.Rounded.Search),
+    Tab("library", "Your Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
+    Tab("downloads", "Downloads", Icons.Rounded.DownloadForOffline, Icons.Outlined.DownloadForOffline),
 )
 
 @Composable
@@ -197,7 +197,6 @@ private fun MainScaffold(activity: MainActivity) {
     LaunchedEffect(Unit) {
         activity.incoming.collect { inc ->
             when (inc) {
-                is MainActivity.Incoming.Upload -> { app.pendingUploads = app.pendingUploads + inc.files; app.go("upload") }
                 MainActivity.Incoming.OpenPlayer -> app.playerOpen = true
                 is MainActivity.Incoming.SignInError -> graph.toast(inc.message)
             }
@@ -205,21 +204,26 @@ private fun MainScaffold(activity: MainActivity) {
         }
     }
 
-    CompositionLocalProviderApp(app) {
+    CompositionLocalProvider(LocalApp provides app) {
         Box(Modifier.fillMaxSize().background(e.bg)) {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = { TopBar(app) },
                 bottomBar = {
-                    Column(Modifier.navigationBarsPadding()) {
+                    Column(Modifier.background(e.bg).navigationBarsPadding()) {
                         MiniPlayer(app)
                         BottomTabs(app)
                     }
                 },
                 snackbarHost = { SnackbarHost(snack) },
             ) { pad ->
-                NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
+                // Short fades: the library's default 700 ms transitions made every tap feel slow.
+                NavHost(
+                    nav, startDestination = "home", modifier = Modifier.padding(pad),
+                    enterTransition = { fadeIn(tween(160)) }, exitTransition = { fadeOut(tween(120)) },
+                    popEnterTransition = { fadeIn(tween(160)) }, popExitTransition = { fadeOut(tween(120)) },
+                ) {
                     composable("home") { HomeScreen() }
                     composable("search") { SearchScreen() }
                     composable("library?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null })) {
@@ -236,11 +240,9 @@ private fun MainScaffold(activity: MainActivity) {
                     composable("account") { AccountScreen() }
                     composable("settings") { SettingsScreen() }
                     composable("stats") { StatsScreen() }
-                    composable("activity") { ActivityScreen() }
-                    composable("upload") { UploadScreen() }
                 }
             }
-            AnimatedVisibility(app.playerOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+            AnimatedVisibility(app.playerOpen, enter = slideInVertically(tween(260)) { it }, exit = slideOutVertically(tween(220)) { it }) {
                 NowPlaying(app)
             }
             TrackMenuSheet(app)
@@ -250,61 +252,72 @@ private fun MainScaffold(activity: MainActivity) {
     }
 }
 
-@Composable
-private fun CompositionLocalProviderApp(app: AppUi, content: @Composable () -> Unit) =
-    androidx.compose.runtime.CompositionLocalProvider(LocalApp provides app, content = content)
+private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    else -> "Good evening"
+}
 
+/** Big screen titles beside the avatar on the tabs, and a back arrow with a title on the inner pages. */
 @Composable
 private fun TopBar(app: AppUi) {
     val e = LocalEcho.current
-    val user by app.graph.user.collectAsState()
     val back by app.nav.currentBackStackEntryAsState()
     val route = back?.destination?.route.orEmpty()
-    val isTab = TABS.any { route.startsWith(it.first) }
-    var menu by remember { mutableStateOf(false) }
+    val tab = TABS.firstOrNull { route.startsWith(it.route) }
+    val canGoBack = tab == null && app.nav.previousBackStackEntry != null
+    val title = when {
+        route.startsWith("home") -> greeting()
+        route.startsWith("search") -> "Search"
+        route.startsWith("library") -> "Your Library"
+        route.startsWith("downloads") -> "Downloads"
+        route == "settings" -> "Settings"
+        route == "account" -> "Account"
+        route == "stats" -> "Your stats"
+        else -> null
+    }
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 2.dp),
+        Modifier.fillMaxWidth().background(e.bg).statusBarsPadding().height(60.dp).padding(start = if (canGoBack) 4.dp else 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!isTab && app.nav.previousBackStackEntry != null) {
+        if (canGoBack) {
             IconButton(onClick = { app.nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = e.text) }
-        } else Spacer(Modifier.width(8.dp))
-        Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { app.tab("home") }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_stat_songs), null, tint = e.text, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Songs", fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = e.text)
+            Spacer(Modifier.width(4.dp))
+        } else {
+            AvatarMenu(app)
+            Spacer(Modifier.width(12.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Box {
-            val initial = (user?.display_name?.ifBlank { null } ?: user?.email ?: "?").first().uppercase()
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(e.teal).clickable { menu = true },
-                contentAlignment = Alignment.Center,
-            ) { Text(initial, color = Color(0xFFF8EFE0), fontWeight = FontWeight.Bold, fontSize = 17.sp) }
-            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                user?.let { u ->
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleSmall)
-                        Text(u.email, style = MaterialTheme.typography.bodySmall, color = e.muted)
-                    }
-                    HorizontalDivider()
-                }
-                MenuRow("Account", Icons.Rounded.Person) { menu = false; app.go("account") }
-                MenuRow("Settings", Icons.Rounded.Settings) { menu = false; app.go("settings") }
-                MenuRow("Your stats", Icons.Rounded.BarChart) { menu = false; app.go("stats") }
-                MenuRow("Activity", Icons.Rounded.History) { menu = false; app.go("activity") }
-                MenuRow(if (user?.isAdmin == true) "Upload songs" else "Contribute songs", Icons.Rounded.CloudUpload) { menu = false; app.go("upload") }
-                if (user?.isAdmin == true) MenuRow("Admin (website)", Icons.Rounded.OpenInBrowser) { menu = false; app.openWeb("admin") }
-                HorizontalDivider()
-                MenuRow("Sign out", Icons.AutoMirrored.Rounded.Logout) { menu = false; app.graph.signOut() }
-            }
-        }
+        if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = if (tab != null) 24.sp else 20.sp),
+            color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        else Spacer(Modifier.weight(1f))
+        if (route.startsWith("library")) IconButton(onClick = { app.newPlaylist = true }) { Icon(Icons.Rounded.Add, "New playlist", tint = e.text, modifier = Modifier.size(28.dp)) }
     }
 }
 
 @Composable
-private fun MenuRow(text: String, icon: ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+private fun AvatarMenu(app: AppUi) {
+    val e = LocalEcho.current
+    val user by app.graph.user.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        val initial = (user?.display_name?.ifBlank { null } ?: user?.email ?: "?").first().uppercase()
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(e.teal).clickable { open = true }.testTag("avatar"),
+            contentAlignment = Alignment.Center,
+        ) { Text(initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            user?.let { u ->
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleSmall)
+                    Text(u.email, style = MaterialTheme.typography.bodySmall, color = e.muted)
+                }
+                HorizontalDivider()
+            }
+            DropdownMenuItem(text = { Text("Account") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, onClick = { open = false; app.go("account") })
+            DropdownMenuItem(text = { Text("Your stats") }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { open = false; app.go("stats") })
+            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { open = false; app.go("settings") })
+        }
+    }
 }
 
 @Composable
@@ -312,24 +325,22 @@ private fun BottomTabs(app: AppUi) {
     val e = LocalEcho.current
     val back by app.nav.currentBackStackEntryAsState()
     val route = back?.destination?.route.orEmpty()
-    Surface(color = e.panel, shadowElevation = 6.dp, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            for ((r, label, icon) in TABS) {
-                val on = route.startsWith(r) && !app.playerOpen
-                Column(
-                    Modifier.weight(1f).testTag("tab-$r").clip(RoundedCornerShape(16.dp)).background(if (on) e.text else Color.Transparent)
-                        .clickable { app.tab(r) }.padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(icon, null, tint = if (on) e.bg else e.muted, modifier = Modifier.size(24.dp))
-                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) e.bg else e.muted)
-                }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
+        for (t in TABS) {
+            val on = route.startsWith(t.route) && !app.playerOpen
+            Column(
+                Modifier.weight(1f).testTag("tab-${t.route}").clickable { app.tab(t.route) }.padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(if (on) t.on else t.off, null, tint = if (on) e.text else e.muted, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.height(2.dp))
+                Text(t.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) e.text else e.muted, maxLines = 1)
             }
         }
     }
 }
 
-/** The dark player pill above the tabs, or the "Playing on another device" bar. */
+/** The small player above the tabs, tinted with the cover's colour. */
 @Composable
 private fun MiniPlayer(app: AppUi) {
     val e = LocalEcho.current
@@ -338,53 +349,48 @@ private fun MiniPlayer(app: AppUi) {
     val t = s.track ?: return
     val sync = app.sync ?: return
     val other = s.active_device_id != null && s.active_device_id != ui.deviceId
-    var pos by remember { mutableStateOf(0L) }
-    LaunchedEffect(s, ui.isActive) {
-        while (true) { pos = sync.currentPosition(); delay(500) }
-    }
-    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-        if (other) {
-            val name = ui.activeDevice?.name ?: "another device"
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(20.dp)).background(e.mustard)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Devices, null, tint = e.mustardInk, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Playing on $name", color = e.mustardInk, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Resume here", color = e.mustardInk, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.graph.scope.launch { sync.resumeHere() } }.padding(6.dp))
-            }
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(e.player).clickable { app.playerOpen = true }) {
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(48.dp), size = 96, corner = 12.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, color = e.playerInk, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t.artistNames, color = e.mustard, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = { app.like(t, !t.liked) }) {
-                    Icon(if (t.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (t.liked) "Unlike" else "Like", tint = if (t.liked) e.accent else e.playerInk)
-                }
-                if (ui.buffering && ui.isActive && s.is_playing) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), color = e.mustard, strokeWidth = 3.dp) }
+    val base = rememberCoverColor(t.cover_id, hashColor((t.album?.id ?: t.id).toString()))
+    val bg = lerp(base, Color.Black, 0.5f)
+    Column(
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
+            .clickable { app.playerOpen = true }.testTag("mini-player"),
+    ) {
+        Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 4.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t.title, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (other) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Devices, null, tint = e.mustard, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(ui.activeDevice?.name ?: "Another device", color = e.mustard, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape).background(e.mustard).clickable { sync.togglePlay() },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = e.mustardInk, modifier = Modifier.size(28.dp)) }
+                    val line = artistLine(t)
+                    if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { sync.next() }) { Icon(Icons.Rounded.SkipNext, "Next", tint = e.playerInk) }
             }
-            val dur = t.duration_ms.coerceAtLeast(1)
-            LinearProgressIndicator(
-                progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp).height(3.dp).clip(CircleShape),
-                color = e.accent, trackColor = e.playerTrack,
-            )
+            IconButton(onClick = { app.like(t, !t.liked) }) {
+                Icon(if (t.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (t.liked) "Unlike" else "Like",
+                    tint = if (t.liked) e.accent else Color.White)
+            }
+            if (ui.buffering && ui.isActive && s.is_playing) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp) }
+            } else IconButton(onClick = { sync.togglePlay() }) {
+                Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+            }
         }
+        MiniProgress(app, t.duration_ms)
+    }
+}
+
+/** The thin progress line; only this redraws as the song plays. */
+@Composable
+private fun MiniProgress(app: AppUi, durationMs: Long) {
+    val pos = rememberPosition(app)
+    val f = (pos.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
+        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Color.White))
     }
 }
 
@@ -401,20 +407,22 @@ private fun TrackMenuSheet(app: AppUi) {
         scope.launch { sheet.hide() }.invokeOnCompletion { app.menuTrack = null; then() }
     }
     ModalBottomSheet(onDismissRequest = { app.menuTrack = null }, sheetState = sheet, containerColor = e.panel) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 96)
+        Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 120, corner = 4.dp)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(t.artistNames, style = MaterialTheme.typography.bodySmall, color = e.muted)
+                Text(t.title, style = MaterialTheme.typography.titleMedium, color = e.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val sub = listOf(artistLine(t), t.album?.title.orEmpty()).filter { it.isNotBlank() }.distinct().joinToString(" • ")
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        HorizontalDivider(color = e.line)
+        Spacer(Modifier.height(6.dp))
         val sync = app.sync
-        SheetItem("Play next", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t), playNext = true) } }
-        SheetItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t)) } }
         SheetItem(if (t.liked) "Remove from Liked Songs" else "Add to Liked Songs", if (t.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { close { app.like(t, !t.liked) } }
         SheetItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { close { app.addToPlaylist = listOf(t) } }
+        SheetItem("Play next", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t), playNext = true) } }
+        SheetItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t)) } }
         when {
             s?.done == true -> SheetItem("Remove download", Icons.Rounded.Delete) { close { app.graph.downloads.remove(listOf(t.id)) } }
             s?.pending == true -> SheetItem("Cancel download", Icons.Rounded.Delete) { close { app.graph.downloads.remove(listOf(t.id)) } }
@@ -424,24 +432,29 @@ private fun TrackMenuSheet(app: AppUi) {
         val artists = t.artists.ifEmpty { listOfNotNull(t.artist) }.filter { it.id > 0 }
         for (a in artists.take(3)) SheetItem("Go to ${a.name}", Icons.Rounded.Person) { close { app.go("artist/${a.id}") } }
         for (x in app.menuExtras) SheetItem(x.label, x.icon) { close { x.run() } }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
     }
 }
 
+/** One row of a bottom sheet menu. */
 @Composable
 fun SheetItem(text: String, icon: ImageVector, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(text) },
-        leadingContent = { Icon(icon, null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+    val e = LocalEcho.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = e.muted, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(18.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = e.text)
+    }
 }
 
 @Composable
 private fun PlaylistPicker(app: AppUi) {
     val tracks = app.addToPlaylist ?: return
     val graph = app.graph
+    val e = LocalEcho.current
     val lists = rememberLoad("pick") { graph.api.playlists().filter { it.mine && !it.is_smart } }
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -452,24 +465,20 @@ private fun PlaylistPicker(app: AppUi) {
                 graph.api.addToPlaylist(p.id, tracks.map { it.id })
                 graph.libraryChanged()
                 graph.toast("Added to ${p.name}")
-            } catch (e: ApiException) { graph.toast(e.message) }
+            } catch (ex: ApiException) { graph.toast(ex.message) }
         }
     }
     AlertDialog(
         onDismissRequest = { app.addToPlaylist = null },
+        containerColor = e.panel,
         title = { Text(if (naming) "New playlist" else "Add to playlist") },
         text = {
             if (naming) OutlinedTextField(name, { name = it.take(100) }, label = { Text("Name") }, singleLine = true)
             else LoadBox(lists) { list ->
-                LazyColumn(Modifier.height(320.dp)) {
+                LazyColumn(Modifier.height(340.dp)) {
                     item { SheetItem("New playlist", Icons.Rounded.Add) { naming = true } }
                     items(list, key = { it.id }) { p ->
-                        ListItem(
-                            headlineContent = { Text(p.name) },
-                            supportingContent = { Text("${p.track_count} songs") },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable { add(p) },
-                        )
+                        ListRow(p.name, "${p.track_count} songs", onClick = { add(p) }) { m -> Cover(p.cover_id, "pl${p.id}", m, label = p.name) }
                     }
                 }
             }
@@ -484,7 +493,7 @@ private fun PlaylistPicker(app: AppUi) {
                         graph.api.addToPlaylist(p.id, tracks.map { it.id })
                         graph.libraryChanged()
                         graph.toast("Added to $n")
-                    } catch (e: ApiException) { graph.toast(e.message) }
+                    } catch (ex: ApiException) { graph.toast(ex.message) }
                 }
             }) { Text("Create") }
         },
@@ -510,11 +519,11 @@ private fun UpdatePermission(app: AppUi) {
     )
 }
 
-/** Live position of the playing song, refreshed twice a second. */
+/** Live position of the playing song, refreshed twice a second. Call it from the small part that shows it. */
 @Composable
 fun rememberPosition(app: AppUi): Long {
     val ui by app.graph.player.ui.collectAsState()
-    var pos by remember { mutableStateOf(0L) }
+    var pos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(ui.state, ui.isActive) {
         while (true) {
             pos = app.sync?.currentPosition() ?: SyncMath.livePosition(ui.state, System.currentTimeMillis(), ui.skewMs)

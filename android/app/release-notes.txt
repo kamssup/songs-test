@@ -1,1 +1,1 @@
-First version of Songs for Android: background playback with lock screen and Bluetooth controls, offline downloads, uploads, playlists, lyrics and device switching.
+A fresh new look with faster screens, a cover-coloured player, a cleaner song menu and Settings, sign-in with Google, and a tidier list of devices.
