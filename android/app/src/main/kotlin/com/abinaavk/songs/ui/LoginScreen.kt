@@ -138,7 +138,7 @@ fun LoginScreen(activity: MainActivity) {
             Spacer(Modifier.height(16.dp))
             PrimaryButton("Continue", busy, enabled = address.isNotBlank()) { connect() }
         } else {
-            Text(graph.server.value?.host ?: "", color = e.muted, style = MaterialTheme.typography.labelLarge)
+            Text(server?.host ?: "", color = e.muted, style = MaterialTheme.typography.labelLarge)
             TextButton(onClick = { config = null; error = null }) { Text("Change server") }
             Spacer(Modifier.height(8.dp))
             if (c.setup_needed) {

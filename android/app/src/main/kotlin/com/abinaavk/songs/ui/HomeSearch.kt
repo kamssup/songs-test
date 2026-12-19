@@ -72,6 +72,7 @@ private val KINDS = listOf("all" to "All", "tracks" to "Songs", "albums" to "Alb
 fun HomeScreen() {
     val app = LocalApp.current
     val home = rememberLoad("home") { app.graph.api.home() }
+    val user by app.graph.user.collectAsState()
     var kind by rememberSaveable { mutableStateOf("all") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { UpdateBanner() }
@@ -91,7 +92,7 @@ fun HomeScreen() {
                 }
                 if (all.isEmpty()) item {
                     EmptyState(Icons.Rounded.Search, "Your library is empty",
-                        if (app.graph.user.value?.isAdmin == true) "Upload some music to get started." else "No music has been published yet. You can contribute songs from the account menu.")
+                        if (user?.isAdmin == true) "Upload some music to get started." else "No music has been published yet. You can contribute songs from the account menu.")
                 }
                 for (shelf in all.filter { kind == "all" || it.kind == kind }) {
                     when (shelf.kind) {

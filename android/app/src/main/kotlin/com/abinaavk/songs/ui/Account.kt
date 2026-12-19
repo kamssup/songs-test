@@ -120,6 +120,7 @@ fun SettingsScreen() {
     val up by graph.updater.state.collectAsState()
     val cfg by graph.config.collectAsState()
     val saved by graph.downloads.songs.collectAsState()
+    val server by graph.server.collectAsState()
     val scope = rememberCoroutineScope()
     var renaming by remember { mutableStateOf(false) }
     Page("Settings") {
@@ -140,7 +141,7 @@ fun SettingsScreen() {
         }
         Group("App") {
             InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            InfoRow("Server", graph.server.value?.host ?: "")
+            InfoRow("Server", server?.host ?: "")
             if (graph.updater.supported) {
                 SwitchRow("Check for updates", "Looks for a new version on your server when the app opens", s.checkUpdates) { graph.settings.setCheckUpdates(it) }
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -335,7 +336,8 @@ fun UploadScreen() {
     val admin = user?.isAdmin == true
     val scope = rememberCoroutineScope()
     val limits = rememberLoad("limits") { graph.api.uploadLimits() }
-    val works by Uploads.observe(graph.app).collectAsState(initial = emptyList())
+    val worksFlow = remember { Uploads.observe(graph.app) }
+    val works by worksFlow.collectAsState(initial = emptyList())
     var owns by remember { mutableStateOf(false) }
     var licence by remember { mutableStateOf(LICENCES[0]) }
     var credit by remember { mutableStateOf("") }
