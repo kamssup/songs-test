@@ -355,7 +355,7 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .tt-row:hover .tt-act, .tt-row:focus-within .tt-act, .tt-act.on { opacity: 1; }
 @media (hover: none) { .tt-act { opacity: 1; } }
 .tt-dur { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
-/* Library: songs not downloaded to this device are grayed out (still playable with a connection). */
+/* Offline: songs not downloaded to this device can't play, so they are grayed out. */
 .tt-row.unsaved:not(.cur) { opacity: .5; }
 .tt-row.unsaved:not(.cur):hover, .tt-row.unsaved:not(.cur):focus-within { opacity: .85; }
 .lib-note { margin: 4px 0 12px; font-size: 13.5px; }
