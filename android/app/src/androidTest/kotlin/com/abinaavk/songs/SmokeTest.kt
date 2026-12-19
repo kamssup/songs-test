@@ -95,18 +95,23 @@ class SmokeTest {
         dismissSystemDialogs()
         compose.waitForIdle()
         Thread.sleep(700)   // let images and fades finish
+        if (dismissSystemDialogs()) Thread.sleep(500)
         device.executeShellCommand("mkdir -p /sdcard/Download/songs-shots")
         device.executeShellCommand("screencap -p /sdcard/Download/songs-shots/$name.png")
     }
 
     /** A slow emulator sometimes shows "Pixel Launcher isn't responding"; it isn't our app, so wait it out. */
-    private fun dismissSystemDialogs() {
+    private fun dismissSystemDialogs(): Boolean {
+        var any = false
         repeat(3) {
-            val wait = device.findObject(By.text("Wait")) ?: return
-            if (device.findObject(By.textContains("isn't responding")) == null) return
+            if (device.findObject(By.textContains("isn't responding")) == null) return any
+            val wait = device.findObject(By.text("Wait")) ?: return any
             wait.click()
+            any = true
             device.waitForIdle()
+            Thread.sleep(300)
         }
+        return any
     }
 
     @Test

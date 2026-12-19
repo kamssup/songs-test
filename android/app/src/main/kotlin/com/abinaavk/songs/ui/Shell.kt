@@ -67,6 +67,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -189,7 +191,14 @@ private fun MainScaffold(activity: MainActivity) {
     val app = remember(nav) { AppUi(graph, activity, nav) }
     val snack = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) { graph.messages.collect { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } }
+    // Short, themed messages: the default snackbar stayed 4 s in light colours over the dark app.
+    LaunchedEffect(Unit) {
+        graph.messages.collect { msg ->
+            snack.currentSnackbarData?.dismiss()
+            launch { snack.showSnackbar(msg, duration = SnackbarDuration.Indefinite) }
+            launch { delay(2500); if (snack.currentSnackbarData?.visuals?.message == msg) snack.currentSnackbarData?.dismiss() }
+        }
+    }
     LaunchedEffect(Unit) {
         activity.askNotificationPermission()
         graph.refreshMe()
@@ -217,7 +226,15 @@ private fun MainScaffold(activity: MainActivity) {
                         BottomTabs(app)
                     }
                 },
-                snackbarHost = { SnackbarHost(snack) },
+                snackbarHost = {
+                    SnackbarHost(snack) { data ->
+                        Snackbar(
+                            data, shape = RoundedCornerShape(10.dp),
+                            containerColor = e.elev2, contentColor = e.text,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
+                },
             ) { pad ->
                 // Short fades: the library's default 700 ms transitions made every tap feel slow.
                 NavHost(
