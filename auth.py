@@ -6,7 +6,6 @@ import base64
 import getpass
 import hashlib
 import hmac
-import json
 import os
 import secrets
 import sys

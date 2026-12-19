@@ -305,7 +305,8 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .ep-t small a:hover { color: var(--text); }
 .ep.on .ep-t b { color: var(--accent-fg); }
 .ep-dur { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.liked-dot { color: var(--accent-fg); }
+.liked-dot { color: var(--accent-fg); flex: none; }
+.tt-row .liked-dot { align-self: center; margin-right: 2px; }
 .genre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 .genre-tile { position: relative; border-radius: 20px; padding: 18px; aspect-ratio: 1.6; font-family: var(--font-display); font-size: 21px; font-weight: 800; overflow: hidden; color: #fffaf0; display: block; min-height: 90px;
   background: var(--teal); box-shadow: var(--shadow); text-shadow: 0 2px 0 rgba(0, 0, 0, .25); transition: transform var(--t) var(--ease); }

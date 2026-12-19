@@ -2,7 +2,6 @@
 and the contribution review queue. Every endpoint is admin-only; every mutating action is audited."""
 from __future__ import annotations
 
-import os
 import secrets
 from pathlib import Path
 

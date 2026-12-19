@@ -132,3 +132,19 @@ def test_user_cannot_see_other_users_avatar(app, two, tmp_path):
     iid = d.x("INSERT INTO images(owner_id,kind,path,created_at) VALUES (1,'avatar','covers/x',0)").lastrowid
     assert a.get(f"/api/covers/{iid}").status_code in (200, 404)
     assert b.get(f"/api/covers/{iid}").status_code == 404
+
+
+def test_public_playlist_cover_shows_for_everyone_private_stays_hidden(app, two):
+    from routes.stream import image_allowed
+    a, b, ids = two
+    d = app.extensions["gs"].db
+    alice = d.one("SELECT id FROM users WHERE email='alice@example.com'")["id"]
+    bob = d.one("SELECT id FROM users WHERE email='bob@example.com'")["id"]
+    iid = d.x("INSERT INTO images(owner_id,kind,path,created_at) VALUES (?,'playlist','covers/p',0)", (alice,)).lastrowid
+    pid = a.post("/api/playlists", json={"name": "Road trip"}).get_json()["id"]
+    d.x("UPDATE playlists SET cover_id=? WHERE id=?", (iid, pid))
+    img = d.one("SELECT * FROM images WHERE id=?", (iid,))
+    assert image_allowed(d, img, alice, False)
+    assert not image_allowed(d, img, bob, False)                # private playlist: bob can't see its cover
+    a.patch(f"/api/playlists/{pid}", json={"is_public": True})
+    assert image_allowed(d, img, bob, False)                    # public playlist: its cover shows for bob too

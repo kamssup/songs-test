@@ -1,8 +1,6 @@
 """Audio streaming (Range/ETag/quality tiers) and cover images."""
 from __future__ import annotations
 
-import os
-
 from flask import Blueprint, g, request, send_file
 
 import core
@@ -71,7 +69,8 @@ def image_allowed(d, r, uid, admin) -> bool:
         return True
     if d.one("SELECT 1 FROM artists WHERE image_id=? LIMIT 1", (iid,)):
         return True
-    return bool(d.one("SELECT 1 FROM playlists WHERE cover_id=? AND user_id=? LIMIT 1", (iid, uid)))
+    # Your own playlists' covers, and the covers of playlists their owners made public (anyone can open those).
+    return bool(d.one("SELECT 1 FROM playlists WHERE cover_id=? AND (user_id=? OR is_public=1) LIMIT 1", (iid, uid)))
 
 
 @bp.get("/api/covers/<int:iid>")

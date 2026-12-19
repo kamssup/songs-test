@@ -4,9 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import './lib/install'; // listen for the browser's install prompt before the app renders
 import App from './App';
 import { applyTheme, settingsStore } from './lib/stores';
+import { startBackToClose } from './lib/backclose';
 import './styles.css';
 
 applyTheme();
+startBackToClose(); // the phone's Back button closes menus, dialogs and the full-screen player first
 settingsStore.subscribe(applyTheme);
 window.matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => applyTheme());
 

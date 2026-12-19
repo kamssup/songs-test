@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime
-import time
 
 from flask import Blueprint, Response, g, jsonify, request
 
