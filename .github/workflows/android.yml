@@ -5,10 +5,14 @@ name: Android
 # the release APK and commits it to android/release/ on the pull request's branch. After the merge, a normal
 # `git pull` and restart puts the new version on the server, and the installed apps offer the update.
 
+# Kept lean, because a private repository has a monthly allowance of Actions minutes: pushes to main run only
+# when the app itself changes, and the emulator test (the slowest job) runs on pull requests and by hand.
 on:
   push:
-    paths: ["android/**", "routes/**", "*.py", "migrations/**", ".github/workflows/android.yml"]
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
   pull_request:
+    paths: ["android/**", "routes/**", "*.py", "migrations/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -44,6 +48,7 @@ jobs:
 
   device:
     name: Smoke test on an Android emulator
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
