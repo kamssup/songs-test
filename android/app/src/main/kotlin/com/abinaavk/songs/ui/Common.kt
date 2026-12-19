@@ -175,7 +175,8 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     number: Int? = null,
     showCover: Boolean = true,
-    dimmed: Boolean = false,
+    /** null: gray out when this phone is offline and the song isn't downloaded (it can't play then). */
+    dimmed: Boolean? = null,
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -183,15 +184,20 @@ fun TrackRow(
     val app = LocalApp.current
     val ui by app.graph.player.ui.collectAsState()
     val saved by app.graph.downloads.songs.collectAsState()
+    val online by app.graph.online.collectAsState()
     val current = ui.state?.track?.id == track.id
     val playing = current && ui.state?.is_playing == true
     val s = saved[track.id]
+    val gray = dimmed ?: (!online && s?.done != true && !current)
     Row(
         modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = { app.trackMenu(track) })
+            .combinedClickable(
+                onClick = { if (gray && dimmed == null) app.graph.toast("That song isn't downloaded, so it can't play offline.") else onClick() },
+                onLongClick = { app.trackMenu(track) },
+            )
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-            .alpha(if (dimmed) 0.45f else 1f)
+            .alpha(if (gray) 0.45f else 1f)
             .semantics { contentDescription = "${track.title} by ${track.artistNames}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -140,6 +140,13 @@ Errors are always `{"error": "<code>", "message": "..."}`. Tokens have a per-min
 
 The table mirrors `frontend/src/lib/shortcuts.js`, which also drives the in-app `?` dialog. Shortcuts are ignored while you type in a text field.
 
+## Android app
+
+A native Android app lives in [`android/`](android/README.md): background playback with lock screen and Bluetooth
+controls, offline downloads, uploads, device switching and the same layout as the website. It updates itself from this
+server. Install it by opening `https://YOUR-SERVER/api/app/android/songs.apk` in Chrome on the phone while signed in.
+See [android/README.md](android/README.md) for the one-time signing key setup and how releases work.
+
 ## Install as an app (PWA)
 
 Open the site over HTTPS. Where the browser allows it (Chrome and Edge on Android, Windows, macOS and Linux), an **Install** button shows in the header and in Settings > App, and one tap installs Songs. On iPhone and iPad (Safari: Share, Add to Home Screen), Firefox on Android and Safari on the Mac, Settings > App and **Install app** in the account menu show the steps for that browser. Honest limits:

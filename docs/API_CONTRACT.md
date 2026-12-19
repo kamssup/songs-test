@@ -7,7 +7,7 @@ Only `published` tracks are visible to non-admins. IDs are integers. Track objec
 Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/<image_id>` too.
 
 ## Auth  (/api/auth)
-- GET  /api/auth/config -> {registration, google:bool, setup_needed:bool, transcoding:bool, downloads:bool}  (transcoding false: every quality streams the uploaded file; downloads false: listeners cannot save song files)
+- GET  /api/auth/config -> {registration, google:bool, setup_needed:bool, transcoding:bool, downloads:bool, api_version:int, android:{version_code,version_name,min_version_code}|null}  (transcoding false: every quality streams the uploaded file; downloads false: listeners cannot save song files)
 - GET  /api/me -> {user:{id,email,display_name,avatar_id,role,google_linked,has_password}} | 401
 - POST /api/auth/login {email,password}; POST /api/auth/register {email,password,display_name,invite}; POST /api/auth/logout; POST /api/auth/logout-all
 - GET  /api/auth/google/start -> 302 ; GET /api/auth/google/callback ; POST /api/auth/google/link {password}
@@ -15,6 +15,13 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 - PATCH /api/me {display_name}; POST /api/me/password {current,new}; POST /api/me/avatar (multipart image); DELETE /api/me {password}
 - GET /api/me/sessions -> [{id,device_name,last_seen,current}]; DELETE /api/me/sessions/<id>
 - GET /api/me/export ; POST /api/me/import
+
+## Android app (routes/app_android.py)
+- GET /api/app/android -> {version_code,version_name,size,sha256,notes,min_version_code,url} | 404 when the server has no APK (auth required). Read from android/release/latest.json.
+- GET /api/app/android/songs.apk (auth required; Range supported)
+- GET /api/auth/app/start?challenge=<base64url sha256(verifier)>&scheme=songs|songs-debug -> 302 to /api/auth/app/done (signed in) or Google sign-in; Google's callback then returns there instead of "/"
+- GET /api/auth/app/done -> 302 songs://auth?code=... (or ?error=...)
+- POST /api/auth/app/exchange {code, verifier, device_name?} -> {user} + session cookie. Codes are single use and expire after 120 s.
 
 ## Library (read, auth required)
 - GET /api/home -> {greeting, shelves:[{id,title,kind:'tracks'|'albums'|'artists'|'playlists'|'mixes',items:[...]}]}

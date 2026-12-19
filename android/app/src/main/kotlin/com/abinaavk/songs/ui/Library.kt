@@ -183,7 +183,7 @@ class PagedSongs(private val load: suspend (offset: Int) -> com.abinaavk.songs.c
     }
 }
 
-/** Every song, A to Z. Downloaded songs show at full strength, the rest are grayed out (as on the website). */
+/** Every song, A to Z. Offline, songs that aren't downloaded are grayed out (they can't play without a connection). */
 @Composable
 fun AllSongsList(header: (@Composable () -> Unit)?, state: LazyListState = rememberLazyListState()) {
     val app = LocalApp.current
@@ -192,20 +192,16 @@ fun AllSongsList(header: (@Composable () -> Unit)?, state: LazyListState = remem
     val version by app.graph.libraryVersion.collectAsState()
     val paged = remember(version) { PagedSongs { app.graph.api.tracks(offset = it, limit = 200, sort = "title", order = "asc") } }
     LaunchedEffect(paged) { paged.more() }
+    // Remember the list so Library can show every song (grayed where not downloaded) when offline.
+    LaunchedEffect(paged.items.size, paged.total) {
+        if (paged.total >= 0 && paged.items.size >= paged.total) SongListCache.save(app.graph.app, paged.items.toList())
+    }
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > paged.items.size - 30 } }
     LaunchedEffect(nearEnd, paged.items.size) { if (nearEnd) paged.more() }
-    val savedCount = saved.values.count { it.done }
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (header != null) item { header() }
-        if (paged.total > 0) item {
-            Text(
-                if (savedCount > 0) "${Fmt.count(minOf(savedCount, paged.total), "song")} of ${paged.total} downloaded to this phone. The rest are grayed out."
-                else "No songs downloaded to this phone yet. Grayed-out songs need a connection.",
-                style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-        }
         itemsIndexed(paged.items, key = { i, t -> "$i-${t.id}" }) { i, t ->
-            TrackRow(t, onClick = { app.sync?.playContext(PlayContext("library", "all", "All songs"), i, paged.items) }, dimmed = saved[t.id]?.done != true)
+            TrackRow(t, onClick = { app.sync?.playContext(PlayContext("library", "all", "All songs"), i, paged.items) })
         }
         if (paged.total == 0) item { EmptyState(Icons.Rounded.LibraryMusic, "No songs yet", "Published songs will show up here.") }
         paged.error?.let { err -> item { ErrorState(err.message, err.isNetwork, { app.graph.scope.launch { paged.more() } }) } }
@@ -213,23 +209,44 @@ fun AllSongsList(header: (@Composable () -> Unit)?, state: LazyListState = remem
     }
 }
 
-/** Offline: the songs saved on this phone, A to Z. */
+/** Offline: every song the phone last saw, A to Z, with the ones not downloaded grayed out (they can't play). */
 @Composable
 fun OfflineSongs() {
     val app = LocalApp.current
     val e = LocalEcho.current
     val saved by app.graph.downloads.songs.collectAsState()
-    val tracks = saved.values.filter { it.done }.map { it.track }.sortedBy { it.title.lowercase() }
+    val downloaded = saved.values.filter { it.done }.map { it.track }
+    val cached = remember { SongListCache.load(app.graph.app) }
+    val all = (cached + downloaded.filter { d -> cached.none { it.id == d.id } }).sortedBy { it.title.lowercase() }
+    val playable = all.filter { saved[it.id]?.done == true }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Text(
-                if (tracks.isNotEmpty()) "You're offline. These ${Fmt.count(tracks.size, "downloaded song")} play without a connection."
-                else "You're offline. Songs you download show here and play without a connection.",
+                when {
+                    playable.isEmpty() -> "You're offline. Songs you download play without a connection."
+                    all.size > playable.size -> "You're offline. ${Fmt.count(playable.size, "downloaded song")} can play; the grayed-out ones need a connection."
+                    else -> "You're offline. These ${Fmt.count(playable.size, "downloaded song")} play without a connection."
+                },
                 style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t -> TrackRow(t, onClick = { app.sync?.playTracks(tracks, i) }) }
+        itemsIndexed(all, key = { _, t -> t.id }) { _, t ->
+            TrackRow(t, onClick = { app.sync?.playTracks(playable, maxOf(0, playable.indexOfFirst { it.id == t.id })) })
+        }
     }
+}
+
+/** The last full list of songs, kept on the phone for the offline Library. */
+object SongListCache {
+    private fun file(ctx: android.content.Context) = java.io.File(ctx.filesDir, "all-songs.json")
+    private val ser = kotlinx.serialization.builtins.ListSerializer(Track.serializer())
+
+    fun save(ctx: android.content.Context, list: List<Track>) {
+        runCatching { file(ctx).writeText(com.abinaavk.songs.core.SongsJson.encodeToString(ser, list)) }
+    }
+
+    fun load(ctx: android.content.Context): List<Track> =
+        runCatching { com.abinaavk.songs.core.SongsJson.decodeFromString(ser, file(ctx).readText()) }.getOrDefault(emptyList())
 }
 
 // ---------------------------------------------------------------------- downloads

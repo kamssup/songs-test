@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 19, Android app)
+- **Songs for Android** (`android/`): a native Kotlin app with Android's own player. It plays in the background with lock screen, notification and Bluetooth controls, switches devices with the website, downloads songs for offline, uploads and contributes songs (also by sharing files to it), and has playlists, likes, synced lyrics, the queue, autoplay, a sleep timer, stats and activity. Same four tabs and account button as the website. See android/README.md.
+- **App updates from your own server.** CI signs each new version and commits it to `android/release/`; after the usual pull and restart, `GET /api/app/android` offers it to signed-in apps, which check the file and its signing key before Android installs it.
+- **Google sign-in for the app** through the phone's browser: `/api/auth/app/start`, `/api/auth/app/done` and `/api/auth/app/exchange` hand a one-time code back to the app (PKCE, two minutes, single use).
+- `GET /api/auth/config` now reports `api_version` and the Android version this server holds, so the app can tell when the server or the app needs an update. Sessions from the app are named "Songs app on Android".
+
 
 
 

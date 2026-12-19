@@ -286,7 +286,7 @@ class ExoEngine(
 
 /** The player Android's media controls see. Play, pause, skip and seek go to the sync (and so to the server). */
 class SessionPlayer(player: Player, private val holder: PlayerHolder) : ForwardingPlayer(player) {
-    private val extra = arrayOf(
+    private val extra = intArrayOf(
         Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
         Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
         Player.COMMAND_PLAY_PAUSE,
