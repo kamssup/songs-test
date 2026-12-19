@@ -77,7 +77,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: android
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.songsServer=http://10.0.2.2:8765 || { adb logcat -d | grep -E -A40 "FATAL EXCEPTION|AndroidRuntime: " | head -200; exit 1; }
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.songsServer=http://10.0.2.2:8765 || { adb logcat -d | grep -E -A40 "FATAL EXCEPTION|AndroidRuntime" | head -300; exit 1; }
       - if: failure()
         run: tail -60 "$RUNNER_TEMP/e2e.log"
 
