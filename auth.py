@@ -118,7 +118,7 @@ def _load_session():
     d = db()
     r = d.one("SELECT s.id sid,s.last_seen,s.expires_at,u.* FROM sessions s JOIN users u ON u.id=s.user_id "
               "WHERE s.token_hash=?", (sha256_hex(raw),))
-    if not r or r["expires_at"] < now() or r["disabled"]:
+    if not r or r["expires_at"] < now() or r["disabled"] or not r["approved"]:
         return
     t = now()
     if t - r["last_seen"] > 60:

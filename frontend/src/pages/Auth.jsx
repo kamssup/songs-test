@@ -28,8 +28,36 @@ function Field({ id, label, hint, ...rest }) {
   );
 }
 
+const GOOGLE_G = (
+  <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+    <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+    <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+    <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+  </svg>
+);
+
 function GoogleButton({ label }) {
-  return <a className="btn btn-block" href="/api/auth/google/start" data-testid="google-btn">{label}</a>;
+  return <a className="btn btn-block auth-google" href="/api/auth/google/start" data-testid="google-btn">{GOOGLE_G}<span>{label}</span></a>;
+}
+
+/** What a failed Google sign-in (/login?error=...) means, in plain words. */
+const LOGIN_ERRORS = {
+  approval_pending: 'Thanks for signing up. An admin needs to approve your account before your first sign-in. Once it is approved you can sign in any time.',
+  invite_required: 'You need an invite to join. Ask an admin to invite your Google email address.',
+  registration_closed: 'New accounts are closed right now. Ask an admin.',
+  account_disabled: 'This account is turned off. Ask an admin.',
+  google_denied: 'Google sign-in was cancelled.',
+  google_in_use: 'That Google account is already linked to another Songs account.',
+  setup_needed: 'No admin exists yet. Create one on the server first.',
+};
+
+function GoogleNotice() {
+  const [sp] = useSearchParams();
+  const code = sp.get('error');
+  if (!code) return null;
+  const pending = code === 'approval_pending';
+  return <p className={pending ? 'auth-note' : 'form-error'} role="status" data-testid="auth-notice">{LOGIN_ERRORS[code] || 'Google sign-in did not work. Try again.'}</p>;
 }
 
 function useRedirect() {
@@ -52,6 +80,7 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [withEmail, setWithEmail] = useState(false);
   if (user) return <Navigate to={next} replace />;
   const submit = async (e) => {
     e.preventDefault();
@@ -63,18 +92,24 @@ export function Login() {
     } catch (er) { setErr(er.message); } finally { setBusy(false); }
   };
   const canRegister = cfg.registration && cfg.registration !== 'closed' && cfg.registration !== 'off';
+  const showForm = !cfg.google || withEmail;
   return (
-    <Shell title="Log in to Songs">
+    <Shell title="Welcome back">
       {cfg.setup_needed && <p className="form-error" role="status">No admin exists yet. Create one with <code>python app.py create-admin</code>.</p>}
-      {cfg.google && (<><GoogleButton label="Continue with Google" /><div className="divider">or</div></>)}
-      <form onSubmit={submit}>
+      <GoogleNotice />
+      {cfg.google && <GoogleButton label="Continue with Google" />}
+      {cfg.google && !withEmail && (
+        <button type="button" className="btn btn-ghost btn-block auth-alt" onClick={() => setWithEmail(true)} data-testid="use-email">Use email and password instead</button>
+      )}
+      {cfg.google && withEmail && <div className="divider">or</div>}
+      {showForm && <form onSubmit={submit}>
         <Field id="email" label="Email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Field id="password" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         {err && <div className="form-error" role="alert" data-testid="auth-error">{err}</div>}
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Log in'}</button>
-      </form>
-      <p className="muted" style={{ marginTop: 16 }}><Link to="/forgot-password">Forgot your password?</Link></p>
-      {canRegister && <p className="muted">New here? <Link to="/register">Create an account</Link></p>}
+      </form>}
+      {showForm && <p className="muted" style={{ marginTop: 16 }}><Link to="/forgot-password">Forgot your password?</Link></p>}
+      {canRegister && <div className="auth-switch"><span className="muted">Don't have an account?</span><Link to="/register">Sign up</Link></div>}
     </Shell>
   );
 }
@@ -88,31 +123,41 @@ export function Register() {
   const [f, setF] = useState({ email: '', password: '', display_name: '', invite: sp.get('invite') || '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [withEmail, setWithEmail] = useState(false);
+  const [waiting, setWaiting] = useState('');
   if (user) return <Navigate to="/" replace />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      await post('/api/auth/register', { ...f, email: f.email.trim() });
+      const r = await post('/api/auth/register', { ...f, email: f.email.trim() });
+      if (r && r.pending) { setWaiting(r.message || LOGIN_ERRORS.approval_pending); return; }
       await loadAuth();
       nav('/', { replace: true });
     } catch (er) { setErr(er.message); } finally { setBusy(false); }
   };
   const closed = cfg.registration === 'closed' || cfg.registration === 'off' || cfg.registration === false;
+  const showForm = !closed && !waiting && (!cfg.google || withEmail);
   return (
-    <Shell title="Create your account">
+    <Shell title="Sign up to start listening">
       {closed && <p className="form-error" role="status">Registration is closed. Ask an admin for an invite.</p>}
-      {cfg.google && !closed && (<><GoogleButton label="Sign up with Google" /><div className="divider">or</div></>)}
-      <form onSubmit={submit}>
+      {waiting && <p className="auth-note" role="status" data-testid="auth-waiting">{waiting}</p>}
+      {!closed && !waiting && cfg.registration === 'approval' && <p className="muted auth-hint">An admin approves new accounts before the first sign-in.</p>}
+      {cfg.google && !closed && !waiting && <GoogleButton label="Sign up with Google" />}
+      {cfg.google && !closed && !waiting && !withEmail && (
+        <button type="button" className="btn btn-ghost btn-block auth-alt" onClick={() => setWithEmail(true)}>Sign up with email instead</button>
+      )}
+      {cfg.google && showForm && <div className="divider">or</div>}
+      {showForm && <form onSubmit={submit}>
         <Field id="name" label="Display name" autoComplete="name" required value={f.display_name} onChange={set('display_name')} />
         <Field id="email" label="Email" type="email" autoComplete="username" required value={f.email} onChange={set('email')} />
         <Field id="password" label="Password" type="password" autoComplete="new-password" minLength={8} required value={f.password} onChange={set('password')} hint="At least 8 characters." />
-        {cfg.registration !== 'open' && <Field id="invite" label="Invite code" value={f.invite} onChange={set('invite')} required={cfg.registration === 'invite'} />}
+        {cfg.registration !== 'open' && <Field id="invite" label={cfg.registration === 'invite' ? 'Invite code' : 'Invite code (optional)'} value={f.invite} onChange={set('invite')} required={cfg.registration === 'invite'} />}
         {err && <div className="form-error" role="alert" data-testid="auth-error">{err}</div>}
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Sign up'}</button>
-      </form>
-      <p className="muted" style={{ marginTop: 16 }}>Already have an account? <Link to="/login">Log in</Link></p>
+      </form>}
+      <div className="auth-switch"><span className="muted">Already have an account?</span><Link to="/login">Log in</Link></div>
     </Shell>
   );
 }

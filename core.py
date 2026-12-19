@@ -359,7 +359,7 @@ def set_setting(d: Database, key, value):
 
 def registration_mode(d: Database, c: Config) -> str:
     v = get_setting(d, "registration") or c.registration
-    return v if v in ("invite", "open", "closed") else "invite"
+    return v if v in ("invite", "approval", "open", "closed") else "invite"
 
 
 # --------------------------------------------------------------------------- logging

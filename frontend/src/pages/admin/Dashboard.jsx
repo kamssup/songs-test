@@ -20,6 +20,7 @@ export default function Dashboard() {
           const todo = [];
           if (t.draft) todo.push({ to: '/admin/tracks?status=draft', icon: 'album', text: `${plural(t.draft, 'song')} uploaded but not published yet`, cta: 'Review and publish' });
           if (d.pending_submissions) todo.push({ to: '/admin/submissions?status=pending', icon: 'list', text: `${plural(d.pending_submissions, 'contribution')} waiting for review`, cta: 'Review' });
+          if (d.pending_signups) todo.push({ to: '/admin/users', icon: 'user', text: `${plural(d.pending_signups, 'sign-up')} waiting for approval`, cta: 'Review' });
           if (t.failed || j.failed) todo.push({ to: '/admin/jobs', icon: 'warn', text: `${plural((t.failed || 0) + (j.failed || 0), 'upload')} failed to convert`, cta: 'See what went wrong' });
           if (d.ffmpeg === false && d.process_audio) todo.push({ to: null, icon: 'warn', text: 'Conversion is on, but ffmpeg is missing. Songs are stored as they are until ffmpeg is installed.' });
           if (d.disk && d.disk.level && d.disk.level !== 'ok') todo.push({ to: null, icon: 'warn', text: `The disk is ${Math.round(d.disk.percent)}% full (${bytes(d.disk.free_bytes)} free).` });

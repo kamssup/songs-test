@@ -7,8 +7,8 @@ import { openMenu } from '../components/ContextMenu';
 import { go, primarySection } from '../lib/nav';
 import { coverUrl } from '../lib/api';
 import { useDownloadJobs } from '../lib/offline';
-import { installStore, installMode } from '../lib/install';
-import { startInstall } from './InstallDialog';
+import { installStore, installMode, detectPlatform } from '../lib/install';
+import { startInstall, APK_URL, useAndroidApp } from './InstallDialog';
 
 export function Avatar({ user, size = 36 }) {
   const [bad, setBad] = useState(false);
@@ -33,6 +33,7 @@ export function accountItems(user, theme) {
     { label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: 'moon', onClick: () => updateSettings({ theme: theme === 'dark' ? 'light' : 'dark' }) },
     { label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) },
     ...(installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
+    ...(authStore.get().config.android ? [{ label: 'Android app (APK)', icon: 'download', onClick: () => { window.location.href = APK_URL; } }] : []),
     { hr: true },
     { label: 'Log out', icon: 'logout', onClick: async () => { await logout(); go('/login'); } });
   return items;
@@ -54,6 +55,17 @@ function DownloadPill() {
 }
 
 /** One tap to install, shown where the browser says the app can be installed (not once it is). */
+function ApkPill() {
+  const app = useAndroidApp();
+  const st = useStore(installStore);
+  if (!app || st.installed || !detectPlatform().android) return null;
+  return (
+    <a className="dl-pill install-pill" href={APK_URL} download={`Songs-${app.version_name}.apk`} aria-label="Download the Songs Android app" data-testid="apk-pill">
+      <Icon name="download" size={16} /><span>APK</span>
+    </a>
+  );
+}
+
 function InstallButton() {
   const st = useStore(installStore);
   if (st.installed || !st.canPrompt) return null;
@@ -127,6 +139,7 @@ export default function Header() {
           {!online && <Link to="/downloads" className="off-pill" role="status" aria-label="Offline" title="Offline" data-testid="offline-pill"><Icon name="offline" size={16} /><span>Offline</span></Link>}
           <DownloadPill />
           <InstallButton />
+          <ApkPill />
           <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user, theme), { anchor: true, alignRight: true })} data-testid="account-menu">
             {user ? <Avatar user={user} /> : <Icon name="user" />}
           </button>

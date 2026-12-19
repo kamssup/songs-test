@@ -52,6 +52,10 @@ export default function Users() {
       invites.reload();
     } catch (er) { toastError(er); }
   };
+  const decline = async (u) => {
+    if (!window.confirm(`Decline ${u.email}? Their sign-up request is removed.`)) return;
+    try { await del(`/api/admin/users/${u.id}`); toast('Sign-up declined', 'success'); users.reload(); } catch (e) { toastError(e); }
+  };
   const revoke = async (i) => { try { await del(`/api/admin/invites/${i.id}`); toast('Invite revoked', 'success'); invites.reload(); } catch (e) { toastError(e); } };
 
   return (
@@ -60,9 +64,25 @@ export default function Users() {
       {secret && <Secret {...secret} onClose={() => setSecret(null)} />}
       <Async state={users} skeleton={<SkeletonRows n={4} />}>
         {(d) => {
-          const items = toList(d, 'users');
-          if (!items.length) return <Empty icon="user" title="No users" />;
+          const all = toList(d, 'users');
+          const waiting = all.filter((u) => u.approved === false);
+          const items = all.filter((u) => u.approved !== false);
+          if (!all.length) return <Empty icon="user" title="No users" />;
           return (
+            <>
+            {waiting.length > 0 && (
+              <div className="card adm-waiting" data-testid="waiting-signups">
+                <h4 style={{ marginBottom: 6 }}>Waiting for approval ({waiting.length})</h4>
+                <p className="muted small" style={{ margin: '0 0 10px' }}>Approve once and they can sign in any time after that.</p>
+                {waiting.map((u) => (
+                  <div className="row adm-wait-row" key={u.id} style={{ gap: 10, alignItems: 'center', padding: '6px 0' }}>
+                    <span style={{ flex: 1, minWidth: 0 }}><strong>{u.display_name || u.email}</strong><div className="muted">{u.email} · asked {ago(u.created_at)}</div></span>
+                    <button className="btn btn-sm btn-primary" onClick={() => upd(u, { approved: true })} data-testid={`approve-${u.id}`}>Approve</button>
+                    <button className="btn btn-sm" onClick={() => decline(u)}>Decline</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
               <table className="table" data-testid="users-table">
                 <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last seen</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -89,6 +109,7 @@ export default function Users() {
                 </tbody>
               </table>
             </div>
+            </>
           );
         }}
       </Async>

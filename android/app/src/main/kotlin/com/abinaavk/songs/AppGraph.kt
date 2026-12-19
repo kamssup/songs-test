@@ -18,6 +18,10 @@ import com.abinaavk.songs.core.normalizeServerUrl
 import com.abinaavk.songs.download.Downloads
 import com.abinaavk.songs.playback.PlayerHolder
 import com.abinaavk.songs.update.Updater
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,7 +55,7 @@ class AppGraph(val app: SongsApp) {
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build()) }
         .build()
 
-    private val _server = MutableStateFlow(prefs.get(KEY_SERVER)?.toHttpUrlOrNull())
+    private val _server = MutableStateFlow(prefs.get(KEY_SERVER)?.toHttpUrlOrNull() ?: BuildConfig.DEFAULT_SERVER.toHttpUrlOrNull())
     val server: StateFlow<HttpUrl?> = _server.asStateFlow()
 
     /** The API of the chosen server (a placeholder address until one is chosen). */
@@ -85,6 +89,12 @@ class AppGraph(val app: SongsApp) {
 
     val downloads = Downloads(app, this)
     val player = PlayerHolder(app, this)
+
+    /** The song playing and whether it is playing. Changes far less often than [PlayerHolder.ui], so song rows watch this. */
+    val nowPlaying: StateFlow<PlayingNow> = player.ui
+        .map { PlayingNow(it.state?.track?.id, it.state?.is_playing == true) }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, PlayingNow(null, false))
     val updater = Updater(app, this)
 
     init {
@@ -199,3 +209,5 @@ class AppGraph(val app: SongsApp) {
         private val PLACEHOLDER = "https://songs.invalid/".toHttpUrl()
     }
 }
+
+data class PlayingNow(val trackId: Long?, val playing: Boolean)

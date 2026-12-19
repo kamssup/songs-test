@@ -523,3 +523,22 @@ def test_autoplay_leaves_out_songs_heard_lately(app, clock):
     st = {"queue": [{"qid": 1, "track_id": ids[0], "source": "context"}], "next_qid": 2}
     got = ps.autoplay_ids(app.extensions["gs"], uid, False, st, n=4)
     assert ids[0] not in got and ids[1] not in got and len(got) == 4
+
+
+def test_device_list_hides_offline_copies_and_old_devices(world, clock):
+    app, c, uid, ids = world
+    old_tab = reg(c, "Chrome on Windows")
+    clock.advance(60)
+    newer_tab = reg(c, "Chrome on Windows")
+    phone_web = reg(c, "Motorola Edge 70 Fusion")
+    laptop = reg(c, "Old laptop")
+    clock.advance(ps.DEVICE_TIMEOUT + 60)
+    app_dev = reg(c, "motorola edge 70 fusion", typ="phone")   # online now, same name as the offline web entry
+    names = [d["name"] for d in state(c)["devices"]]
+    ids_shown = {d["id"] for d in state(c)["devices"]}
+    assert names.count("Chrome on Windows") == 1 and newer_tab in ids_shown and old_tab not in ids_shown
+    assert app_dev in ids_shown and phone_web not in ids_shown   # the online device wins over its offline copy
+    assert laptop in ids_shown
+    clock.advance(ps.LIST_OFFLINE_S + 60)
+    hb(c, app_dev)
+    assert {d["id"] for d in state(c)["devices"]} == {app_dev}    # offline for over a week: not listed

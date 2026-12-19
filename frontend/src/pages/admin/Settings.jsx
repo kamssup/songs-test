@@ -6,7 +6,7 @@ import { toast, toastError } from '../../lib/stores';
 import { PageTitle, Field, Check } from './common';
 import TidyNames from './TidyNames';
 
-const REG_LABEL = { invite: 'Invite only', open: 'Anyone can sign up', closed: 'Closed to new people' };
+const REG_LABEL = { invite: 'Invite only', approval: 'Anyone can ask; an admin approves', open: 'Anyone can sign up', closed: 'Closed to new people' };
 
 export default function Settings() {
   const state = useApi('/api/admin/settings');
@@ -38,6 +38,7 @@ export default function Settings() {
               <Field label="Who can create an account" hint={`Right now: ${REG_LABEL[v.registration_effective] || v.registration_effective || 'unknown'}`}>
                 <select className="select" value={v.registration ?? ''} onChange={(e) => set({ registration: e.target.value || null })}>
                   <option value="">Use the server default</option>
+                  <option value="approval">Anyone can ask; an admin approves</option>
                   <option value="invite">Invite only</option>
                   <option value="open">Anyone can sign up</option>
                   <option value="closed">Closed to new people</option>

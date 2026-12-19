@@ -151,13 +151,29 @@ def check_timeout(gs, uid, st, t) -> bool:
 
 
 # --------------------------------------------------------------------------- serialization
+LIST_OFFLINE_S = 7 * 86400   # offline devices unseen this long are left out of the device list
+
+
 def devices_out(gs, uid, st, t) -> list[dict]:
+    """The devices to show in "Play on". Every online or active device is listed. An offline device is listed
+    only if it was seen in the last week and no other listed device has the same name, so old browser tabs
+    and reinstalls don't pile up as copies of the same phone or computer."""
     conn = gs.hub.connected_devices(uid)
-    out = []
-    for r in gs.db.q("SELECT * FROM devices WHERE user_id=? ORDER BY created_at", (uid,)):
-        out.append({"id": r["id"], "name": r["name"], "type": r["type"], "online": is_online(gs, r, t, conn),
-                    "volume": r["volume"], "active": r["id"] == st["active"]})
-    return out
+    rows = gs.db.q("SELECT * FROM devices WHERE user_id=? ORDER BY created_at", (uid,))
+    live = [(r, is_online(gs, r, t, conn)) for r in rows]
+    shown_names = {(r["name"] or "").strip().casefold() for r, on in live if on or r["id"] == st["active"]}
+    keep = set()
+    for r, on in sorted(live, key=lambda x: -x[0]["last_seen"]):
+        if on or r["id"] == st["active"]:
+            keep.add(r["id"])
+            continue
+        name = (r["name"] or "").strip().casefold()
+        if t - r["last_seen"] > LIST_OFFLINE_S or name in shown_names:
+            continue
+        shown_names.add(name)
+        keep.add(r["id"])
+    return [{"id": r["id"], "name": r["name"], "type": r["type"], "online": on,
+             "volume": r["volume"], "active": r["id"] == st["active"]} for r, on in live if r["id"] in keep]
 
 
 def state_out(gs, uid, st, t=None, is_admin=False) -> dict:

@@ -23,7 +23,7 @@ class SongsApp : Application(), ImageLoaderFactory {
         graph = AppGraph(this)
         val nm = getSystemService<NotificationManager>()
         if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_TRANSFERS, "Downloads and uploads", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_TRANSFERS, "Downloads", NotificationManager.IMPORTANCE_LOW))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
         }
     }
