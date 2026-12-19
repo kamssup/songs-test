@@ -5,7 +5,7 @@ import Icon, { Equalizer } from './Icon';
 import { dur, dateOnly } from '../lib/fmt';
 import { playTracks, playerStore, togglePlay } from '../player/sync';
 import { useStore } from '../lib/store';
-import { settingsStore } from '../lib/stores';
+import { settingsStore, netStore } from '../lib/stores';
 import { useLiked, toggleLike } from '../lib/likes';
 import { openMenu, trackMenuItems } from './ContextMenu';
 import { useMedia } from '../lib/hooks';
@@ -85,8 +85,10 @@ export function gridTemplate(cols, narrow) {
 
 export default function TrackTable({
   tracks, total, getTrack, onRange, columns = ['num', 'title', 'album', 'duration'], context = null, showCover = false,
-  sort, onSort, reorderable = false, onReorder, menuCtx, onPlayIndex, emptyMessage = null, stickyTop = 0, dimUnsaved = false,
+  sort, onSort, reorderable = false, onReorder, menuCtx, onPlayIndex, emptyMessage = null, stickyTop = 0,
 }) {
+  // With no connection, songs that aren't downloaded can't play: they are grayed out until the connection is back.
+  const offline = useStore(netStore, (s) => !s.online);
   const wrap = useRef(null);
   const [range, setRange] = useState({ start: 0, end: 30 });
   const [focusIdx, setFocusIdx] = useState(0);
@@ -182,7 +184,7 @@ export default function TrackTable({
     rows.push(
       <Row key={t.id + ':' + i} track={t} i={i} top={i * rowH} h={rowH} cols={cols} cur={cur === t.id} playing={playing}
         onPlay={onPlay} ctx={{ showCover, menuCtx }} reorder={reorderable} selected={sel === i} onSelect={(x) => { setSel(x); setFocusIdx(x); }}
-        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} narrow={narrow} dim={dimUnsaved} />,
+        focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} narrow={narrow} dim={offline} />,
     );
   }
   return (
