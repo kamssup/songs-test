@@ -21,3 +21,11 @@ describe('All songs card', () => {
     expect(itemInfo('playlists', { id: 'all', type: 'library', track_count: 1, cover_ids: [] })).toMatchObject({ icon: 'radio', sub: '1 song' });
   });
 });
+
+describe('Downloaded card in Library', () => {
+  it('opens Downloads and counts the songs on this device', () => {
+    const f = itemInfo('playlists', { id: 'downloads', type: 'downloads', name: 'Downloaded', track_count: 3 });
+    expect(f).toMatchObject({ to: '/downloads', title: 'Downloaded', sub: '3 songs on this device', icon: 'download' });
+    expect(itemInfo('playlists', { type: 'downloads', track_count: 1 }).sub).toBe('1 song on this device');
+  });
+});

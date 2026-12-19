@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApi, useDocTitle } from '../lib/hooks';
 import { usePagedTracks, asList } from '../lib/paged';
@@ -10,10 +10,34 @@ import { playContext, playTracks, shuffleContext } from '../player/sync';
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { go } from '../lib/nav';
 import Icon from '../components/Icon';
+import { useStore } from '../lib/store';
+import { netStore } from '../lib/stores';
+import { useDownloads } from '../lib/offline';
+import { plural } from '../lib/fmt';
+
+/** Songs on this device, A to Z, for when there is no connection. */
+function OfflineSongs() {
+  const { list } = useDownloads();
+  const tracks = useMemo(() => list.map((m) => m.track).filter(Boolean)
+    .sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base' })), [list]);
+  return (
+    <>
+      <p className="muted lib-note" data-testid="library-offline-note">You're offline. {tracks.length ? `These ${plural(tracks.length, 'downloaded song')} play without a connection.` : 'Songs you download show here and play without a connection.'}</p>
+      {tracks.length > 0 && <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={(i) => playTracks(tracks, i)} />}
+    </>
+  );
+}
 
 export function Songs() {
+  const online = useStore(netStore, (s) => s.online);
+  return online ? <OnlineSongs /> : <OfflineSongs />;
+}
+
+/** Every song, A to Z. Songs downloaded to this device show at full strength; the rest are grayed out. */
+function OnlineSongs() {
   const [sort, setSort] = useState({ key: 'title', order: 'asc' });
   const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order });
+  const saved = useDownloads().list.length;
   const onSort = (key) => setSort((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
   const onPlayIndex = (i) => {
     if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs');
@@ -24,9 +48,16 @@ export function Songs() {
   if (p.loading) return <SkeletonShelf />;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
   return (
-    <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'artist', 'album', 'year', 'duration']}
-      sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover
-      emptyMessage={p.total === 0 ? <Empty icon="album" title="No songs yet">Published songs will show up here.</Empty> : null} />
+    <>
+      {p.total > 0 && (
+        <p className="muted lib-note" data-testid="library-downloaded-note">
+          {saved ? `${plural(Math.min(saved, p.total), 'song')} of ${p.total} downloaded to this device. The rest are grayed out.` : 'No songs downloaded to this device yet. Grayed-out songs need a connection.'}
+        </p>
+      )}
+      <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'artist', 'album', 'year', 'duration']}
+        sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover dimUnsaved
+        emptyMessage={p.total === 0 ? <Empty icon="album" title="No songs yet">Published songs will show up here.</Empty> : null} />
+    </>
   );
 }
 
@@ -64,11 +95,13 @@ function Grid({ state, kind, keys, empty }) {
 
 function Playlists() {
   const state = useApi('/api/playlists');
+  const downloaded = useDownloads().list.length;
   return (
     <>
       <div className="cards">
         <MediaCard kind="playlists" item={{ id: 'all', type: 'library', name: 'All songs' }} />
         <MediaCard kind="playlists" item={{ id: 'liked', type: 'likes', name: 'Liked Songs' }} />
+        <MediaCard kind="playlists" item={{ id: 'downloads', type: 'downloads', name: 'Downloaded', track_count: downloaded }} />
         {asList(state.data, 'playlists').map((p) => <MediaCard key={p.id} kind="playlists" item={p} />)}
       </div>
       {state.error && <ErrorState error={state.error} onRetry={state.reload} />}
@@ -90,7 +123,9 @@ const TABS = [['playlists', 'Playlists'], ['albums', 'Albums'], ['artists', 'Art
 export default function Library() {
   useDocTitle('Library');
   const [sp, setSp] = useSearchParams();
-  const tab = TABS.some((t) => t[0] === sp.get('tab')) ? sp.get('tab') : 'playlists';
+  const online = useStore(netStore, (s) => s.online);
+  // Offline, Library opens on the songs this device can play.
+  const tab = TABS.some((t) => t[0] === sp.get('tab')) ? sp.get('tab') : (online ? 'playlists' : 'songs');
   const albums = useApi(tab === 'albums' ? '/api/albums?limit=500&sort=title' : null);
   const artists = useApi(tab === 'artists' ? '/api/artists?limit=500' : null);
   const createMenu = (e) => openMenu(e, [

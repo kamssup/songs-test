@@ -3,8 +3,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { primarySection } from '../lib/nav';
 import Icon from '../components/Icon';
 
-// Phones: the main destinations sit under the player, within thumb reach. Settings, stats and the rest are in "You".
-const TABS = [['/', 'home', 'Home', true], ['/search', 'search', 'Search'], ['/library', 'library', 'Library'], ['/downloads', 'download', 'Downloads'], ['/account', 'user', 'You']];
+// Phones: the four main destinations sit under the player, within thumb reach, the same four as the header.
+// Account, settings, stats and the rest open from the round account button at the top right.
+const TABS = [['/', 'home', 'Home', true], ['/search', 'search', 'Search'], ['/library', 'library', 'Library'], ['/downloads', 'download', 'Downloads']];
 
 export default function TabBar() {
   const { pathname } = useLocation();
