@@ -15,6 +15,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,7 +77,12 @@ class SmokeTest {
         }
         val server = runCatching { runBlocking { graph.api.playerState() }.let { "server: active=${it.active_device_id} playing=${it.is_playing} track=${it.track?.title}" } }
             .getOrElse { "server: $it" }
-        "$local; $server"
+        val loginError = runCatching {
+            compose.onAllNodesWithTag("login-error").fetchSemanticsNodes().joinToString { n ->
+                n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }
+            }
+        }.getOrDefault("")
+        "$local; $server; loginError=$loginError"
     }.getOrElse { "(state unavailable: $it)" }
 
     @Test
@@ -82,11 +91,12 @@ class SmokeTest {
 
         // Sign in
         compose.onNode(hasSetTextAction() and hasText("Server address")).performTextInput(server)
-        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasText("Email"), 20_000)
         compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("user@example.com")
         compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput(password)
-        compose.onNodeWithText("Sign in").performClick()
+        // The keyboard's Done key signs in, the same as the button, which the keyboard may cover
+        compose.onNode(hasSetTextAction() and hasText("Password")).performImeAction()
         waitFor("signed in", 30_000) { onMain { graph.user.value } != null }
         assertEquals("user@example.com", onMain { graph.user.value?.email })
         compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 30_000)

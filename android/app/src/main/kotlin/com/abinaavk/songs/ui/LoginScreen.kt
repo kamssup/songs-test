@@ -42,6 +42,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -186,7 +187,7 @@ fun LoginScreen(activity: MainActivity) {
                 if (mode == "signin" && c.registration != "closed") TextButton(onClick = { mode = "register"; error = null }) { Text("Create account") }
             }
         }
-        error?.let { Spacer(Modifier.height(12.dp)); Text(it, color = e.danger, style = MaterialTheme.typography.bodyMedium) }
+        error?.let { Spacer(Modifier.height(12.dp)); Text(it, color = e.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("login-error")) }
         info?.let { Spacer(Modifier.height(12.dp)); Text(it, color = e.ok, style = MaterialTheme.typography.bodyMedium) }
     }
 }
