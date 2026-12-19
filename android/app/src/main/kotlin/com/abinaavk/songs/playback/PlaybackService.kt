@@ -1,5 +1,3 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
-
 package com.abinaavk.songs.playback
 
 import android.app.PendingIntent

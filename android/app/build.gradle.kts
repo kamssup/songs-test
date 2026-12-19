@@ -22,6 +22,7 @@ android {
         buildConfigField("int", "MIN_SUPPORTED_VERSION_CODE", version.getProperty("minSupportedVersionCode"))
         manifestPlaceholders["authScheme"] = "songs"
         resValue("string", "app_name", "Songs")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -78,7 +79,7 @@ android {
         checkReleaseBuilds = false
         textReport = true
         textOutput = file("stdout")
-        // Media3's unstable APIs are opted in with Kotlin's @file:OptIn, which this Java-annotation check doesn't see.
+        // Media3 marks much of its API "unstable" (it may change between versions); the app pins one Media3 version.
         disable += setOf("UnsafeOptInUsageError", "MissingTranslation", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
     testOptions { unitTests.isReturnDefaultValues = true }
@@ -115,4 +116,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+
+    // On-device smoke test (CI runs it on an emulator against a test Songs server)
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

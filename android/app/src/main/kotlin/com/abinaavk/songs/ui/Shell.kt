@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 
 package com.abinaavk.songs.ui
 
@@ -89,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -316,7 +317,7 @@ private fun BottomTabs(app: AppUi) {
             for ((r, label, icon) in TABS) {
                 val on = route.startsWith(r) && !app.playerOpen
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) e.text else Color.Transparent)
+                    Modifier.weight(1f).testTag("tab-$r").clip(RoundedCornerShape(16.dp)).background(if (on) e.text else Color.Transparent)
                         .clickable { app.tab(r) }.padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

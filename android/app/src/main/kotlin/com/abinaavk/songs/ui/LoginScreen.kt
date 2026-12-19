@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.abinaavk.songs.ui
 
 import androidx.compose.foundation.background
