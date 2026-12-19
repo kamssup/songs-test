@@ -1,5 +1,11 @@
 import { test, expect, PASSWORD, axe } from './fixtures.js';
 
+// Google sign-in is on in the e2e server, so email and password sit one tap away.
+async function useEmail(page) {
+  const b = page.getByRole('button', { name: /instead/ });
+  if (await b.count()) await b.first().click();
+}
+
 test.describe('authentication', () => {
   test('unauthenticated visit redirects to login; a11y', async ({ page }) => {
     await page.goto('/library');
@@ -10,6 +16,7 @@ test.describe('authentication', () => {
 
   test('email login with wrong then right password', async ({ page }) => {
     await page.goto('/login');
+    await useEmail(page);
     await page.getByLabel('Email').fill('user@example.com');
     await page.getByLabel('Password').fill('wrong-password-x');
     await page.getByRole('button', { name: 'Log in' }).click();
@@ -24,6 +31,7 @@ test.describe('authentication', () => {
 
   test('register a new account, log out, log back in', async ({ page, account }) => {
     await page.goto('/register');
+    await useEmail(page);
     await page.getByLabel('Display name').fill(account.name);
     await page.getByLabel('Email').fill(account.email);
     await page.getByLabel('Password').fill(account.password);
@@ -32,6 +40,7 @@ test.describe('authentication', () => {
     await page.getByTestId('account-menu').click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
     await expect(page).toHaveURL(/\/login/);
+    await useEmail(page);
     await page.getByLabel('Email').fill(account.email);
     await page.getByLabel('Password').fill(account.password);
     await page.getByRole('button', { name: 'Log in' }).click();

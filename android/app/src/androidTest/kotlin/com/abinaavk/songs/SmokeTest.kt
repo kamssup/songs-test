@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
@@ -102,8 +103,14 @@ class SmokeTest {
 
         // Sign in. The app has its server built in; the test points it at the test server instead.
         onMain { graph.setServer(server) }
-        compose.waitUntilAtLeastOneExists(hasSetTextAction() and hasText("Email"), 20_000)
+        waitFor("sign-in screen", 20_000) {
+            compose.onAllNodes(hasSetTextAction() and hasText("Email")).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithTag("use-email").fetchSemanticsNodes().isNotEmpty()
+        }
         shot("01-login")
+        // With Google sign-in on, email and password sit behind "Use email and password instead".
+        if (compose.onAllNodesWithTag("use-email").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("use-email").performClick()
+        compose.waitUntilAtLeastOneExists(hasSetTextAction() and hasText("Email"), 10_000)
         compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("user@example.com")
         compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput(password)
         // The keyboard's Done key signs in, the same as the button, which the keyboard may cover
