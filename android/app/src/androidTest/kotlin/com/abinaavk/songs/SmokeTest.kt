@@ -53,11 +53,32 @@ class SmokeTest {
         return out!!.getOrThrow()
     }
 
-    private fun waitFor(ms: Long = 20_000, what: () -> Boolean) = compose.waitUntil(ms) { runCatching { what() }.getOrDefault(false) }
+    /** Waits for [what]; on timeout fails with [label] and what the app, the player and the server looked like. */
+    private fun waitFor(label: String, ms: Long = 20_000, what: () -> Boolean) {
+        try {
+            compose.waitUntil(ms) { runCatching { what() }.getOrDefault(false) }
+        } catch (e: Throwable) {
+            throw AssertionError("Timed out: $label. ${describe()}", e)
+        }
+    }
+
+    private fun describe(): String = runCatching {
+        val local = onMain {
+            val ui = graph.player.ui.value
+            val exo = graph.player.exo
+            "user=${graph.user.value?.email} ready=${ui.ready} connected=${ui.connected} local=${ui.local} device=${ui.deviceId} " +
+                "active=${ui.state?.active_device_id} track=${ui.state?.track?.title} serverPlaying=${ui.state?.is_playing} " +
+                "engineTrack=${graph.player.engine.track?.title} exoState=${exo.playbackState} pwr=${exo.playWhenReady} " +
+                "exoPlaying=${exo.isPlaying} exoError=${exo.playerError?.errorCodeName}:${exo.playerError?.cause} lastMessage=${graph.lastMessage}"
+        }
+        val server = runCatching { runBlocking { graph.api.playerState() }.let { "server: active=${it.active_device_id} playing=${it.is_playing} track=${it.track?.title}" } }
+            .getOrElse { "server: $it" }
+        "$local; $server"
+    }.getOrElse { "(state unavailable: $it)" }
 
     @Test
     fun signInPlayBrowseDownloadAndKeepPlayingInBackground() {
-        if (onMain { graph.user.value } != null) { onMain { graph.signOut() }; waitFor { onMain { graph.user.value } == null } }
+        if (onMain { graph.user.value } != null) { onMain { graph.signOut() }; waitFor("signed out") { onMain { graph.user.value } == null } }
 
         // Sign in
         compose.onNode(hasSetTextAction() and hasText("Server address")).performTextInput(server)
@@ -66,32 +87,32 @@ class SmokeTest {
         compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("user@example.com")
         compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput(password)
         compose.onNodeWithText("Sign in").performClick()
-        waitFor(30_000) { onMain { graph.user.value } != null }
+        waitFor("signed in", 30_000) { onMain { graph.user.value } != null }
         assertEquals("user@example.com", onMain { graph.user.value?.email })
         compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 30_000)
-        waitFor { onMain { graph.player.ui.value.ready && graph.player.ui.value.connected } }
+        waitFor("player ready") { onMain { graph.player.ui.value.ready && graph.player.ui.value.connected } }
 
         // Play a song from Home: ExoPlayer plays it and the server says this phone is playing
         compose.onNodeWithTag("home-list").performScrollToNode(hasText("Slow Tide"))
         compose.onAllNodesWithText("Slow Tide").onFirst().performClick()
-        waitFor(30_000) { onMain { graph.player.exo.isPlaying } }
+        waitFor("first song plays", 30_000) { onMain { graph.player.exo.isPlaying } }
         val me = onMain { graph.player.ui.value.deviceId }
         val st = runBlocking { graph.api.playerState() }
-        assertEquals(me, st.active_device_id)
+        assertEquals(describe(), me, st.active_device_id)
         assertTrue(st.is_playing)
         assertEquals("Slow Tide", st.track?.title)
 
         // Skip to the next song
         val before = onMain { graph.player.engine.track?.id }
         compose.onAllNodesWithContentDescription("Next").onFirst().performClick()
-        waitFor(20_000) { onMain { graph.player.engine.track?.id } != before && onMain { graph.player.exo.isPlaying } }
+        waitFor("next song plays", 20_000) { onMain { graph.player.engine.track?.id } != before && onMain { graph.player.exo.isPlaying } }
 
         // Full-screen player, queue and lyrics open without trouble
         compose.onNodeWithContentDescription("Pause").performClick()
-        waitFor { !onMain { graph.player.exo.playWhenReady } }
-        waitFor { !runBlocking { graph.api.playerState() }.is_playing }
+        waitFor("paused here") { !onMain { graph.player.exo.playWhenReady } }
+        waitFor("paused on the server") { !runBlocking { graph.api.playerState() }.is_playing }
         compose.onNodeWithContentDescription("Play").performClick()
-        waitFor(20_000) { onMain { graph.player.exo.isPlaying } }
+        waitFor("plays again", 20_000) { onMain { graph.player.exo.isPlaying } }
 
         // Browse every tab
         for (tab in listOf("search", "library", "downloads", "home")) {
@@ -109,13 +130,13 @@ class SmokeTest {
         compose.onNodeWithTag("home-list").performScrollToNode(hasContentDescription("More for Aurora Drift"))
         compose.onAllNodesWithContentDescription("More for Aurora Drift").onFirst().performClick()
         compose.onNodeWithText("Download").performClick()
-        waitFor(60_000) { onMain { graph.downloads.songs.value.values.any { it.track.title == "Aurora Drift" && it.done } } }
+        waitFor("download finishes", 60_000) { onMain { graph.downloads.songs.value.values.any { it.track.title == "Aurora Drift" && it.done } } }
 
         // Leave the app: music keeps playing, with a media session for the lock screen and Bluetooth
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.pressHome()
         Thread.sleep(6_000)
-        assertTrue("still playing in the background", onMain { graph.player.exo.isPlaying })
+        assertTrue("still playing in the background. ${describe()}", onMain { graph.player.exo.isPlaying })
         val sessions = device.executeShellCommand("dumpsys media_session")
         assertTrue("media session published", sessions.contains(ApplicationProvider.getApplicationContext<SongsApp>().packageName))
         assertTrue(runBlocking { graph.api.playerState() }.is_playing)

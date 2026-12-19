@@ -70,7 +70,14 @@ class AppGraph(val app: SongsApp) {
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
-    fun toast(text: String) { _messages.tryEmit(text) }
+    /** The last message shown (also written to the log, tag "Songs"). */
+    @Volatile var lastMessage: String? = null
+        private set
+    fun toast(text: String) {
+        lastMessage = text
+        android.util.Log.i("Songs", text)
+        _messages.tryEmit(text)
+    }
 
     /** Bumped when likes or playlists change, so open screens reload. */
     val libraryVersion = MutableStateFlow(0)
