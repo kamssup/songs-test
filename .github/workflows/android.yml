@@ -1,0 +1,182 @@
+name: Android
+
+# Builds and tests the Android app (android/). On a pull request whose android/app/version.properties has a
+# higher versionCode than android/release/latest.json, and when the signing key secrets are set, it also signs
+# the release APK and commits it to android/release/ on the pull request's branch. After the merge, a normal
+# `git pull` and restart puts the new version on the server, and the installed apps offer the update.
+
+# Kept lean, because a private repository has a monthly allowance of Actions minutes: pushes to main run only
+# when the app itself changes, and the emulator test (the slowest job) runs on pull requests and by hand.
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", "routes/**", "*.py", "migrations/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core tests (against a real Songs server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.lock.txt
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start a test Songs server
+        run: |
+          python scripts/e2e_server.py --port 8765 --data "$RUNNER_TEMP/e2e" > "$RUNNER_TEMP/e2e.log" 2>&1 &
+          for i in $(seq 1 60); do grep -q READY "$RUNNER_TEMP/e2e.log" && break; sleep 1; done
+          grep READY "$RUNNER_TEMP/e2e.log" || { cat "$RUNNER_TEMP/e2e.log"; exit 1; }
+      - name: Core unit and live tests
+        working-directory: android
+        env:
+          SONGS_TEST_URL: http://127.0.0.1:8765/
+          SONGS_TEST_FIXTURES: ${{ runner.temp }}/e2e/fixtures
+        run: ./gradlew -Psongs.coreOnly=true :core:test --stacktrace
+      - if: failure()
+        run: cat "$RUNNER_TEMP/e2e.log" | tail -100
+
+  device:
+    name: Smoke test on an Android emulator
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Free disk space for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules || true
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.lock.txt
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start a test Songs server
+        run: |
+          python scripts/e2e_server.py --port 8765 --data "$RUNNER_TEMP/e2e" > "$RUNNER_TEMP/e2e.log" 2>&1 &
+          for i in $(seq 1 60); do grep -q READY "$RUNNER_TEMP/e2e.log" && break; sleep 1; done
+          grep READY "$RUNNER_TEMP/e2e.log" || { cat "$RUNNER_TEMP/e2e.log"; exit 1; }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the test APKs
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
+          working-directory: android
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.songsServer=http://10.0.2.2:8765 || { find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} \; | head -150; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|Songs|ExoPlayer|AudioTrack|MediaSession" | tail -200; exit 1; }
+      - if: failure()
+        run: tail -60 "$RUNNER_TEMP/e2e.log"
+
+  app:
+    name: Build the app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAS_KEY: ${{ secrets.SONGS_KEYSTORE_B64 != '' }}
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Release key from secrets
+        if: env.HAS_KEY == 'true' && env.SAME_REPO == 'true'
+        env:
+          KEY_B64: ${{ secrets.SONGS_KEYSTORE_B64 }}
+        run: |
+          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/songs-release.p12"
+          echo "SONGS_KEYSTORE_FILE=$RUNNER_TEMP/songs-release.p12" >> "$GITHUB_ENV"
+      - name: Build, unit test and lint
+        working-directory: android
+        env:
+          SONGS_KEYSTORE_PASSWORD: ${{ secrets.SONGS_KEYSTORE_PASSWORD }}
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --stacktrace
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/Songs-test.apk
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then cp android/app/build/outputs/apk/release/app-release.apk out/Songs.apk; fi
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: songs-android-apks
+          path: out/
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: android/app/build/reports/
+          retention-days: 7
+
+      # ---------------------------------------------------------------- publish a new version on the PR branch
+      - name: Is this a new version?
+        id: ver
+        if: github.event_name == 'pull_request' && env.SAME_REPO == 'true'
+        run: |
+          code=$(grep '^versionCode=' android/app/version.properties | cut -d= -f2)
+          have=$(python3 -c "import json;print(json.load(open('android/release/latest.json')).get('version_code',0))" 2>/dev/null || echo 0)
+          echo "code=$code have=$have"
+          if [ "$code" -gt "$have" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+      - name: New version but no signing key
+        if: steps.ver.outputs.publish == 'true' && env.HAS_KEY != 'true'
+        run: echo "::warning::versionCode went up, but the SONGS_KEYSTORE_B64 and SONGS_KEYSTORE_PASSWORD secrets are not set, so no release APK was published. See android/README.md."
+      - name: Check the signature and publish the APK to android/release/
+        if: steps.ver.outputs.publish == 'true' && env.HAS_KEY == 'true'
+        run: |
+          set -e
+          apksigner="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
+          "$apksigner" verify out/Songs.apk
+          cert=$("$apksigner" verify --print-certs out/Songs.apk | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+          echo "Signing certificate SHA-256: $cert"
+          mkdir -p android/release
+          if [ -f android/release/signing-cert.sha256 ] && [ "$(cat android/release/signing-cert.sha256)" != "$cert" ]; then
+            echo "::error::This APK is signed with a different key than earlier releases. Phones could not install it over the old version."
+            exit 1
+          fi
+          echo "$cert" > android/release/signing-cert.sha256
+          cp out/Songs.apk android/release/songs.apk
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          props = dict(l.split("=", 1) for l in pathlib.Path("android/app/version.properties").read_text().splitlines() if "=" in l and not l.startswith("#"))
+          apk = pathlib.Path("android/release/songs.apk").read_bytes()
+          meta = {"version_code": int(props["versionCode"]), "version_name": props["versionName"].strip(),
+                  "min_version_code": int(props.get("minSupportedVersionCode", "1")),
+                  "sha256": hashlib.sha256(apk).hexdigest(), "size": len(apk),
+                  "notes": pathlib.Path("android/app/release-notes.txt").read_text().strip()}
+          pathlib.Path("android/release/latest.json").write_text(json.dumps(meta, indent=2) + "\n")
+          print(meta)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/release
+          git commit -m "Publish Songs for Android $(grep '^versionName=' android/app/version.properties | cut -d= -f2) to android/release"
+          git push

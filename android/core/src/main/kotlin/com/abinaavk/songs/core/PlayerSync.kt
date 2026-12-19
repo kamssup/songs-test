@@ -1,0 +1,1022 @@
+package com.abinaavk.songs.core
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.Response
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToLong
+
+/** The next song the engine should preload or move to. */
+data class Upcoming(val track: Track, val index: Int, val qid: String)
+
+/**
+ * What [PlayerSync] needs from the thing that makes sound (ExoPlayer on Android, a fake in tests).
+ * Every call happens on the sync's single thread (the Android main thread).
+ */
+interface AudioEngine {
+    /** The song loaded right now, or null. */
+    val track: Track?
+    val playing: Boolean
+    /** Wall-clock ms of the last automatic move to the next song (0 if never). */
+    val advancedAt: Long
+    fun position(): Long
+    fun load(track: Track, positionMs: Long, autoplay: Boolean)
+    fun play()
+    fun pause()
+    fun seek(ms: Long)
+    fun stop()
+    fun setVolume(volume: Float)
+    /** The queue changed: ask [PlayerSync.peek] again for the song to preload. */
+    fun upcomingChanged()
+}
+
+/** What the engine reports back. [PlayerSync] implements it. */
+interface EngineEvents {
+    fun peek(): Upcoming?
+    fun commit(): Upcoming?
+    /** The engine moved on by itself from [from] to [to] (gapless). */
+    fun onAdvance(from: Track?, to: Upcoming)
+    /** The last song ended and nothing came next. */
+    fun onEnded(track: Track)
+    /** why: "missing", "format", "auth" or "network". */
+    fun onUnplayable(track: Track, why: String)
+    /** The player started or stopped. external = paused by the phone (headphones out, a call, another app). */
+    fun onPlayState(playing: Boolean, external: Boolean)
+    fun onBuffering(buffering: Boolean)
+}
+
+/** Tells the sync which songs are saved on this phone (for playing while offline). */
+fun interface OfflineIndex {
+    fun isDownloaded(trackId: Long): Boolean
+}
+
+data class SyncUi(
+    val deviceId: String? = null,
+    val deviceName: String = "",
+    val connected: Boolean = false,
+    val state: PlayerState? = null,
+    val devices: List<Device> = emptyList(),
+    /** Offline: this phone plays downloaded songs on its own until the server is back. */
+    val local: Boolean = false,
+    val ready: Boolean = false,
+    val buffering: Boolean = false,
+    val skewMs: Long = 0,
+    val sleep: SleepTimer? = null,
+) {
+    val isActive: Boolean get() = state != null && deviceId != null && state.active_device_id == deviceId
+    val activeDevice: Device? get() = state?.let { s -> (s.devices.ifEmpty { devices }).firstOrNull { it.id == s.active_device_id } }
+}
+
+sealed class SyncEvent {
+    data class Message(val text: String, val error: Boolean = false) : SyncEvent()
+    data object SignedOut : SyncEvent()
+}
+
+/**
+ * Spotify-Connect-style device sync, a port of frontend/src/player/sync.js. The server holds the authoritative
+ * playback state; only the active device plays audio. Other devices are remote controls.
+ *
+ * All methods must be called from the [scope]'s thread, which must be single threaded (the Android main thread).
+ */
+class PlayerSync(
+    private val api: SongsApi,
+    private val engine: AudioEngine,
+    private val scope: CoroutineScope,
+    private val store: KeyValueStore,
+    private val offline: OfflineIndex,
+    private val defaultDeviceName: String,
+    private val deviceType: String,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : EngineEvents {
+    private val _ui = MutableStateFlow(SyncUi())
+    val ui: StateFlow<SyncUi> = _ui.asStateFlow()
+    private val _events = MutableSharedFlow<SyncEvent>(extraBufferCapacity = 32)
+    val events: SharedFlow<SyncEvent> = _events.asSharedFlow()
+
+    private val ps get() = _ui.value
+    private fun set(f: (SyncUi) -> SyncUi) { _ui.value = f(_ui.value) }
+    private fun say(text: String, error: Boolean = false) { _events.tryEmit(SyncEvent.Message(text, error)) }
+
+    private var started = false
+    private var generation = 0
+    private var es: EventSource? = null
+    private var attempt = 0
+    private var lastEvent = 0L
+    private var timers: Job? = null
+    private var reconnectJob: Job? = null
+    private var leaveLocalJob: Job? = null
+    private var sleepJob: Job? = null
+    private var leaving = false
+    private var lastAdvanceAt = 0L
+    private var lastAdvancePrevId: Long? = null
+    private var lastTrackLogged: Track? = null
+    private var skips = 0
+    private var remoteTarget: String? = null
+    private var volumeScale = 1f
+    private val known = HashMap<Long, Track>()
+    private val logged = HashSet<String>()
+    private var localSeq = 0
+    /** Commands go to the server one at a time, in the order they were made (fast taps must not overtake). */
+    private val cmdLock = Mutex()
+
+    val isActive: Boolean get() = ps.isActive
+    private fun nowServer(): Long = clock() + ps.skewMs
+    private fun nowServerSec(): Double = nowServer() / 1000.0
+
+    // ------------------------------------------------------------------ lifecycle
+    fun start() {
+        if (started) return
+        started = true
+        val gen = ++generation
+        scope.launch {
+            try {
+                register()
+                if (gen != generation) return@launch
+                connect()
+                resync()
+            } catch (e: ApiException) {
+                if (gen != generation) return@launch
+                when {
+                    e.isNetwork -> { enterLocal(); return@launch }
+                    e.isAuth -> { started = false; _events.tryEmit(SyncEvent.SignedOut); return@launch }
+                    else -> { started = false; say(e.message, true); return@launch }
+                }
+            }
+            if (gen != generation) return@launch
+            set { it.copy(ready = true) }
+            startTimers()
+        }
+    }
+
+    fun stop() {
+        if (!started) return
+        started = false
+        generation++
+        reconnectJob?.cancel(); leaveLocalJob?.cancel(); timers?.cancel(); sleepJob?.cancel()
+        timers = null
+        es?.cancel(); es = null
+        remoteTarget = null
+        known.clear(); logged.clear()
+        engine.stop()
+        val id = ps.deviceId
+        if (id != null) scope.launch { runCatching { api.heartbeat(id, null, null) } }
+        set { it.copy(state = null, connected = false, ready = false, devices = emptyList(), local = false, buffering = false, sleep = null) }
+    }
+
+    /** Called when the app comes to the front: pick up anything that changed while it was away. */
+    fun onForeground() {
+        if (!started) return
+        if (ps.local) scope.launch { tryLeaveLocal() } else {
+            if (es == null) connect()
+            scope.launch { resync() }
+        }
+    }
+
+    /** Called when the network comes back. */
+    fun onNetworkAvailable() {
+        if (!started) return
+        if (ps.local) scope.launch { tryLeaveLocal() } else if (es == null) connect()
+    }
+
+    private suspend fun register(): String {
+        val name = store.get(KEY_NAME) ?: defaultDeviceName
+        val id = store.get(KEY_ID)
+        val r = api.registerDevice(id, name, deviceType)
+        val did = r.device_id.ifBlank { id ?: throw ApiException(500, "bad_response", "The server didn't give this phone a device id.") }
+        store.put(KEY_ID, did)
+        set { it.copy(deviceId = did, deviceName = r.name ?: name) }
+        return did
+    }
+
+    suspend fun resync() {
+        if (!started || ps.local) return
+        val gen = generation
+        try {
+            val s = api.playerState()
+            if (gen == generation) applyState(s)
+        } catch (e: ApiException) {
+            if (e.isAuth) _events.tryEmit(SyncEvent.SignedOut)
+        }
+    }
+
+    // ------------------------------------------------------------------ realtime
+    private fun connect() {
+        val id = ps.deviceId ?: return
+        if (!started) return
+        reconnectJob?.cancel()
+        es?.cancel()
+        lastEvent = clock()
+        var source: EventSource? = null
+        val listener = object : EventSourceListener() {
+            override fun onOpen(eventSource: EventSource, response: Response) {
+                scope.launch {
+                    if (es !== eventSource) return@launch
+                    attempt = 0
+                    set { it.copy(connected = true) }
+                    resync()
+                }
+            }
+
+            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                scope.launch {
+                    if (es !== eventSource) return@launch
+                    lastEvent = clock()
+                    handleEvent(type ?: "message", data)
+                }
+            }
+
+            override fun onClosed(eventSource: EventSource) = dropped(eventSource, null)
+            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) = dropped(eventSource, response?.code)
+
+            private fun dropped(eventSource: EventSource, code: Int?) {
+                scope.launch {
+                    if (es !== eventSource) return@launch
+                    es = null
+                    set { it.copy(connected = false) }
+                    if (!started || ps.local) return@launch
+                    if (code == 401) { _events.tryEmit(SyncEvent.SignedOut); return@launch }
+                    val wait = SyncMath.backoffMs(attempt++, 1000, 20000)
+                    reconnectJob = scope.launch {
+                        delay(wait)
+                        if (!started || ps.local) return@launch
+                        try { register() } catch (e: ApiException) {
+                            if (e.isAuth) { _events.tryEmit(SyncEvent.SignedOut); return@launch }
+                        }
+                        connect()
+                    }
+                }
+            }
+        }
+        source = api.realtime(id, listener)
+        es = source
+    }
+
+    private fun handleEvent(type: String, data: String) {
+        when (type) {
+            "state" -> runCatching { SongsJson.decodeFromString(PlayerState.serializer(), data) }.getOrNull()?.let { applyState(it) }
+            "devices" -> {
+                val list = runCatching {
+                    val el = SongsJson.parseToJsonElement(data)
+                    val arr = (el as? JsonArray) ?: (el.jsonObject["devices"] as? JsonArray) ?: JsonArray(emptyList())
+                    arr.map { SongsJson.decodeFromJsonElement(Device.serializer(), it) }
+                }.getOrNull() ?: return
+                set { it.copy(devices = list, state = it.state?.copy(devices = list)) }
+            }
+            "device_command" -> {
+                val o = runCatching { SongsJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
+                val cmd = (o["cmd"] as? JsonPrimitive)?.content
+                val v = ((o["args"] as? JsonObject)?.get("value") as? JsonPrimitive)?.doubleOrNull
+                    ?: (o["value"] as? JsonPrimitive)?.doubleOrNull
+                if (cmd == "volume" && v != null && isActive) applyVolume(v.toInt())
+            }
+            "toast" -> {
+                val text = runCatching {
+                    val o = SongsJson.parseToJsonElement(data)
+                    if (o is JsonObject) ((o["message"] ?: o["text"]) as? JsonPrimitive)?.content else (o as? JsonPrimitive)?.content
+                }.getOrNull()
+                if (!text.isNullOrBlank()) say(text)
+            }
+            "ping" -> {
+                val ts = runCatching { SongsJson.parseToJsonElement(data).jsonObject["ts"]?.jsonPrimitive?.doubleOrNull }.getOrNull() ?: return
+                val sk = SyncMath.tsToMs(ts) - clock()
+                if (abs(sk) < 300_000) set { it.copy(skewMs = (it.skewMs * 0.6 + sk * 0.4).roundToLong()) }
+            }
+        }
+    }
+
+    private fun startTimers() {
+        timers?.cancel()
+        timers = scope.launch {
+            launch {
+                while (isActive) {
+                    delay(8000)
+                    if (ps.local || !started) continue
+                    val id = ps.deviceId ?: continue
+                    try {
+                        if (this@PlayerSync.isActive) api.heartbeat(id, engine.position(), engine.playing) else api.heartbeat(id, null, null)
+                    } catch (e: ApiException) {
+                        when {
+                            e.status == 404 -> runCatching { register(); connect() }
+                            e.isAuth -> _events.tryEmit(SyncEvent.SignedOut)
+                        }
+                    }
+                }
+            }
+            launch {
+                while (isActive) {
+                    delay(5000)
+                    if (!ps.local && this@PlayerSync.isActive && engine.playing) reportNow()
+                }
+            }
+            launch {
+                while (isActive) {
+                    delay(5000)
+                    if (!ps.local && started && es != null && clock() - lastEvent > 30_000) {
+                        es?.cancel(); es = null
+                        set { it.copy(connected = false) }
+                        connect()
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ state
+    fun applyState(s: PlayerState, local: Boolean = false) {
+        val old = ps.state
+        if (!local && old != null && s.version < old.version) return
+        set { it.copy(state = s, devices = s.devices.ifEmpty { it.devices }) }
+        remember(s.queue.map { it.track })
+        reconcile(old, s)
+    }
+
+    private fun patchState(f: (PlayerState) -> PlayerState) {
+        val s = ps.state ?: return
+        set { it.copy(state = f(s)) }
+    }
+
+    private fun reconcile(old: PlayerState?, s: PlayerState) {
+        val me = ps.deviceId ?: return
+        if (s.active_device_id != me) {
+            if (engine.track != null) engine.stop()
+            return
+        }
+        val dev = s.devices.firstOrNull { it.id == me }
+        applyVolume(dev?.volume ?: s.volume)
+        val t = s.track
+        if (t == null) { if (engine.track != null) engine.stop(); return }
+        val now = clock()
+        val expected = SyncMath.livePosition(s, now, ps.skewMs)
+        val et = engine.track
+        if (et == null || et.id != t.id) {
+            val justAdvanced = now - lastAdvanceAt < 4000
+            if (et != null && justAdvanced && t.id == lastAdvancePrevId) return   // server has not caught up with our auto-advance
+            if (et != null && now - engine.advancedAt < 4000 && t.id == et.id) return
+            if (et != null) logPlay(et, engine.position(), false)
+            engine.load(t, if (s.is_playing) expected else s.position_ms, s.is_playing)
+            return
+        }
+        if (s.is_playing && !engine.playing) engine.play()
+        else if (!s.is_playing && engine.playing) engine.pause()
+        val local = engine.position()
+        val thr = if (s.is_playing) 2000 else 400
+        if (abs(local - expected) > thr && !(old != null && old.version == s.version)) engine.seek(if (s.is_playing) expected else s.position_ms)
+        if (old == null || old.queue != s.queue || old.queue_index != s.queue_index || old.repeat != s.repeat) engine.upcomingChanged()
+    }
+
+    private fun applyVolume(v: Int) {
+        engine.setVolume((v.coerceIn(0, 100) / 100f) * volumeScale)
+    }
+
+    // ------------------------------------------------------------------ engine provider
+    private fun upcomingIndex(s: PlayerState): Int? {
+        val q = s.queue
+        val idx = s.queue_index
+        if (!ps.local) return SyncMath.peekNextIndex(q.size, idx, s.repeat)
+        if (s.repeat == "one" && playable(q.getOrNull(idx)?.track)) return idx
+        for (off in 1..q.size) {
+            var i = idx + off
+            if (i >= q.size) {
+                if (s.repeat != "all") return null
+                i %= q.size
+            }
+            if (playable(q[i].track)) return i
+        }
+        return null
+    }
+
+    override fun peek(): Upcoming? {
+        if (ps.sleep is SleepTimer.EndOfTrack) return null
+        val s = ps.state ?: return null
+        if (s.queue_index < 0) return null
+        val i = upcomingIndex(s) ?: return null
+        val e = s.queue.getOrNull(i) ?: return null
+        return Upcoming(e.track, i, e.qid)
+    }
+
+    override fun commit(): Upcoming? {
+        val u = peek() ?: return null
+        patchState { it.copy(queue_index = u.index, track = u.track, position_ms = 0, server_ts = nowServerSec(), is_playing = true) }
+        return u
+    }
+
+    override fun onAdvance(from: Track?, to: Upcoming) {
+        val prev = from ?: lastTrackLogged
+        lastAdvanceAt = clock()
+        lastAdvancePrevId = prev?.id
+        if (prev != null) logPlay(prev, prev.duration_ms, true)
+        lastTrackLogged = to.track
+        skips = 0
+        if (ps.local) return
+        reportNow(buildJsonObject {
+            put("track_id", prev?.id ?: to.track.id)
+            put("position_ms", 0)
+            put("is_playing", true)
+            put("ended", true)
+            put("next_qid", qidValue(to.qid))
+            put("queue_index", to.index)
+        })
+    }
+
+    override fun onEnded(track: Track) {
+        logPlay(track, track.duration_ms, true)
+        if (ps.sleep is SleepTimer.EndOfTrack) {
+            set { it.copy(sleep = null) }
+            if (ps.local) { setLocal { it.copy(is_playing = false, position_ms = track.duration_ms) }; return }
+            // Move the server to the next song, then pause there, so Play later starts the next song.
+            scope.launch {
+                val id = ps.deviceId ?: return@launch
+                runCatching { api.command(id, "report", reportBody(track.id, track.duration_ms, true, ended = true))?.let { applyState(it) } }
+                cmd("pause")
+                say("Sleep timer: playback stopped")
+            }
+            return
+        }
+        if (ps.local) { setLocal { it.copy(is_playing = false, position_ms = track.duration_ms) }; return }
+        reportNow(reportBody(track.id, track.duration_ms, false, ended = true))
+    }
+
+    override fun onUnplayable(track: Track, why: String) {
+        if (why == "auth") { say("You were signed out. Sign in again to keep listening.", true); _events.tryEmit(SyncEvent.SignedOut); return }
+        say(unplayableMessage(track, why), true)
+        if (++skips <= 5) scope.launch { cmd("next") } else {
+            skips = 0
+            scope.launch { cmd("pause") }
+            say("Several songs in a row could not play, so playback stopped.", true)
+        }
+    }
+
+    override fun onPlayState(playing: Boolean, external: Boolean) {
+        if (playing) return
+        // The phone paused us: show it as paused everywhere so nothing restarts the song by surprise.
+        val s = ps.state ?: return
+        if (external && isActive && s.is_playing) {
+            val pos = engine.position()
+            patchState { it.copy(is_playing = false, position_ms = pos, server_ts = nowServerSec()) }
+            scope.launch { cmd("pause") }
+        }
+    }
+
+    override fun onBuffering(buffering: Boolean) = set { it.copy(buffering = buffering) }
+
+    // ------------------------------------------------------------------ history and reports
+    private fun logPlay(track: Track, ms: Long, completed: Boolean) {
+        if (!SyncMath.countsAsPlay(track, ms, completed)) return
+        val key = "${track.id}:${clock() / 20000}"
+        if (!logged.add(key)) return
+        if (logged.size > 500) logged.clear()
+        scope.launch { runCatching { api.history(track.id, max(0, ms), completed) } }
+    }
+
+    private fun reportBody(trackId: Long, pos: Long, playing: Boolean, ended: Boolean = false) = buildJsonObject {
+        put("track_id", trackId); put("position_ms", pos); put("is_playing", playing)
+        if (ended) put("ended", true)
+    }
+
+    fun reportNow(extra: JsonObject? = null) {
+        val id = ps.deviceId ?: return
+        if (!started || !isActive || ps.local) return
+        val gen = generation
+        val t = engine.track
+        val base = buildJsonObject {
+            put("position_ms", engine.position()); put("is_playing", engine.playing)
+            if (t != null) put("track_id", t.id)
+        }
+        val body = JsonObject(base + (extra ?: JsonObject(emptyMap())))
+        scope.launch {
+            runCatching { api.command(id, "report", body) }.getOrNull()?.let { if (gen == generation) applyState(it) }
+        }
+    }
+
+    // ------------------------------------------------------------------ commands
+    /** Sends a player command. Offline (or when the server can't be reached) it runs on this phone instead. */
+    suspend fun cmd(name: String, args: JsonObject = JsonObject(emptyMap()), offlineArgs: LocalArgs? = null): PlayerState? {
+        if (!started) return null
+        if (ps.local) return localCmd(name, offlineArgs ?: LocalArgs.from(args))
+        val gen = generation
+        val id = ps.deviceId ?: run { say("The player is still starting. Try again in a moment."); return null }
+        return try {
+            val r = cmdLock.withLock { api.command(id, name, args) }
+            if (gen != generation) return null
+            r?.let { applyState(it) }
+            r
+        } catch (e: ApiException) {
+            if (gen != generation) return null
+            when {
+                e.isNetwork -> { enterLocal(); localCmd(name, offlineArgs ?: LocalArgs.from(args)) }
+                e.isAuth -> { _events.tryEmit(SyncEvent.SignedOut); null }
+                else -> { say(e.message, true); resync(); null }
+            }
+        }
+    }
+
+    private fun optimistic(f: (PlayerState) -> PlayerState) {
+        patchState { f(it).copy(server_ts = nowServerSec()) }
+        ps.state?.let { reconcile(it, it) }
+    }
+
+    val livePlaying: Boolean get() = ps.state?.let { it.track != null && it.is_playing } == true
+
+    fun togglePlay() {
+        val s = ps.state ?: return
+        if (s.track == null) return
+        scope.launch {
+            if (!ps.local) {
+                if (s.active_device_id == null) { resumeHere(); return@launch }
+                val act = (s.devices.ifEmpty { ps.devices }).firstOrNull { it.id == s.active_device_id }
+                if (s.active_device_id != ps.deviceId && act != null && !act.online) { resumeHere(); return@launch }
+            }
+            val playing = livePlaying
+            if (isActive) { val pos = engine.position(); optimistic { it.copy(is_playing = !playing, position_ms = pos) } }
+            else patchState { it.copy(is_playing = !playing) }
+            cmd(if (playing) "pause" else "resume")
+        }
+    }
+
+    fun play() { if (!livePlaying) togglePlay() }
+    fun pause() { if (livePlaying) togglePlay() }
+
+    fun next() { scope.launch { cmd("next") } }
+
+    fun prev() {
+        if (isActive && engine.position() > 3000) { seekTo(0); return }
+        scope.launch { cmd("prev") }
+    }
+
+    fun seekTo(ms: Long) {
+        val s = ps.state ?: return
+        val t = s.track ?: return
+        val target = ms.coerceIn(0, if (t.duration_ms > 0) t.duration_ms else ms.coerceAtLeast(0))
+        if (isActive) engine.seek(target)
+        patchState { it.copy(position_ms = target, server_ts = nowServerSec()) }
+        scope.launch { cmd("seek", buildJsonObject { put("position_ms", target) }) }
+    }
+
+    fun seekBy(delta: Long) = seekTo(currentPosition() + delta)
+
+    fun setVolume(v: Int, targetId: String? = null) {
+        val vol = v.coerceIn(0, 100)
+        val s = ps.state
+        val tgt = targetId ?: s?.active_device_id ?: ps.deviceId ?: return
+        if (s != null) {
+            val devices = s.devices.map { if (it.id == tgt) it.copy(volume = vol) else it }
+            patchState { it.copy(devices = devices, volume = if (tgt == it.active_device_id) vol else it.volume) }
+            set { it.copy(devices = devices) }
+            if (tgt == ps.deviceId && isActive) applyVolume(vol)
+        }
+        scope.launch { cmd("volume", buildJsonObject { put("value", vol); put("target_device_id", tgt) }) }
+    }
+
+    fun deviceVolume(): Int {
+        val s = ps.state ?: return 60
+        val d = s.devices.firstOrNull { it.id == s.active_device_id } ?: s.devices.firstOrNull { it.id == ps.deviceId }
+        return d?.volume ?: s.volume
+    }
+
+    fun toggleShuffle() {
+        val v = !(ps.state?.shuffle ?: false)
+        if (!ps.local) patchState { it.copy(shuffle = v) }
+        scope.launch { cmd("shuffle", buildJsonObject { put("value", v) }) }
+    }
+
+    fun cycleRepeat() {
+        val cur = ps.state?.repeat ?: "off"
+        val v = when (cur) { "off" -> "all"; "all" -> "one"; else -> "off" }
+        patchState { it.copy(repeat = v) }
+        scope.launch { cmd("repeat", buildJsonObject { put("value", v) }) }
+    }
+
+    fun removeFromQueue(qid: String) { scope.launch { cmd("queue_remove", buildJsonObject { put("qid", qidValue(qid)) }, LocalArgs(qid = qid)) } }
+
+    fun moveInQueue(qid: String, toIndex: Int) {
+        val s = ps.state
+        if (s != null) {
+            val from = s.queue.indexOfFirst { it.qid == qid }
+            if (from >= 0) {
+                val q = s.queue.toMutableList()
+                val x = q.removeAt(from)
+                q.add(toIndex.coerceIn(0, q.size), x)
+                val cur = s.queue.getOrNull(s.queue_index)?.qid
+                patchState { it.copy(queue = q, queue_index = max(0, q.indexOfFirst { e -> e.qid == cur })) }
+            }
+        }
+        scope.launch { cmd("queue_move", buildJsonObject { put("qid", qidValue(qid)); put("to_index", toIndex) }, LocalArgs(qid = qid, toIndex = toIndex)) }
+    }
+
+    /** Plays a song from "Up next" right away (moves it to the front, then skips to it), like the website. */
+    fun jumpTo(qid: String) {
+        val s = ps.state ?: return
+        val i = s.queue.indexOfFirst { it.qid == qid }
+        if (i < 0) return
+        val to = s.queue_index + 1
+        scope.launch {
+            if (i != to) {
+                val q = s.queue.toMutableList()
+                val x = q.removeAt(i)
+                q.add(to.coerceIn(0, q.size), x)
+                val cur = s.queue.getOrNull(s.queue_index)?.qid
+                patchState { it.copy(queue = q, queue_index = max(0, q.indexOfFirst { e -> e.qid == cur })) }
+                cmd("queue_move", buildJsonObject { put("qid", qidValue(qid)); put("to_index", to) }, LocalArgs(qid = qid, toIndex = to)) ?: return@launch
+            }
+            cmd("next")
+        }
+    }
+
+    fun clearQueue() { scope.launch { cmd("queue_clear") } }
+
+    fun addToQueue(tracks: List<Track>, playNext: Boolean = false) {
+        if (tracks.isEmpty()) return
+        remember(tracks)
+        val ids = tracks.map { it.id }
+        scope.launch {
+            val r = cmd("queue_add", buildJsonObject { put("track_ids", ids.toJson()); put("next", playNext) }, LocalArgs(trackIds = ids, next = playNext))
+            if (r != null) say(if (playNext) "Playing next" else "Added to queue")
+        }
+    }
+
+    /** Where a new "play" goes: here, unless this phone picked another device that is still playing. */
+    private fun playTarget(): String? {
+        val s = ps.state
+        val rt = remoteTarget
+        if (rt != null && s != null && s.active_device_id == rt) {
+            val d = (s.devices.ifEmpty { ps.devices }).firstOrNull { it.id == rt }
+            if (d == null || d.online) return rt
+        }
+        if (rt != null && s != null && s.active_device_id != rt) remoteTarget = null
+        return ps.deviceId
+    }
+
+    fun playTracks(tracks: List<Track>, index: Int = 0, context: PlayContext? = null) {
+        if (tracks.isEmpty()) return
+        remember(tracks)
+        val offlineArgs = LocalArgs(trackIds = tracks.map { it.id }, index = index, context = context)
+        scope.launch {
+            if (ps.local) { localCmd("play", offlineArgs); return@launch }
+            val target = playTarget()
+            if (context != null && context.id.isNotEmpty() && context.type.isNotEmpty()) {
+                cmd("play", buildJsonObject {
+                    target?.let { put("target_device_id", it) }
+                    put("context", ctxJson(context)); put("index", index)
+                }, offlineArgs)
+                return@launch
+            }
+            val lo = max(0, index - 50)
+            val hi = minOf(tracks.size, index + 450)
+            cmd("play", buildJsonObject {
+                target?.let { put("target_device_id", it) }
+                put("track_ids", tracks.subList(lo, hi).map { it.id }.toJson()); put("index", index - lo)
+            }, offlineArgs)
+        }
+    }
+
+    /** Plays an album, playlist, artist, Liked Songs, All songs, a genre or a mix by reference. */
+    fun playContext(context: PlayContext, index: Int = 0, tracks: List<Track> = emptyList()) {
+        remember(tracks)
+        val offlineArgs = LocalArgs(trackIds = tracks.map { it.id }, index = index, context = context)
+        scope.launch {
+            if (ps.local) { localCmd("play", offlineArgs); return@launch }
+            cmd("play", buildJsonObject {
+                playTarget()?.let { put("target_device_id", it) }
+                put("context", ctxJson(context)); put("index", index)
+            }, offlineArgs)
+        }
+    }
+
+    fun shuffleContext(context: PlayContext, tracks: List<Track> = emptyList()) {
+        remember(tracks)
+        val offlineArgs = LocalArgs(trackIds = tracks.map { it.id }, shuffle = true, context = context)
+        scope.launch {
+            if (ps.local) { localCmd("play", offlineArgs); return@launch }
+            cmd("play", buildJsonObject {
+                playTarget()?.let { put("target_device_id", it) }
+                put("context", ctxJson(context)); put("shuffle", true)
+            }, offlineArgs)
+        }
+    }
+
+    fun shuffleTracks(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        remember(tracks)
+        val ids = tracks.map { it.id }
+        val offlineArgs = LocalArgs(trackIds = ids, shuffle = true)
+        scope.launch {
+            if (ps.local) { localCmd("play", offlineArgs); return@launch }
+            cmd("play", buildJsonObject {
+                playTarget()?.let { put("target_device_id", it) }
+                put("track_ids", ids.toJson()); put("shuffle", true)
+            }, offlineArgs)
+        }
+    }
+
+    fun transferTo(id: String) {
+        remoteTarget = if (id != ps.deviceId) id else null
+        scope.launch { cmd("transfer", buildJsonObject { put("target_device_id", id) }) }
+    }
+
+    suspend fun resumeHere() {
+        val me = ps.deviceId ?: return
+        remoteTarget = null
+        cmd("transfer", buildJsonObject { put("target_device_id", me) })
+        cmd("resume", buildJsonObject { put("target_device_id", me) })
+    }
+
+    fun renameDevice(name: String) {
+        val n = name.trim().take(60)
+        if (n.isEmpty()) return
+        store.put(KEY_NAME, n)
+        set { it.copy(deviceName = n) }
+        val id = ps.deviceId ?: return
+        scope.launch { try { api.renameDevice(id, n) } catch (e: ApiException) { say(e.message, true) } }
+    }
+
+    fun currentPosition(): Long {
+        val s = ps.state ?: return 0
+        if (isActive && engine.track != null) return engine.position()
+        return SyncMath.livePosition(s, clock(), ps.skewMs)
+    }
+
+    // ------------------------------------------------------------------ sleep timer
+    fun setSleep(minutes: Int?, endOfTrack: Boolean = false) {
+        sleepJob?.cancel()
+        volumeScale = 1f
+        ps.state?.let { s -> if (isActive) applyVolume(deviceVolume().let { v -> s.devices.firstOrNull { d -> d.id == ps.deviceId }?.volume ?: v }) }
+        val timer: SleepTimer? = when {
+            endOfTrack -> SleepTimer.EndOfTrack
+            minutes != null && minutes > 0 -> SleepTimer.At(clock() + minutes * 60_000L, minutes)
+            else -> null
+        }
+        set { it.copy(sleep = timer) }
+        engine.upcomingChanged()
+        when (timer) {
+            null -> say("Sleep timer off")
+            SleepTimer.EndOfTrack -> say("Sleep timer: after this song")
+            is SleepTimer.At -> {
+                say("Sleep timer: $minutes minutes")
+                sleepJob = scope.launch {
+                    while (isActive) {
+                        val left = timer.atMs - clock()
+                        if (left <= 0) break
+                        // fade out over the last 10 seconds
+                        val scale = if (left > 10_000) 1f else (left / 10_000f).coerceIn(0f, 1f)
+                        if (scale != volumeScale) { volumeScale = scale; if (this@PlayerSync.isActive) applyVolume(deviceVolume()) }
+                        delay(if (left > 11_000) left - 10_000 else 250)
+                    }
+                    set { it.copy(sleep = null) }
+                    cmd("pause")
+                    volumeScale = 1f
+                    if (this@PlayerSync.isActive) applyVolume(deviceVolume())
+                    say("Sleep timer: playback stopped")
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ offline (local) playback
+    private fun remember(list: List<Track>) { for (t in list) if (t.id != 0L) known[t.id] = t }
+    private fun playable(t: Track?): Boolean = t != null && (offline.isDownloaded(t.id) || engine.track?.id == t.id)
+    private fun entry(t: Track) = QueueEntry("local-${clock().toString(36)}-${localSeq++}", t, "local")
+
+    private fun emptyState(me: String) = PlayerState(active_device_id = me, server_ts = nowServerSec(), volume = 70)
+
+    private fun enterLocal() {
+        if (ps.local) return
+        reconnectJob?.cancel()
+        es?.cancel(); es = null
+        val me = ps.deviceId ?: store.get(KEY_ID) ?: "this-device"
+        val old = ps.state
+        val mine = old != null && old.active_device_id == me
+        val st = old?.copy(
+            active_device_id = me,
+            is_playing = mine && old.is_playing,
+            position_ms = if (mine && engine.track != null) engine.position() else old.position_ms,
+            server_ts = nowServerSec(),
+        ) ?: emptyState(me)
+        val dev = Device(me, ps.deviceName.ifBlank { defaultDeviceName }, deviceType, true, st.volume, true)
+        set { it.copy(local = true, deviceId = me, state = st.copy(devices = listOf(dev)), devices = listOf(dev), connected = false, ready = true) }
+        say("You're offline. Downloaded songs keep playing on this phone.")
+        if (timers == null) startTimers()
+        scheduleLeaveLocal()
+    }
+
+    private fun scheduleLeaveLocal() {
+        leaveLocalJob?.cancel()
+        leaveLocalJob = scope.launch {
+            while (isActive && ps.local) {
+                delay(15_000)
+                tryLeaveLocal()
+            }
+        }
+    }
+
+    /** Back online: hand the offline queue and position to the server, then carry on as usual. */
+    private suspend fun tryLeaveLocal() {
+        if (!started || !ps.local || leaving) return
+        val gen = generation
+        leaving = true
+        try {
+            val me = register()
+            if (gen != generation) return
+            val s = ps.state
+            var handoff: PlayerState? = null
+            if (s?.track != null && s.queue.isNotEmpty()) {
+                handoff = api.command(me, "play", buildJsonObject {
+                    put("target_device_id", me); put("keep_order", true)
+                    put("track_ids", s.queue.map { it.track.id }.toJson())
+                    put("index", max(0, s.queue_index))
+                    put("position_ms", if (engine.track != null) engine.position() else s.position_ms)
+                })
+                if (gen != generation) return
+                if (!s.is_playing) handoff = api.command(me, "pause") ?: handoff
+            } else {
+                handoff = api.playerState()
+            }
+            if (gen != generation) return
+            set { it.copy(local = false) }
+            leaveLocalJob?.cancel()
+            handoff?.let { applyState(it, local = true) }
+            connect()
+            resync()
+            say("Back online")
+        } catch (e: ApiException) {
+            if (gen == generation && ps.local) {
+                val local = ps.state
+                val id = ps.deviceId
+                if (local != null && id != null && local.active_device_id != id) {
+                    val devices = local.devices.map { it.copy(id = id) }
+                    set { it.copy(state = local.copy(active_device_id = id, devices = devices), devices = devices) }
+                }
+                if (e.isAuth) _events.tryEmit(SyncEvent.SignedOut)
+            }
+        } finally {
+            leaving = false
+        }
+    }
+
+    private fun setLocal(f: (PlayerState) -> PlayerState): PlayerState {
+        val old = ps.state ?: emptyState(ps.deviceId ?: "this-device")
+        val next = f(old).copy(server_ts = nowServerSec())
+        set { it.copy(state = next) }
+        reconcile(old, next)
+        return next
+    }
+
+    private fun localCmd(name: String, a: LocalArgs): PlayerState? {
+        val s = ps.state ?: emptyState(ps.deviceId ?: "this-device")
+        val q = s.queue
+        val idx = s.queue_index
+        fun pos() = if (engine.track != null) engine.position() else s.position_ms
+        fun go(i: Int?): PlayerState? = if (i == null || i !in q.indices) null else setLocal {
+            it.copy(queue_index = i, track = q[i].track, position_ms = 0, is_playing = true)
+        }
+        fun step(dir: Int): Int? {
+            for (k in 1..q.size) {
+                var i = idx + dir * k
+                if (s.repeat == "all") i = ((i % q.size) + q.size) % q.size else if (i < 0 || i >= q.size) return null
+                if (playable(q[i].track)) return i
+            }
+            return null
+        }
+        return when (name) {
+            "play" -> {
+                val asked = a.trackIds.mapNotNull { known[it] }
+                if (asked.isEmpty()) { say("You're offline. Open Downloads to play the songs saved on this phone."); return null }
+                val list = asked.filter { playable(it) }
+                if (list.isEmpty()) { say("That song isn't downloaded, so it can't play offline."); return null }
+                if (a.shuffle) {
+                    val first = a.index?.let { i -> max(0, list.indexOfFirst { it.id == asked.getOrNull(i)?.id }) } ?: list.indices.random()
+                    val rest = list.filterIndexed { k, _ -> k != first }.shuffled()
+                    val mixed = listOf(list[first]) + rest
+                    setLocal { it.copy(queue = mixed.map(::entry), queue_index = 0, track = mixed[0], position_ms = 0, is_playing = true, shuffle = true, context = a.context) }
+                } else {
+                    // start at the asked song, or the next saved one after it
+                    val from = (a.index ?: 0).coerceIn(0, asked.size - 1)
+                    val want = (asked.drop(from) + asked.take(from)).first { playable(it) }
+                    val i = max(0, list.indexOfFirst { it.id == want.id })
+                    setLocal { it.copy(queue = list.map(::entry), queue_index = i, track = list[i], position_ms = a.positionMs ?: 0, is_playing = true, context = a.context) }
+                }
+            }
+            "pause" -> setLocal { it.copy(is_playing = false, position_ms = pos()) }
+            "resume" -> if (s.track != null) setLocal { it.copy(is_playing = true, position_ms = pos()) } else null
+            "toggle" -> if (s.track != null) setLocal { it.copy(is_playing = !s.is_playing, position_ms = pos()) } else null
+            "next" -> step(1)?.let { go(it) } ?: run { setLocal { it.copy(is_playing = false) }; null }
+            "prev" -> step(-1)?.let { go(it) } ?: setLocal { it.copy(position_ms = 0) }
+            "seek" -> setLocal { it.copy(position_ms = a.positionMs ?: 0) }
+            "volume" -> {
+                val v = a.value ?: s.volume
+                applyVolume(v)
+                setLocal { it.copy(volume = v, devices = it.devices.map { d -> d.copy(volume = v) }) }
+            }
+            "shuffle" -> {
+                val on = a.value == 1
+                if (on && !s.shuffle && q.size > 2) {
+                    val tail = q.subList(idx + 1, q.size).shuffled()
+                    setLocal { it.copy(shuffle = true, queue = q.subList(0, idx + 1) + tail) }
+                } else setLocal { it.copy(shuffle = on) }
+            }
+            "repeat" -> setLocal { it.copy(repeat = a.repeat ?: "off") }
+            "queue_add" -> {
+                val add = a.trackIds.mapNotNull { known[it] }.filter { playable(it) }.map(::entry)
+                if (add.isEmpty()) { say("Only downloaded songs can be queued while offline."); return null }
+                val at = if (a.next) idx + 1 else q.size
+                setLocal { it.copy(queue = q.subList(0, at.coerceIn(0, q.size)) + add + q.subList(at.coerceIn(0, q.size), q.size)) }
+            }
+            "queue_remove" -> {
+                val at = q.indexOfFirst { it.qid == a.qid }
+                if (at < 0 || at == idx) return null
+                setLocal { it.copy(queue = q.filter { e -> e.qid != a.qid }, queue_index = if (at < idx) idx - 1 else idx) }
+            }
+            "queue_move" -> {
+                val from = q.indexOfFirst { it.qid == a.qid }
+                if (from < 0) return null
+                val n = q.toMutableList(); val x = n.removeAt(from); n.add((a.toIndex ?: 0).coerceIn(0, n.size), x)
+                val cur = q.getOrNull(idx)?.qid
+                setLocal { it.copy(queue = n, queue_index = max(0, n.indexOfFirst { e -> e.qid == cur })) }
+            }
+            "queue_clear" -> setLocal { it.copy(queue = listOfNotNull(q.getOrNull(idx)), queue_index = if (q.getOrNull(idx) != null) 0 else -1) }
+            "transfer" -> { say("You're offline, so playback stays on this phone."); null }
+            else -> null
+        }
+    }
+
+    companion object {
+        const val KEY_ID = "device.id"
+        const val KEY_NAME = "device.name"
+
+        private val KIND = mapOf("mp3" to "MP3", "flac" to "FLAC", "alac" to "Apple Lossless (ALAC)", "aac" to "AAC",
+            "opus" to "Opus", "vorbis" to "Ogg Vorbis", "pcm" to "WAV/AIFF")
+
+        fun unplayableMessage(t: Track, why: String): String {
+            val name = if (t.title.isNotBlank()) "\"${t.title}\"" else "This song"
+            return when (why) {
+                "missing" -> "$name is missing its audio file on the server. Skipping."
+                "format" -> "This phone can't play $name. Skipping."
+                "network" -> "Couldn't load $name. Check your connection. Skipping."
+                else -> "Could not play $name. Skipping."
+            }
+        }
+
+        private fun ctxJson(c: PlayContext) = buildJsonObject {
+            put("type", c.type)
+            put("id", c.id.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(c.id))
+            c.title?.let { put("title", it) }
+        }
+
+        private fun qidValue(q: String): JsonPrimitive = q.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(q)
+        private fun List<Long>.toJson() = JsonArray(map { JsonPrimitive(it) })
+    }
+}
+
+/** Arguments for a command run on this phone while offline. */
+data class LocalArgs(
+    val trackIds: List<Long> = emptyList(),
+    val index: Int? = null,
+    val positionMs: Long? = null,
+    val shuffle: Boolean = false,
+    val context: PlayContext? = null,
+    val qid: String? = null,
+    val toIndex: Int? = null,
+    val next: Boolean = false,
+    /** volume (0-100), or 1/0 for shuffle on/off */
+    val value: Int? = null,
+    val repeat: String? = null,
+) {
+    companion object {
+        fun from(a: JsonObject): LocalArgs {
+            fun p(k: String) = a[k] as? JsonPrimitive
+            val v = p("value")
+            return LocalArgs(
+                trackIds = (a["track_ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toLongOrNull() } ?: emptyList(),
+                index = p("index")?.content?.toIntOrNull(),
+                positionMs = p("position_ms")?.content?.toDoubleOrNull()?.toLong(),
+                shuffle = p("shuffle")?.content == "true",
+                qid = p("qid")?.content,
+                toIndex = p("to_index")?.content?.toIntOrNull(),
+                next = p("next")?.content == "true",
+                value = when (v?.content) { null -> null; "true" -> 1; "false" -> 0; else -> v.content.toDoubleOrNull()?.toInt() },
+                repeat = if (v != null && v.isString) v.content else null,
+            )
+        }
+    }
+}

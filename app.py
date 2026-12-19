@@ -26,7 +26,7 @@ import auth
 import core
 from core import ApiError, Config, GS
 
-BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads"]
+BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android"]
 # Every open tab or phone keeps one live-update stream (one thread) open, and songs stream on more threads, so 16 ran out
 # with a few devices and the site froze. Threads are cheap; raise GSONGS_THREADS for a bigger household.
 THREADS = max(8, int(os.environ.get("GSONGS_THREADS") or 64))

@@ -98,6 +98,9 @@ def verify_id_token(c, id_token: str, nonce: str) -> dict:
 
 
 def _fail(code):
+    from routes import app_android
+    if app_android.app_login_pending():      # signing in for the Android app: tell the app, not the website
+        return app_android.to_app_failed(code)
     return redirect(f"/login?error={code}")
 
 
@@ -176,7 +179,8 @@ def finish_login(c, d, claims, link_user_id):
     if user["disabled"]:
         return _fail("account_disabled")
     core.log_activity(d, user["id"], "login", {"via": "google"})
-    resp = redirect("/")
+    from routes import app_android
+    resp = redirect("/api/auth/app/done" if app_android.app_login_pending() else "/")
     return auth.set_cookie(resp, auth.create_session(user["id"], "Google sign-in"))
 
 

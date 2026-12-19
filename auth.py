@@ -78,6 +78,8 @@ def check_password_policy(pw):
 # --------------------------------------------------------------------------- sessions
 def device_label(ua: str) -> str:
     ua = ua or ""
+    if ua.startswith("SongsAndroid/"):
+        return "Songs app on Android"
     browser = next((n for k, n in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari"), ("curl/", "curl"), ("python", "Python")) if k in ua), "Browser")
     os_ = next((n for k, n in (("Android", "Android"), ("iPhone", "iOS"), ("iPad", "iPadOS"), ("Windows", "Windows"), ("Mac OS", "macOS"), ("Linux", "Linux")) if k in ua), "")
     return f"{browser} on {os_}" if os_ else browser

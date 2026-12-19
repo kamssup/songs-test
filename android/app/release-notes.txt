@@ -1,0 +1,1 @@
+First version of Songs for Android: background playback with lock screen and Bluetooth controls, offline downloads, uploads, playlists, lyrics and device switching.

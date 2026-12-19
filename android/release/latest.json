@@ -1,0 +1,8 @@
+{
+  "version_code": 1,
+  "version_name": "1.0.0",
+  "min_version_code": 1,
+  "sha256": "bec3d84b59c2cc2831318fddbd94109d2474c4cd8d6e77924c87879c3bef4512",
+  "size": 3049506,
+  "notes": "First version of Songs for Android: background playback with lock screen and Bluetooth controls, offline downloads, uploads, playlists, lyrics and device switching."
+}

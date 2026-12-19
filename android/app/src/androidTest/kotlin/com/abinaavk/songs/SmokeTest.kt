@@ -1,0 +1,154 @@
+package com.abinaavk.songs
+
+import android.Manifest
+import android.os.Build
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.UiDevice
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+
+/**
+ * Signs in to a test Songs server and plays music on a real Android system (CI: an emulator, with the server from
+ * scripts/e2e_server.py on the host, reached at 10.0.2.2). Checks what the server and ExoPlayer say, not only the UI.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class SmokeTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+    private val permissions: TestRule = if (Build.VERSION.SDK_INT >= 33) GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS) else TestRule { s, _ -> s }
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(permissions).around(compose)
+
+    private val args = InstrumentationRegistry.getArguments()
+    private val server = args.getString("songsServer") ?: "http://10.0.2.2:8765"
+    private val password = args.getString("songsPassword") ?: "e2e-password-123"
+    private val graph get() = ApplicationProvider.getApplicationContext<SongsApp>().graph
+
+    private fun <T> onMain(f: () -> T): T {
+        var out: Result<T>? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { out = runCatching(f) }
+        return out!!.getOrThrow()
+    }
+
+    /** Waits for [what]; on timeout fails with [label] and what the app, the player and the server looked like. */
+    private fun waitFor(label: String, ms: Long = 20_000, what: () -> Boolean) {
+        try {
+            compose.waitUntil(ms) { runCatching { what() }.getOrDefault(false) }
+        } catch (e: Throwable) {
+            throw AssertionError("Timed out: $label. ${describe()}", e)
+        }
+    }
+
+    private fun describe(): String = runCatching {
+        val local = onMain {
+            val ui = graph.player.ui.value
+            val exo = graph.player.exo
+            "user=${graph.user.value?.email} ready=${ui.ready} connected=${ui.connected} local=${ui.local} device=${ui.deviceId} " +
+                "active=${ui.state?.active_device_id} track=${ui.state?.track?.title} serverPlaying=${ui.state?.is_playing} " +
+                "engineTrack=${graph.player.engine.track?.title} exoState=${exo.playbackState} pwr=${exo.playWhenReady} " +
+                "exoPlaying=${exo.isPlaying} exoError=${exo.playerError?.errorCodeName}:${exo.playerError?.cause} lastMessage=${graph.lastMessage}"
+        }
+        val server = runCatching { runBlocking { graph.api.playerState() }.let { "server: active=${it.active_device_id} playing=${it.is_playing} track=${it.track?.title}" } }
+            .getOrElse { "server: $it" }
+        val loginError = runCatching {
+            compose.onAllNodesWithTag("login-error").fetchSemanticsNodes().joinToString { n ->
+                n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }
+            }
+        }.getOrDefault("")
+        "$local; $server; loginError=$loginError"
+    }.getOrElse { "(state unavailable: $it)" }
+
+    @Test
+    fun signInPlayBrowseDownloadAndKeepPlayingInBackground() {
+        if (onMain { graph.user.value } != null) { onMain { graph.signOut() }; waitFor("signed out") { onMain { graph.user.value } == null } }
+
+        // Sign in
+        compose.onNode(hasSetTextAction() and hasText("Server address")).performTextInput(server)
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Email"), 20_000)
+        compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("user@example.com")
+        compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput(password)
+        // The keyboard's Done key signs in, the same as the button, which the keyboard may cover
+        compose.onNode(hasSetTextAction() and hasText("Password")).performImeAction()
+        waitFor("signed in", 30_000) { onMain { graph.user.value } != null }
+        assertEquals("user@example.com", onMain { graph.user.value?.email })
+        compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 30_000)
+        waitFor("player ready") { onMain { graph.player.ui.value.ready && graph.player.ui.value.connected } }
+
+        // Play a song from Home: ExoPlayer plays it and the server says this phone is playing
+        compose.onNodeWithTag("home-list").performScrollToNode(hasText("Slow Tide"))
+        compose.onAllNodesWithText("Slow Tide").onFirst().performClick()
+        waitFor("first song plays", 30_000) { onMain { graph.player.exo.isPlaying } }
+        val me = onMain { graph.player.ui.value.deviceId }
+        val st = runBlocking { graph.api.playerState() }
+        assertEquals(describe(), me, st.active_device_id)
+        assertTrue(st.is_playing)
+        assertEquals("Slow Tide", st.track?.title)
+
+        // Skip to the next song
+        val before = onMain { graph.player.engine.track?.id }
+        compose.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        waitFor("next song plays", 20_000) { onMain { graph.player.engine.track?.id } != before && onMain { graph.player.exo.isPlaying } }
+
+        // Full-screen player, queue and lyrics open without trouble
+        compose.onNodeWithContentDescription("Pause").performClick()
+        waitFor("paused here") { !onMain { graph.player.exo.playWhenReady } }
+        waitFor("paused on the server") { !runBlocking { graph.api.playerState() }.is_playing }
+        compose.onNodeWithContentDescription("Play").performClick()
+        waitFor("plays again", 20_000) { onMain { graph.player.exo.isPlaying } }
+
+        // Browse every tab
+        for (tab in listOf("search", "library", "downloads", "home")) {
+            compose.onNodeWithTag("tab-$tab").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("tab-library").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("All songs"), 20_000)
+        compose.onNodeWithTag("pill-Songs").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Aurora Drift"), 20_000)
+
+        // Download a song from its menu; it ends up in Downloads
+        compose.onNodeWithTag("tab-home").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 20_000)
+        compose.onNodeWithTag("home-list").performScrollToNode(hasContentDescription("More for Aurora Drift"))
+        compose.onAllNodesWithContentDescription("More for Aurora Drift").onFirst().performClick()
+        compose.onNodeWithText("Download").performClick()
+        waitFor("download finishes", 60_000) { onMain { graph.downloads.songs.value.values.any { it.track.title == "Aurora Drift" && it.done } } }
+
+        // Leave the app: music keeps playing, with a media session for the lock screen and Bluetooth
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.pressHome()
+        Thread.sleep(6_000)
+        assertTrue("still playing in the background. ${describe()}", onMain { graph.player.exo.isPlaying })
+        val sessions = device.executeShellCommand("dumpsys media_session")
+        assertTrue("media session published", sessions.contains(ApplicationProvider.getApplicationContext<SongsApp>().packageName))
+        assertTrue(runBlocking { graph.api.playerState() }.is_playing)
+    }
+}

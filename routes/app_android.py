@@ -1,0 +1,180 @@
+"""The Android app's server side: app updates, version handshake and "Continue with Google" for the app.
+
+Updates: CI builds the signed APK and commits it to android/release/ (songs.apk + latest.json). After a normal
+`git pull` and restart, signed-in apps see the new version at GET /api/app/android and download it from
+GET /api/app/android/songs.apk. These files live outside dist/, so only signed-in people can fetch them.
+
+Google sign-in for the app (Google refuses sign-in inside an app's web view, so the app uses the phone's browser):
+  1. The app opens  GET /api/auth/app/start?challenge=<base64url sha256 of a secret>  in a browser tab.
+  2. The browser signs in (with an existing session, or through Google) and lands on GET /api/auth/app/done,
+     which redirects to  songs://auth?code=<one-time code>.
+  3. The app posts {code, verifier: the secret} to POST /api/auth/app/exchange and gets its own session cookie.
+The code is single use, expires after two minutes and only works with the secret (PKCE), so a code caught by
+another app is useless.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import secrets
+from pathlib import Path
+
+from flask import Blueprint, g, jsonify, redirect, request, send_file
+
+import auth
+import core
+from auth import login_required
+from core import ApiError, body, cfg, clean_str, db, now, sha256_hex
+
+bp = Blueprint("app_android", __name__)
+
+# Bump when the app needs something new from the server. The app checks it (android Compat.MIN_SERVER_API).
+API_VERSION = 1
+
+APP_SCHEMES = ("songs", "songs-debug")     # release app, test build
+CHALLENGE_COOKIE = "gs_app_challenge"
+CODE_TTL = 120
+CHALLENGE_TTL = 600
+_B64URL = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
+
+
+def release_dir() -> Path:
+    return Path(core.ROOT) / "android" / "release"
+
+
+def latest_release() -> dict | None:
+    """The APK on this server, from android/release/latest.json; None when there is none (or it is unreadable)."""
+    d = release_dir()
+    try:
+        meta = json.loads((d / "latest.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    apk = d / "songs.apk"
+    if not isinstance(meta, dict) or not apk.is_file():
+        return None
+    try:
+        code = int(meta.get("version_code") or 0)
+    except (TypeError, ValueError):
+        return None
+    sha = str(meta.get("sha256") or "")
+    if code <= 0 or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        return None
+    return {"version_code": code, "version_name": str(meta.get("version_name") or ""), "size": apk.stat().st_size,
+            "sha256": sha, "notes": str(meta.get("notes") or "")[:4000],
+            "min_version_code": int(meta.get("min_version_code") or 0), "url": "/api/app/android/songs.apk"}
+
+
+def config_extra() -> dict:
+    """Fields added to GET /api/auth/config so the app can check versions before signing in."""
+    rel = latest_release()
+    return {"api_version": API_VERSION,
+            "android": ({k: rel[k] for k in ("version_code", "version_name", "min_version_code")} if rel else None)}
+
+
+@bp.get("/api/app/android")
+@login_required
+def android_latest():
+    rel = latest_release()
+    if not rel:
+        raise ApiError(404, "not_found", "This server has no Android app yet.")
+    return jsonify(rel)
+
+
+@bp.get("/api/app/android/songs.apk")
+@login_required
+def android_apk():
+    rel = latest_release()
+    if not rel:
+        raise ApiError(404, "not_found", "This server has no Android app yet.")
+    resp = send_file(release_dir() / "songs.apk", mimetype="application/vnd.android.package-archive", as_attachment=True,
+                     download_name=f"Songs-{rel['version_name'] or rel['version_code']}.apk", conditional=True, max_age=0)
+    resp.headers["Cache-Control"] = "private, no-cache"
+    return resp
+
+
+# --------------------------------------------------------------------------- app sign-in through the browser
+def _pending() -> tuple[str, str]:
+    """(challenge, scheme) from this browser's sign-in-for-the-app cookie."""
+    challenge, _, scheme = request.cookies.get(CHALLENGE_COOKIE, "").partition("|")
+    return challenge, (scheme if scheme in APP_SCHEMES else APP_SCHEMES[0])
+
+
+def _to_app(scheme=None, **params):
+    from urllib.parse import urlencode
+    return redirect(f"{scheme or _pending()[1]}://auth?{urlencode(params)}", 302)
+
+
+def app_login_pending() -> bool:
+    """True while this browser is signing in on behalf of the app (Google's callback then returns to the app)."""
+    return bool(request.cookies.get(CHALLENGE_COOKIE))
+
+
+def to_app_failed(code: str):
+    resp = _to_app(error=code)
+    resp.delete_cookie(CHALLENGE_COOKIE, path="/api/auth")
+    return resp
+
+
+@bp.get("/api/auth/app/start")
+def app_start():
+    challenge = request.args.get("challenge", "")
+    scheme = request.args.get("scheme", APP_SCHEMES[0])
+    if not _B64URL.match(challenge):
+        raise ApiError(422, "bad_value", "challenge must be a base64url SHA-256 value.")
+    if scheme not in APP_SCHEMES:
+        raise ApiError(422, "bad_value", "Unknown app.")
+    d, c = db(), cfg()
+    ok, _ = core.rate_hit(d, f"appstart:{core.client_ip()}", 30, 600)
+    if not ok:
+        raise ApiError(429, "rate_limited", "Slow down.")
+    if g.get("user"):
+        resp = redirect("/api/auth/app/done", 302)
+    elif c.google_enabled:
+        resp = redirect("/api/auth/google/start", 302)
+    else:
+        return _to_app(scheme, error="google_off")
+    resp.set_cookie(CHALLENGE_COOKIE, f"{challenge}|{scheme}", max_age=CHALLENGE_TTL, httponly=True, samesite="Lax",
+                    secure=c.secure_cookie, path="/api/auth")
+    return resp
+
+
+@bp.get("/api/auth/app/done")
+def app_done():
+    challenge, _ = _pending()
+    if not _B64URL.match(challenge):
+        return _to_app(error="expired")
+    if not g.get("user"):
+        return to_app_failed("signin_failed")
+    d = db()
+    code = secrets.token_urlsafe(32)
+    d.x("DELETE FROM app_logins WHERE created_at<?", (now() - CODE_TTL,))
+    d.x("INSERT INTO app_logins(code_hash,challenge,user_id,created_at) VALUES (?,?,?,?)",
+        (sha256_hex(code), challenge, g.user["id"], now()))
+    resp = _to_app(code=code)
+    resp.delete_cookie(CHALLENGE_COOKIE, path="/api/auth")
+    return resp
+
+
+@bp.post("/api/auth/app/exchange")
+def app_exchange():
+    d = db()
+    ok, retry = core.rate_hit(d, f"appex:{core.client_ip()}", 20, 600)
+    if not ok:
+        raise ApiError(429, "rate_limited", "Too many tries. Wait a moment.", retry_after=retry)
+    b = body()
+    code, verifier = str(b.get("code") or ""), str(b.get("verifier") or "")
+    row = d.one("SELECT * FROM app_logins WHERE code_hash=?", (sha256_hex(code),)) if code else None
+    if row:
+        d.x("DELETE FROM app_logins WHERE code_hash=?", (row["code_hash"],))     # single use, even when it fails below
+    want = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    if not row or row["created_at"] < now() - CODE_TTL or not secrets.compare_digest(want, row["challenge"]):
+        raise ApiError(401, "invalid_code", "That sign-in link has expired. Try again.")
+    u = d.one("SELECT * FROM users WHERE id=?", (row["user_id"],))
+    if not u or u["disabled"]:
+        raise ApiError(403, "account_disabled", "This account is disabled.")
+    name = clean_str(b.get("device_name"), 60) or "Songs app on Android"
+    core.log_activity(d, u["id"], "login", {"via": "android_app"})
+    resp = jsonify(user=auth.user_public(u))
+    return auth.set_cookie(resp, auth.create_session(u["id"], name))
