@@ -27,6 +27,16 @@ from flask.testing import FlaskClient  # noqa: E402
 PASSWORD = "correct horse battery"
 
 
+@pytest.fixture(autouse=True)
+def _no_internet(monkeypatch):
+    """Tests never reach MusicBrainz: the online lookup sees the network as down unless a test supplies its own."""
+    import tidy
+
+    def offline(*a, **k):
+        raise OSError("no network in tests")
+    monkeypatch.setattr(tidy, "_http", offline)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _fast_password_hashing():
     """Cheap argon2 parameters so fixtures that create users stay fast (production params are untouched)."""

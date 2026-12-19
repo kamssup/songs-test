@@ -31,6 +31,8 @@ def world(app, clock):
     uid = add_user(app, "user@example.com")
     c = new_client(app, "user@example.com")
     ids = [seed_track(app, f"Song {i}", "Band", duration_ms=240_000) for i in range(5)]
+    # These tests are about the queue itself: Autoplay (on by default) would add songs when the queue runs out.
+    assert c.put("/api/settings", json={"autoplay": False}).status_code == 200
     return app, c, uid, ids
 
 
@@ -484,3 +486,40 @@ def test_playing_all_songs_queues_every_song_a_to_z(world):
     assert st["context"]["title"] == "All songs"
     assert len(st["queue"]) == 6
     assert st["queue"][0]["track"]["title"] == "Aardvark"
+
+
+
+def test_autoplay_adds_similar_songs_when_the_last_song_starts(app, clock):
+    uid = add_user(app, "auto@example.com")
+    c = new_client(app, "auto@example.com")
+    rock = [seed_track(app, f"Rock {i}", "Riffs", genres=["Rock"]) for i in range(4)]
+    jazz = [seed_track(app, f"Jazz {i}", "Smooth", genres=["Jazz"]) for i in range(30)]
+    a = reg(c, "Phone")
+    st = cmd(c, a, "play", track_ids=rock[:2])
+    assert [q["source"] for q in st["queue"]] == ["context", "context"]          # not the last song yet
+    st = cmd(c, a, "next")                                                       # the last queued song starts
+    auto = [q for q in st["queue"] if q["source"] == "autoplay"]
+    assert len(auto) == 10 and st["is_playing"]
+    ids = [q["track"]["id"] for q in auto]
+    assert set(rock[2:]) <= set(ids)                                             # same artist and genre come first
+    assert not set(ids) & set(rock[:2])                                          # nothing already in the queue
+    st = cmd(c, a, "next")
+    assert st["track"]["id"] == ids[0] and st["is_playing"]                      # playback carries on
+    # Autoplay off: the queue ends as before.
+    c.put("/api/settings", json={"autoplay": False})
+    st = cmd(c, a, "play", track_ids=jazz[:1])
+    assert len(st["queue"]) == 1
+    st = cmd(c, a, "next")
+    assert not st["is_playing"]
+
+
+def test_autoplay_leaves_out_songs_heard_lately(app, clock):
+    import player_state as ps
+    uid = add_user(app, "recent@example.com")
+    c = new_client(app, "recent@example.com")
+    ids = [seed_track(app, f"S {i}", "Band") for i in range(6)]
+    d = app.extensions["gs"].db
+    d.x("INSERT INTO play_history(user_id,track_id,ms_played,ts) VALUES (?,?,?,?)", (uid, ids[1], 60000, core.now()))
+    st = {"queue": [{"qid": 1, "track_id": ids[0], "source": "context"}], "next_qid": 2}
+    got = ps.autoplay_ids(app.extensions["gs"], uid, False, st, n=4)
+    assert ids[0] not in got and ids[1] not in got and len(got) == 4

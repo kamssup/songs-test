@@ -23,6 +23,8 @@ A small, self-hosted music server and web player for music you have the right to
 - Activity logs and Wrapped: a personal activity log, listening stats (week, month, year, all) and a yearly Wrapped summary. Admins get a global activity view and an audit log.
 - Agent API (`/api/v1`) with scoped bearer tokens for scripts and AI agents.
 - PWA, media-session controls and keyboard shortcuts.
+- Tidy song names on upload ("Artist - Song (Official Video)" becomes Song by Artist), with missing album, year and cover looked up on MusicBrainz.
+- Autoplay: when the queue runs out, similar songs from the library keep playing.
 
 | Player and On air panel | Downloads | Phone |
 |---|---|---|

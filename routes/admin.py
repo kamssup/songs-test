@@ -231,6 +231,64 @@ def track_reconvert(tid):
     return jsonify(job_id=jid), 202
 
 
+# --------------------------------------------------------------------------- tidy names
+def _tidy_rows(d, ids=None):
+    """Songs whose names tidying would change, with the change. Trashed songs are left out."""
+    import tidy
+    where, args = "t.deleted_at IS NULL", []
+    if ids is not None:
+        if not ids:
+            return []
+        where += " AND t.id IN (%s)" % ",".join("?" * len(ids))
+        args = list(ids)
+    out = []
+    for t in d.q(f"SELECT t.id, t.title, al.title album FROM tracks t LEFT JOIN albums al ON al.id=t.album_id WHERE {where} ORDER BY t.id", args):
+        names = [r["name"] for r in d.q("SELECT a.name FROM track_artists ta JOIN artists a ON a.id=ta.artist_id WHERE ta.track_id=? ORDER BY ta.position", (t["id"],))]
+        n = tidy.tidy_title(t["title"], bool(names), bool(t["album"]), names)
+        new = {"title": n["title"], "artists": n.get("artists") or names, "album": n.get("album") or t["album"]}
+        if new["title"] == t["title"] and new["artists"] == names and (new["album"] or None) == (t["album"] or None):
+            continue
+        out.append({"id": t["id"], "old": {"title": t["title"], "artists": names, "album": t["album"]}, "new": new,
+                    "artists_guess": bool(n.get("artists_guess"))})
+    return out
+
+
+@bp.get("/api/admin/tidy-names")
+@admin_required
+def tidy_preview():
+    """What tidying would change in the songs already in the library. Changes nothing."""
+    rows = _tidy_rows(db())
+    return jsonify(total=len(rows), items=rows[:2000])
+
+
+@bp.post("/api/admin/tidy-names")
+@admin_required
+def tidy_apply():
+    """Apply the tidy names to the songs picked in the preview, then look up what is still missing online."""
+    b = body()
+    ids = b.get("ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 5000:
+        raise ApiError(422, "bad_value", "ids must be a list of 1-5000 song ids.")
+    ids = [i for i in (core.to_int(x) for x in ids) if i is not None]
+    d, g_ = db(), gs()
+    rows = _tidy_rows(d, ids)
+    with d.tx():
+        for r in rows:
+            meta = {"title": r["new"]["title"]}
+            if r["new"]["artists"] != r["old"]["artists"]:
+                meta["artists"] = r["new"]["artists"]
+            if (r["new"]["album"] or None) != (r["old"]["album"] or None):
+                meta["album"] = r["new"]["album"]
+            workers.apply_metadata(d, r["id"], meta)
+        core.log_activity(d, _uid(), "admin_tidy_names", {"count": len(rows)})
+    queued = 0
+    if common.truthy(b.get("lookup", True)) and core.get_setting(d, "lookup_online") is not False:
+        for r in rows:
+            g_.jobs.enqueue("lookup", {"artists_guess": r["artists_guess"]}, user_id=_uid(), track_id=r["id"])
+            queued += 1
+    return jsonify(changed=len(rows), lookups_queued=queued)
+
+
 @bp.post("/api/admin/tracks/<int:tid>/restore")
 @admin_required
 def track_restore(tid):
@@ -907,7 +965,7 @@ def _setting_checks():
 
     return {"registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
             "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,
-            "allow_downloads": boolean, "max_queue": intr(10, 100000)}
+            "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean}
 
 
 def _settings_view(d):

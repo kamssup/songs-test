@@ -5,6 +5,8 @@ import { ago } from '../../lib/fmt';
 import { toast, toastError } from '../../lib/stores';
 import { PageTitle, StatusBadge, toList, usePoll } from './common';
 
+const KIND = { ingest: 'Upload', reconvert: 'Convert again', import_url: 'Import from a link', lookup: 'Look up album and cover' };
+
 export default function Jobs() {
   const [jobs, setJobs] = useState(null);
   const [err, setErr] = useState(null);
@@ -30,7 +32,7 @@ export default function Jobs() {
                 return (
                   <tr key={j.id}>
                     <td>#{j.id}</td>
-                    <td>{j.type || j.kind || 'job'}</td>
+                    <td>{KIND[j.kind] || j.type || j.kind || 'job'}</td>
                     <td>
                       <StatusBadge status={j.state || j.status} />
                       {st === 'running' && j.stage && <div className="muted small">{j.stage}</div>}

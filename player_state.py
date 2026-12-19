@@ -456,6 +456,8 @@ def command(gs, user, sender_id, cmd, a: dict) -> dict:
                 core.log_activity(gs.db, uid, "remote_command", {"cmd": cmd, "from": sender_id, "to": st["active"]})
             if cmd == "transfer":
                 core.log_activity(gs.db, uid, "device_transfer", {"from": before_active, "to": st["active"]})
+        if autoplay_fill(gs, st, uid, admin, t):
+            notify = True
         if notify:
             st["version"] += 1
         save(gs, uid, st)
@@ -467,6 +469,81 @@ def command(gs, user, sender_id, cmd, a: dict) -> dict:
                 gs.hub.publish(uid, "device_command", {"cmd": cmd, "args": {k: v for k, v in a.items() if k not in ("device_id", "cmd")},
                                                        "from_device_id": sender_id}, device_id=st["active"])
         return state_out(gs, uid, st, t, admin)
+
+
+# --------------------------------------------------------------------------- autoplay
+AUTOPLAY_BATCH = 10
+
+
+def autoplay_on(gs, uid) -> bool:
+    """The listener's "Autoplay" setting (Settings > Playback); on unless they turned it off."""
+    r = gs.db.one("SELECT value FROM user_settings WHERE user_id=?", (uid,))
+    s = core.jload(r["value"], {}) if r else {}
+    return s.get("autoplay", True) is not False if isinstance(s, dict) else True
+
+
+def autoplay_ids(gs, uid, admin, st, n=AUTOPLAY_BATCH, rnd=random) -> list[int]:
+    """Songs to play after the queue: by the same artists or in the same genres as what was queued, then anything,
+    leaving out songs already in the queue and songs heard in the last three hours."""
+    d, vis = gs.db, core.visible_sql(admin)
+    in_queue = {it["track_id"] for it in st["queue"]}
+    seeds = [it["track_id"] for it in st["queue"] if it.get("source") != "autoplay"][-8:] or [it["track_id"] for it in st["queue"]][-8:]
+    recent = {r["track_id"] for r in d.q("SELECT DISTINCT track_id FROM play_history WHERE user_id=? AND ts>?", (uid, now() - 3 * 3600))}
+    skip = in_queue | recent
+    score: dict[int, float] = {}
+    if seeds:
+        marks = ",".join("?" * len(seeds))
+        for r in d.q(f"""SELECT t.id FROM tracks t JOIN track_artists ta ON ta.track_id=t.id
+                         WHERE ta.artist_id IN (SELECT artist_id FROM track_artists WHERE track_id IN ({marks})) AND {vis} LIMIT 300""", seeds):
+            score[r["id"]] = score.get(r["id"], 0) + 3
+        for r in d.q(f"""SELECT DISTINCT t.id FROM tracks t, json_each(t.genres) g
+                         WHERE g.value COLLATE NOCASE IN (SELECT g2.value FROM tracks t2, json_each(t2.genres) g2 WHERE t2.id IN ({marks}))
+                         AND {vis} LIMIT 300""", seeds):
+            score[r["id"]] = score.get(r["id"], 0) + 2
+        for r in d.q(f"""SELECT t.id FROM tracks t WHERE t.album_id IN (SELECT album_id FROM tracks WHERE id IN ({marks}) AND album_id IS NOT NULL)
+                         AND {vis} LIMIT 300""", seeds):
+            score[r["id"]] = score.get(r["id"], 0) + 1
+    ranked = sorted((i for i in score if i not in skip), key=lambda i: score[i] + rnd.random() * 2, reverse=True)
+    out = ranked[:n]
+    if len(out) < n:                       # a small or untagged library: fill up with any other songs
+        have = skip | set(out)
+        for r in d.q(f"SELECT t.id FROM tracks t WHERE {vis} ORDER BY RANDOM() LIMIT ?", (n * 4 + len(have),)):
+            if r["id"] not in have:
+                out.append(r["id"])
+                have.add(r["id"])
+                if len(out) >= n:
+                    break
+    if len(out) < n and recent:            # still short: songs heard lately are better than silence
+        for i in recent:
+            if i not in in_queue and i not in out:
+                out.append(i)
+                if len(out) >= n:
+                    break
+    return out
+
+
+def autoplay_fill(gs, st, uid, admin, t) -> bool:
+    """When the last song in the queue starts, add similar songs after it, so playback carries on and the device can
+    preload the next one. Only with repeat off, while playing, and when the listener has Autoplay on."""
+    q = st["queue"]
+    if not q or st["repeat"] != "off" or not st["playing"] or st["idx"] != len(q) - 1:
+        return False
+    if not autoplay_on(gs, uid):
+        return False
+    max_q = int(core.get_setting(gs.db, "max_queue") or 2000)
+    room = max_q - len(q)
+    if room <= 0:
+        drop = min(st["idx"], AUTOPLAY_BATCH)  # a full queue: let go of the oldest songs already played
+        if drop <= 0:
+            return False
+        del q[:drop]
+        st["idx"] -= drop
+        room = drop
+    ids = autoplay_ids(gs, uid, admin, st, n=min(AUTOPLAY_BATCH, room))
+    if not ids:
+        return False
+    q.extend(_new_item(st, i, "autoplay") for i in ids)
+    return True
 
 
 def _take_over(gs, st, uid, target, t):
