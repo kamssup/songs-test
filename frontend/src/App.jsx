@@ -4,6 +4,8 @@ import { useStore } from './lib/store';
 import { authStore, loadAuth, uiStore, setUi, netStore } from './lib/stores';
 import { setNavigate } from './lib/nav';
 import { startPlayer, stopPlayer, playerStore } from './player/sync';
+import { syncAutoDownloads } from './lib/offline';
+import { get } from './lib/api';
 import { hashColor } from './lib/fmt';
 import { useMedia } from './lib/hooks';
 import Header from './shell/Header';
@@ -114,6 +116,16 @@ function Gate() {
     return undefined;
   }, [user]);
   useEffect(() => { if (loaded && !user) stopPlayer(); }, [loaded, user]);
+  // Playlists with auto-download on: download their new songs at start, after library changes and when back online.
+  useEffect(() => {
+    if (!user) return undefined;
+    let t = 0;
+    const soon = (ms = 2500) => { clearTimeout(t); t = setTimeout(() => { syncAutoDownloads((u) => get(u)).catch(() => {}); }, ms); };
+    soon(5000);
+    const on = () => soon();
+    window.addEventListener('gs:library', on); window.addEventListener('gs:likes', on); window.addEventListener('online', on);
+    return () => { clearTimeout(t); window.removeEventListener('gs:library', on); window.removeEventListener('gs:likes', on); window.removeEventListener('online', on); };
+  }, [user]);
   if (!loaded) return <div className="auth-wrap" role="status" aria-label="Loading"><SkeletonRows n={3} /></div>;
   if (!user) return <Navigate to={`/login${loc.pathname !== '/' ? `?next=${encodeURIComponent(loc.pathname + loc.search)}` : ''}`} replace />;
   return <Shell />;

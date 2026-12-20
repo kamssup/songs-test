@@ -70,7 +70,7 @@ function TrackInfo({ track }) {
     ['Licence', info.licence], ['Credit', info.credit_text], ['Source', info.source_url],
   ].filter(([, v]) => v !== undefined && v !== null && v !== '');
   return (
-    <Modal title="Track info" onClose={closeDialog}>
+    <Modal title="Song credits" onClose={closeDialog}>
       {err && <p className="form-error">{err.message}</p>}
       <div className="card-info" style={{ marginTop: 0 }}><dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 14px' }}>
         {rows.map(([k, v]) => (<React.Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere' }}>{k === 'Source' && /^https?:/.test(v) ? <a href={v} target="_blank" rel="noreferrer noopener" style={{ textDecoration: 'underline' }}>{v}</a> : String(v)}</dd></React.Fragment>))}

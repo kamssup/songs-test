@@ -119,7 +119,8 @@ export function ConnectButton({ children }) {
 export function sleepItems() {
   return [
     { header: 'Sleep timer' },
-    ...[15, 30, 45, 60].map((m) => ({ label: `${m} minutes`, icon: 'moon', onClick: () => setSleep(m) })),
+    ...[5, 10, 15, 30, 45].map((m) => ({ label: `${m} minutes`, icon: 'moon', onClick: () => setSleep(m) })),
+    { label: '1 hour', icon: 'moon', onClick: () => setSleep(60) },
     { label: 'End of track', icon: 'moon', onClick: () => setSleep('end') },
     { label: 'Turn off timer', icon: 'close', onClick: () => setSleep(null) },
   ];

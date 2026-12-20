@@ -71,16 +71,48 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
     >
       {cols.map(cell)}
       <div className="tt-c" role="gridcell" style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-        {/* Phones keep the row for the title: liking moves to the song menu, a small heart marks liked songs. */}
-        {narrow ? (liked && <Icon name="heart-fill" size={14} className="liked-dot" title="Liked" />) : <button className={`icon-btn tt-act ${liked ? 'on' : ''}`} aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`} aria-pressed={liked} onClick={(e) => { e.stopPropagation(); toggleLike(track); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>}
+        {/* One tap to like, right beside the song's menu, on phones too. */}
+        <button className={`icon-btn tt-act ${liked ? 'on' : ''}`} aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`} aria-pressed={liked} data-testid="row-like" onClick={(e) => { e.stopPropagation(); toggleLike(track); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>
         <button className="icon-btn tt-act" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={menu}><Icon name="more" size={18} /></button>
       </div>
     </div>
   );
 }
 
+/** Sorts songs on the page; "default" keeps the list's own order (a playlist's custom order, say). */
+export function sortTracks(list, key) {
+  const by = (f) => list.slice().sort((a, b) => { const x = f(a), y = f(b); return typeof x === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { sensitivity: 'base' }); });
+  const artist = (t) => (t.artists && t.artists.length ? t.artists : t.artist ? [t.artist] : []).map((a) => a.name).join(', ') || '\uffff';
+  switch (key) {
+    case 'reverse': return list.slice().reverse();
+    case 'title': return by((t) => t.title || '');
+    case 'artist': return by(artist);
+    case 'album': return by((t) => (t.album && t.album.title) || '\uffff');
+    case 'duration': return by((t) => t.duration_ms || 0);
+    default: return list;
+  }
+}
+
+/** The "Sort by" choice above a list of songs. */
+export function SortSelect({ value, onChange, defaultLabel = 'Custom order' }) {
+  return (
+    <label className="sort-select">
+      <Icon name="sort" size={16} />
+      <span className="sr-only">Sort songs by</span>
+      <select className="select" value={value} onChange={(e) => onChange(e.target.value)} data-testid="sort-select">
+        <option value="default">{defaultLabel}</option>
+        <option value="reverse">{defaultLabel}, reversed</option>
+        <option value="title">Title</option>
+        <option value="artist">Artist</option>
+        <option value="album">Album</option>
+        <option value="duration">Length</option>
+      </select>
+    </label>
+  );
+}
+
 export function gridTemplate(cols, narrow) {
-  return `${cols.map((c) => narrow && c === 'num' ? '44px' : narrow && c === 'duration' ? '44px' : COLS[c][1]).join(' ')} ${narrow ? '62px' : '84px'}`;
+  return `${cols.map((c) => narrow && c === 'num' ? '44px' : narrow && c === 'duration' ? '44px' : COLS[c][1]).join(' ')} ${narrow ? '80px' : '84px'}`;
 }
 
 export default function TrackTable({

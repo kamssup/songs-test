@@ -34,6 +34,18 @@ export function menuPosition(x, y, w, h, vw, vh, pad = 8) {
   return { left: Math.max(pad, Math.min(x, vw - w - pad)), top: Math.max(pad, Math.min(y, vh - h - pad)) };
 }
 
+/** Shares a song with the phone's share sheet, or copies a link where there is none. */
+export async function shareTrack(track) {
+  const names = (track.artists && track.artists.length ? track.artists : track.artist ? [track.artist] : []).map((a) => a.name).filter(Boolean).join(', ');
+  const url = `${window.location.origin}${track.album ? `/album/${track.album.id}` : '/'}`;
+  const text = names ? `${track.title} by ${names}` : track.title;
+  try {
+    if (navigator.share) { await navigator.share({ title: track.title, text, url }); return; }
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    toast('Link copied');
+  } catch (e) { if (e && e.name !== 'AbortError') toast('Could not share this song'); }
+}
+
 export function trackMenuItems(track, ctx = {}) {
   const user = authStore.get().user;
   const liked = isLiked(track);
@@ -41,6 +53,7 @@ export function trackMenuItems(track, ctx = {}) {
   const items = [
     { label: 'Play next', icon: 'queue', onClick: () => addToQueue([track], true) },
     { label: 'Add to queue', icon: 'list', onClick: () => addToQueue([track], false) },
+    { label: 'Go to queue', icon: 'queue', onClick: () => uiStore.set({ rightPanel: 'queue', npOpen: false, menu: null }) },
     { hr: true },
     { label: liked ? 'Remove from Liked Songs' : 'Save to Liked Songs', icon: liked ? 'heart-fill' : 'heart', onClick: () => toggleLike(track) },
     { label: 'Add to playlist…', icon: 'plus', onClick: () => openDialog('addToPlaylist', { tracks: [track] }) },
@@ -67,7 +80,8 @@ export function trackMenuItems(track, ctx = {}) {
       document.body.appendChild(a); a.click(); a.remove();
     } });
   }
-  items.push({ label: 'Track info', icon: 'info', onClick: () => openDialog('trackInfo', { track }) });
+  items.push({ label: 'Share', icon: 'external', onClick: () => shareTrack(track) });
+  items.push({ label: 'Song credits', icon: 'info', onClick: () => openDialog('trackInfo', { track }) });
   if (user && user.role === 'admin') items.push({ label: 'Edit in admin', icon: 'edit', onClick: () => go(`/admin/tracks?edit=${track.id}`) });
   return items;
 }

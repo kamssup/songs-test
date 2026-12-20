@@ -6,7 +6,7 @@ import { Async, Empty, ErrorState, SkeletonRows } from '../components/States';
 import { PageHeader, PlayButton, Shelf, Mosaic } from '../components/Cards';
 import Cover from '../components/Cover';
 import Icon from '../components/Icon';
-import TrackTable from '../components/TrackTable';
+import TrackTable, { SortSelect, sortTracks } from '../components/TrackTable';
 import { Confirm } from '../components/Modal';
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { playContext, playTracks, addToQueue, playerStore, shuffleTracks, shuffleContext } from '../player/sync';
@@ -142,6 +142,7 @@ function PlaylistView({ id }) {
   const state = useApi(`/api/playlists/${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
   const [order, setOrder] = useState(null);
+  const [sort, setSort] = useState('default');
   const d = state.data;
   useDocTitle(d?.playlist?.name);
   useEffect(() => { setOrder(null); }, [d]);
@@ -153,6 +154,7 @@ function PlaylistView({ id }) {
   const p = d.playlist || d;
   const mine = p.mine !== false;
   const canReorder = mine && !p.is_smart;
+  const sorted = sort === 'default' ? tracks : sortTracks(tracks, sort);
   const reload = () => { state.reload(); window.dispatchEvent(new CustomEvent('gs:library')); };
   const onReorder = async (from, to) => {
     if (from === to || from < 0 || to < 0 || from >= tracks.length || to >= tracks.length) return;
@@ -187,11 +189,19 @@ function PlaylistView({ id }) {
         </>} />
       <div className="page">
         {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : (
-          <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'playlist', id: p.id, title: p.name }}
-            reorderable={canReorder} onReorder={onReorder}
-            menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload,
-              moveUp: i > 0 ? () => onReorder(i, i - 1) : undefined,
-              moveDown: i < tracks.length - 1 ? () => onReorder(i, i + 1) : undefined }) : undefined} />
+          <>
+            {tracks.length > 1 && <div className="row" style={{ justifyContent: 'flex-end', margin: '0 0 8px' }}><SortSelect value={sort} onChange={setSort} defaultLabel="Custom order" /></div>}
+            {sort === 'default' ? (
+              <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'playlist', id: p.id, title: p.name }}
+                reorderable={canReorder} onReorder={onReorder}
+                menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload,
+                  moveUp: i > 0 ? () => onReorder(i, i - 1) : undefined,
+                  moveDown: i < tracks.length - 1 ? () => onReorder(i, i + 1) : undefined }) : undefined} />
+            ) : (
+              <TrackTable tracks={sorted} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={(i) => playTracks(sorted, i)}
+                menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload }) : undefined} />
+            )}
+          </>
         )}
       </div>
       {confirm && <Confirm title="Delete playlist?" message={`"${p.name}" will be permanently deleted.`} confirmLabel="Delete" danger onConfirm={remove} onClose={() => setConfirm(false)} />}
