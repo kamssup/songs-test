@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
@@ -64,10 +66,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val settings by graph.settings.values.collectAsState()
-            SongsTheme(settings.theme) { SongsRoot(this) }
+            SongsTheme(settings.theme) {
+                // The window behind the app (seen under the see-through navigation bar) takes the app's own colour.
+                val bg = com.abinaavk.songs.ui.LocalEcho.current.bg
+                androidx.compose.runtime.SideEffect { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg.toArgb())) }
+                SongsRoot(this)
+            }
         }
         handle(intent)
     }
+
+    /** While another device plays, the volume keys turn that device up or down instead of this phone. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (remoteVolumeKey(keyCode)) { graph.remoteVolumeKey(keyCode == KeyEvent.KEYCODE_VOLUME_UP); return true }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        remoteVolumeKey(keyCode) || super.onKeyUp(keyCode, event)
+
+    private fun remoteVolumeKey(code: Int) =
+        (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) && graph.player.sync?.remoteDevice() != null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -121,7 +140,8 @@ class MainActivity : ComponentActivity() {
             val code = JamCode.fromLink(data.toString())
             setIntent(Intent(this, MainActivity::class.java))
             if (code != null) pendingJam.value = code
-            else graph.toast("That Jam link doesn't look right. Ask for a new one, or type the code in Jam.")
+            else if (data.toString().contains("/jam")) graph.toast("That Jam link doesn't look right. Ask for a new one, or type the code in Jam.")
+            else graph.toast("Songs can't open that link here. It opens on the website.")
         }
     }
 

@@ -68,6 +68,8 @@ data class Track(
     val status: String? = null,
     /** Set on songs inside a playlist: the playlist entry (needed to remove or move it). */
     @Serializable(with = FlexibleStringSerializer::class) val entry_id: String? = null,
+    /** Changes when the song's audio files change; part of the stream address, so saved audio never mixes two files. */
+    val audio_v: String? = null,
 ) {
     /** "Artist, Other artist" as shown under a song title. */
     val artistNames: String
@@ -141,6 +143,9 @@ data class Playlist(
     val public: Boolean = false,
     val owner_id: Long? = null,
     val owner_name: String? = null,
+    val owner_avatar_id: Long? = null,
+    /** On a collaborative playlist: the owner and everyone who joined. */
+    val members: List<PlaylistMember> = emptyList(),
     val mine: Boolean = true,
     val track_count: Int = 0,
     val duration_ms: Long = 0,
@@ -208,6 +213,9 @@ data class HomeCard(
 data class Home(val greeting: String = "", val shelves: List<Shelf> = emptyList())
 
 @Serializable
+data class PlaylistMember(val id: Long = 0, val name: String = "", val avatar_id: Long? = null)
+
+@Serializable
 data class User(
     val id: Long = 0,
     val email: String = "",
@@ -247,6 +255,8 @@ data class AuthConfig(
     val android: AndroidRelease? = null,
     /** Years whose Wrapped an admin has opened (empty: Wrapped stays hidden). */
     val wrapped_years: List<Int> = emptyList(),
+    /** Smaller formats the server sends on request ("opus": its streaming copies); empty on older servers. */
+    val stream_formats: List<String> = emptyList(),
 )
 
 /** GET /api/version: one Songs version for the server, the website and the app. */

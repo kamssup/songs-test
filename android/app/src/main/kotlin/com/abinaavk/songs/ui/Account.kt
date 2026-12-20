@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -195,12 +196,7 @@ private fun NavRow(icon: ImageVector, title: String, hint: String, onClick: () -
 }
 
 @Composable
-fun Avatar(name: String, size: Int, modifier: Modifier = Modifier) {
-    val e = LocalEcho.current
-    Box(modifier.size(size.dp).clip(CircleShape).background(e.teal), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.42f).sp)
-    }
-}
+fun Avatar(name: String, size: Int, modifier: Modifier = Modifier, avatarId: Long? = null) = AvatarImage(name, avatarId, size, modifier)
 
 /** One of the three switches at the top of Settings. */
 @Composable
@@ -246,7 +242,7 @@ fun SettingsScreen() {
                 Modifier.fillMaxWidth().clickable { app.go("account") }.padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(u.display_name.ifBlank { u.email }, 52)
+                Avatar(u.display_name.ifBlank { u.email }, 52, avatarId = u.avatar_id)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = e.text,
@@ -383,8 +379,8 @@ private fun QualitySettings() {
     }
 }
 
-private data class Storage(val total: Long, val free: Long, val downloads: Long, val covers: Long) {
-    val other: Long get() = (total - free - downloads - covers).coerceAtLeast(0)
+private data class Storage(val total: Long, val free: Long, val downloads: Long, val played: Long, val covers: Long) {
+    val other: Long get() = (total - free - downloads - played - covers).coerceAtLeast(0)
 }
 
 @OptIn(ExperimentalCoilApi::class)
@@ -396,15 +392,16 @@ private fun DataSettings() {
     val e = LocalEcho.current
     val s by graph.settings.values.collectAsState()
     val saved by graph.downloads.songs.collectAsState()
+    val played by graph.downloads.played.collectAsState()
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     var storage by remember { mutableStateOf<Storage?>(null) }
-    LaunchedEffect(tick, saved.size) {
+    LaunchedEffect(tick, saved.size, played.size) {
         storage = withContext(Dispatchers.IO) {
             runCatching {
                 val st = StatFs(ctx.filesDir.path)
                 val covers = File(ctx.cacheDir, "covers").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-                Storage(st.totalBytes, st.availableBytes, graph.downloads.totalBytes(), covers)
+                Storage(st.totalBytes, st.availableBytes, graph.downloads.totalBytes(), graph.downloads.playedBytes(), covers)
             }.getOrNull()
         }
     }
@@ -415,14 +412,14 @@ private fun DataSettings() {
         Group("Data saver")
         SwitchRow(Icons.Rounded.DataSaverOn, "Data saver", "Streams at the lowest quality and downloads at Normal", s.dataSaver) { graph.settings.setDataSaver(it) }
         Group("Offline")
-        SwitchRow(Icons.Rounded.CloudOff, "Offline mode", "Plays only downloaded songs, even with a connection", s.offlineMode) { graph.settings.setOfflineMode(it) }
+        SwitchRow(Icons.Rounded.CloudOff, "Offline mode", "Plays only songs saved on this phone, even with a connection", s.offlineMode) { graph.settings.setOfflineMode(it) }
         Group("Downloads")
         SwitchRow(Icons.Rounded.SignalCellularAlt, "Download over mobile data", "When off, downloads wait for Wi-Fi", !s.wifiOnlyDownloads) { graph.settings.setWifiOnly(!it) }
         Group("Storage")
         storage?.let { st ->
             val total = st.total.coerceAtLeast(1).toFloat()
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(e.elev2)) {
-                for ((bytes, color) in listOf(st.other to otherColor, st.downloads to e.mustard, st.covers to e.teal)) {
+                for ((bytes, color) in listOf(st.other to otherColor, st.downloads to e.mustard, st.played to e.accent, st.covers to e.teal)) {
                     val f = bytes / total
                     if (f > 0.002f) Box(Modifier.fillMaxHeight().weight(f).background(color))
                 }
@@ -431,6 +428,7 @@ private fun DataSettings() {
             }
             for ((label, bytes, color) in listOf(
                 Triple("Other apps", st.other, otherColor), Triple("Songs downloads", st.downloads, e.mustard),
+                Triple("Songs played lately", st.played, e.accent),
                 Triple("Saved covers", st.covers, e.teal), Triple("Free", st.free, e.elev2),
             )) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -443,6 +441,10 @@ private fun DataSettings() {
         }
         SettingRow(Icons.Rounded.Delete, "Remove all downloads", "${Fmt.count(saved.values.count { it.done }, "song")} on this phone") {
             OutlinedButton(onClick = { removing = true }, enabled = saved.isNotEmpty()) { Text("Remove", color = e.text) }
+        }
+        SettingRow(Icons.Rounded.History, "Clear songs played lately",
+            "${Fmt.count(played.size, "song")} kept from playing, so they start at once and play offline. Up to 1 GB.") {
+            OutlinedButton(onClick = { graph.downloads.forgetPlayed(); graph.toast("Songs played lately cleared"); tick++ }, enabled = played.isNotEmpty()) { Text("Clear", color = e.text) }
         }
         SettingRow(Icons.Rounded.Image, "Space for saved covers", "Up to ${Fmt.bytes(coverMb.toLong() * 1024 * 1024)}. Takes effect next time Songs opens.")
         Slider(coverMb, { coverMb = it }, valueRange = 50f..2000f, onValueChangeFinished = { graph.settings.setCoverCacheMb(coverMb.toInt()) },
@@ -461,7 +463,7 @@ private fun DataSettings() {
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove all downloads?") },
-        text = { Text("Every downloaded song is deleted from this phone. They stay in your library to stream or download again.") },
+        text = { Text("Every downloaded song is deleted from this phone, and automatic downloads turn off so they don't come back. They stay in your library to stream or download again.") },
         confirmButton = { TextButton(onClick = { removing = false; graph.downloads.removeAll(); tick++ }) { Text("Remove all") } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
     )
@@ -622,7 +624,7 @@ fun AccountScreen() {
     val scope = rememberCoroutineScope()
     Page {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(u.display_name.ifBlank { u.email }, 96)
+            ProfilePictureEditor(u.display_name.ifBlank { u.email }, u.avatar_id)
             Spacer(Modifier.height(12.dp))
             Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.headlineSmall, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (u.isAdmin) Text("Admin", style = MaterialTheme.typography.labelMedium, color = e.mustard)

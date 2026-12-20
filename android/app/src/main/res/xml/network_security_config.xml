@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plain http is allowed because a Songs server can live on a home network (http://192.168.x.x:8004). -->
+<!-- The app talks only to https://songs.abinaavk.com, so plain http is refused. Test builds allow it (src/debug). -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

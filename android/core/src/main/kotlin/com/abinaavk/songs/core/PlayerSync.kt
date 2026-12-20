@@ -65,6 +65,8 @@ interface EngineEvents {
     /** The player started or stopped. external = paused by the phone (headphones out, a call, another app). */
     fun onPlayState(playing: Boolean, external: Boolean)
     fun onBuffering(buffering: Boolean)
+    /** The audio is heard (true) or not (paused, loading, ended). Used to count time listened. */
+    fun onAudible(audible: Boolean) {}
 }
 
 /** Tells the sync which songs are saved on this phone (for playing while offline). */
@@ -148,6 +150,24 @@ class PlayerSync(
     private var volumeScale = 1f
     private val known = HashMap<Long, Track>()
     private val logged = HashSet<String>()
+    private val meter = ListenMeter(clock)
+    private var audible = false
+    /** A play the meter closed on its own (the engine changed song before telling us); logPlay can still use it. */
+    private var healed: Listen? = null
+
+    /** Keeps the listening meter on the song the engine has and running only while it's heard. */
+    private fun meterTick() {
+        val id = engine.track?.id
+        if (meter.currentTrackId != id) meter.begin(id)?.let { healed = it }
+        if (audible) meter.run() else meter.stop()
+    }
+
+    /** Starts counting a new play of [track]; returns what the previous play was worth. */
+    private fun newPlay(track: Track?): Listen? {
+        val done = meter.begin(track?.id)
+        if (audible) meter.run()
+        return done
+    }
     private var localSeq = 0
     /** Commands go to the server one at a time, in the order they were made (fast taps must not overtake). */
     private val cmdLock = Mutex()
@@ -458,7 +478,8 @@ class PlayerSync(
             val justAdvanced = now - lastAdvanceAt < 4000
             if (et != null && justAdvanced && t.id == lastAdvancePrevId) return   // server has not caught up with our auto-advance
             if (et != null && now - engine.advancedAt < 4000 && t.id == et.id) return
-            if (et != null) logPlay(et, engine.position(), false)
+            val done = newPlay(t)
+            if (et != null) logPlay(et, done, false)
             engine.load(t, if (s.is_playing) expected else s.position_ms, s.is_playing)
             return
         }
@@ -518,7 +539,8 @@ class PlayerSync(
         val prev = from ?: lastTrackLogged
         lastAdvanceAt = clock()
         lastAdvancePrevId = prev?.id
-        if (prev != null) logPlay(prev, prev.duration_ms, true)
+        val done = newPlay(to.track)
+        if (prev != null) logPlay(prev, done, true)
         lastTrackLogged = to.track
         skips = 0
         if (ps.local) return
@@ -550,7 +572,8 @@ class PlayerSync(
     }
 
     override fun onEnded(track: Track) {
-        logPlay(track, track.duration_ms, true)
+        meter.stop()
+        logPlay(track, meter.current(), true)
         if (ps.sleep is SleepTimer.EndOfTrack) {
             set { it.copy(sleep = null) }
             if (ps.local) { setLocal { it.copy(is_playing = false, position_ms = track.duration_ms) }; return }
@@ -591,12 +614,17 @@ class PlayerSync(
 
     override fun onBuffering(buffering: Boolean) = set { it.copy(buffering = buffering) }
 
+    override fun onAudible(audible: Boolean) { this.audible = audible; meterTick() }
+
     // ------------------------------------------------------------------ history and reports
-    private fun logPlay(track: Track, ms: Long, completed: Boolean) {
-        if (!SyncMath.countsAsPlay(track, ms, completed)) return
+    /** Adds a play to history with the time really heard ([Listen]), once per play. */
+    private fun logPlay(track: Track, measured: Listen?, completed: Boolean) {
+        val played = measured?.takeIf { it.trackId == track.id } ?: healed?.takeIf { it.trackId == track.id } ?: return
+        healed = null
+        val ms = if (track.duration_ms > 0) minOf(played.ms, track.duration_ms) else played.ms
+        if (!SyncMath.countsAsPlay(track, played.ms)) return
         if (!recordPlays()) return
-        val key = "${track.id}:${clock() / 20000}"
-        if (!logged.add(key)) return
+        if (!logged.add("${track.id}:${played.occ}")) return
         if (logged.size > 500) logged.clear()
         scope.launch { runCatching { api.history(track.id, max(0, ms), completed) } }
     }
@@ -707,7 +735,29 @@ class PlayerSync(
             set { it.copy(devices = devices) }
             if (tgt == ps.deviceId && isActive) applyVolume(vol)
         }
-        scope.launch { cmd("volume", buildJsonObject { put("value", vol); put("target_device_id", tgt) }) }
+        // Volume keys pressed quickly send one change, with the last value.
+        volumeJob?.cancel()
+        volumeJob = scope.launch {
+            delay(120)
+            cmd("volume", buildJsonObject { put("value", vol); put("target_device_id", tgt) })
+        }
+    }
+    private var volumeJob: Job? = null
+
+    /** The device playing, when it isn't this phone and is connected: the hardware volume keys turn it up or down. */
+    fun remoteDevice(): Device? {
+        val s = ps.state ?: return null
+        if (ps.local || s.active_device_id == null || s.active_device_id == ps.deviceId) return null
+        return s.devices.firstOrNull { it.id == s.active_device_id && it.online }
+    }
+
+    /** Turns the playing device up or down by [delta] (out of 100). Returns that device and its new volume, or null
+     *  when this phone is the one playing. */
+    fun nudgeRemoteVolume(delta: Int): Pair<Device, Int>? {
+        val d = remoteDevice() ?: return null
+        val v = ((d.volume ?: ps.state?.volume ?: 60) + delta).coerceIn(0, 100)
+        setVolume(v, d.id)
+        return d to v
     }
 
     fun deviceVolume(): Int {
@@ -794,7 +844,7 @@ class PlayerSync(
     private fun startHere(track: Track?, target: String?) {
         val me = ps.deviceId
         if (track == null || me == null || target != me || ps.jam != null) return
-        engine.track?.let { if (it.id != track.id) logPlay(it, engine.position(), false) }
+        engine.track?.let { if (it.id != track.id) logPlay(it, newPlay(track), false) }
         pendingId = track.id
         pendingAt = clock()
         engine.load(track, 0, true)
@@ -951,7 +1001,7 @@ class PlayerSync(
         val dev = Device(me, ps.deviceName.ifBlank { defaultDeviceName }, deviceType, true, st.volume, true)
         // Offline, this phone plays on its own: it isn't in step with a Jam until it's back (then the Jam is read again).
         set { it.copy(local = true, deviceId = me, state = st.copy(devices = listOf(dev)), devices = listOf(dev), connected = false, ready = true, jam = null) }
-        say("You're offline. Downloaded songs keep playing on this phone.")
+        say("You're offline. Songs saved on this phone keep playing.")
         if (timers == null) startTimers()
         scheduleLeaveLocal()
     }
@@ -1037,21 +1087,24 @@ class PlayerSync(
         }
         return when (name) {
             "play" -> {
-                val asked = a.trackIds.mapNotNull { known[it] }
-                if (asked.isEmpty()) { say("You're offline. Open Downloads to play the songs saved on this phone."); return null }
-                val list = asked.filter { playable(it) }
-                if (list.isEmpty()) { say("That song isn't downloaded, so it can't play offline."); return null }
+                // Keep each song's place in the list as asked, so the picked occurrence plays even when songs
+                // before it (or duplicates of it) aren't on this phone.
+                val raw = a.trackIds.map { known[it] }
+                if (raw.all { it == null }) { say("You're offline. Play a downloaded song, or one you played lately."); return null }
+                val keep = raw.withIndex().filter { (_, t) -> t != null && playable(t) }
+                if (keep.isEmpty()) { say("That song isn't saved on this phone, so it can't play offline."); return null }
+                val list = keep.map { it.value!! }
+                val picked = (a.index ?: 0).coerceIn(0, raw.size - 1)
+                var i = keep.indexOfFirst { it.index >= picked }
+                val gone = i < 0 || keep[i].index != picked
+                if (i < 0) i = keep.size - 1
                 if (a.shuffle) {
-                    val first = a.index?.let { i -> max(0, list.indexOfFirst { it.id == asked.getOrNull(i)?.id }) } ?: list.indices.random()
+                    val first = if (a.index != null) i else list.indices.random()
                     val rest = list.filterIndexed { k, _ -> k != first }.shuffled()
                     val mixed = listOf(list[first]) + rest
                     setLocal { it.copy(queue = mixed.map(::entry), queue_index = 0, track = mixed[0], position_ms = 0, is_playing = true, shuffle = true, context = a.context) }
                 } else {
-                    // start at the asked song, or the next saved one after it
-                    val from = (a.index ?: 0).coerceIn(0, asked.size - 1)
-                    val want = (asked.drop(from) + asked.take(from)).first { playable(it) }
-                    val i = max(0, list.indexOfFirst { it.id == want.id })
-                    setLocal { it.copy(queue = list.map(::entry), queue_index = i, track = list[i], position_ms = a.positionMs ?: 0, is_playing = true, context = a.context) }
+                    setLocal { it.copy(queue = list.map(::entry), queue_index = i, track = list[i], position_ms = if (gone) 0 else a.positionMs ?: 0, is_playing = true, context = a.context) }
                 }
             }
             "pause" -> setLocal { it.copy(is_playing = false, position_ms = pos()) }
@@ -1075,7 +1128,7 @@ class PlayerSync(
             "repeat" -> setLocal { it.copy(repeat = a.repeat ?: "off") }
             "queue_add" -> {
                 val add = a.trackIds.mapNotNull { known[it] }.filter { playable(it) }.map(::entry)
-                if (add.isEmpty()) { say("Only downloaded songs can be queued while offline."); return null }
+                if (add.isEmpty()) { say("Only songs saved on this phone can be queued while offline."); return null }
                 val at = if (a.next) idx + 1 else q.size
                 setLocal { it.copy(queue = q.subList(0, at.coerceIn(0, q.size)) + add + q.subList(at.coerceIn(0, q.size), q.size)) }
             }

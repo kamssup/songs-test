@@ -60,6 +60,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.DownloadForOffline
@@ -136,6 +139,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -172,6 +179,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var newPlaylist by mutableStateOf(false)
     /** The profile drawer (opened from the avatar). */
     var drawerOpen by mutableStateOf(false)
+    /** Home's search field was tapped: the Search tab opens with its field ready to type in. */
+    var focusSearch by mutableStateOf(false)
     /** A sheet to open over the full player: lyrics, queue, devices or sleep. */
     var playerSheet by mutableStateOf<String?>(null)
     /** The Jam sheet (listen together), opened from the player, the profile menu or an invite link. */
@@ -444,6 +453,7 @@ private fun MainScaffold(activity: MainActivity) {
             PlaylistPicker(app)
             CreditsDialog(app)
             UpdatePermission(app)
+            RemoteVolumePill(app)
         }
         }
     }
@@ -464,7 +474,7 @@ private fun ProfileDrawer(app: AppUi) {
                 Modifier.fillMaxWidth().clickable { go("account") }.padding(horizontal = 20.dp, vertical = 14.dp).testTag("drawer-profile"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(u.display_name.ifBlank { u.email }, 52)
+                Avatar(u.display_name.ifBlank { u.email }, 52, avatarId = u.avatar_id)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -509,6 +519,8 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
 }
 
 /** Big screen titles beside the avatar on the tabs, and a back arrow with a title on the inner pages. */
+private val COLLECTION_ROUTES = listOf("album/", "artist/", "playlist/", "liked", "songs", "genre/", "mix/")
+
 @Composable
 private fun TopBar(app: AppUi) {
     val e = LocalEcho.current
@@ -518,6 +530,10 @@ private fun TopBar(app: AppUi) {
     val tab = if (root) TABS.firstOrNull { it.route == AppUi.tabOf(full) } else null
     val route = if (root) full else full.substringAfter('/')
     val canGoBack = !root && app.nav.previousBackStackEntry != null
+    // Song-list pages (playlists, albums, Liked Songs...) draw their own bar over the cover, so the page starts at the top.
+    if (!root && COLLECTION_ROUTES.any { route.startsWith(it) }) return
+    // Home has the website's header: the Songs logo and name, the profile picture, and the search field.
+    if (root && full.startsWith("home")) { HomeTopBar(app); return }
     val title = when {
         root && full.startsWith("home") -> greeting()
         root && full.startsWith("search") -> "Search"
@@ -550,11 +566,58 @@ private fun TopBar(app: AppUi) {
     }
 }
 
+/** Home's header, the same as the website's on a phone. */
 @Composable
-private fun AvatarMenu(app: AppUi) {
+private fun HomeTopBar(app: AppUi) {
+    val e = LocalEcho.current
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            SongsLogo(34.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Songs", color = e.text, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            AvatarMenu(app, 42)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp).height(50.dp).clip(CircleShape)
+                .border(2.dp, e.text.copy(alpha = 0.9f), CircleShape)
+                .clickable(onClickLabel = "Search your library") { app.focusSearch = true; app.tab("search") }
+                .testTag("home-search").padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, null, tint = e.muted, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("Search your library", color = e.muted, fontSize = 16.sp, maxLines = 1)
+        }
+    }
+}
+
+/** The Songs radio, drawn like the website's logo: outline in the text colour, the dial in the accent colour. */
+@Composable
+fun SongsLogo(size: androidx.compose.ui.unit.Dp) {
+    val e = LocalEcho.current
+    val parts = remember {
+        listOf(
+            "M11,12h26a8,8 0,0 1,8 8v14a8,8 0,0 1,-8 8h-26a8,8 0,0 1,-8 -8v-14a8,8 0,0 1,8 -8z",
+            "M28,22h11M28,27h11M28,32h7M14,12l14,-9",
+        ).map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() }
+    }
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val k = this.size.minDimension / 48f
+        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            val line = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            for (p in parts) drawPath(p, e.text, style = line)
+            drawCircle(e.mustard, radius = 7f, center = androidx.compose.ui.geometry.Offset(16f, 27f))
+            drawCircle(e.text, radius = 7f, center = androidx.compose.ui.geometry.Offset(16f, 27f), style = line)
+        }
+    }
+}
+
+@Composable
+private fun AvatarMenu(app: AppUi, sizeDp: Int = 36) {
     val user by app.graph.user.collectAsState()
-    Avatar((user?.display_name?.ifBlank { null } ?: user?.email ?: "?"), 36,
-        Modifier.clip(CircleShape).clickable { app.drawerOpen = true }.testTag("avatar"))
+    Avatar((user?.display_name?.ifBlank { null } ?: user?.email ?: "?"), sizeDp,
+        Modifier.clip(CircleShape).clickable { app.drawerOpen = true }.testTag("avatar"), avatarId = user?.avatar_id)
 }
 
 @Composable
@@ -594,9 +657,11 @@ private fun MiniPlayer(app: AppUi) {
     // the player's large cover loads while the mini player shows, so opening the player shows it at once
     val mctx = LocalContext.current
     LaunchedEffect(t.cover_id) { prefetchCovers(mctx, listOf(t.cover_id), 800) }
-    val bg = Brush.horizontalGradient(listOf(lerp(base, Color.Black, 0.28f), lerp(base, Color.Black, 0.55f)))
+    // A calm panel with a hint of the song's colour, so it sits well on any page's own colour.
+    val panel = if (e.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F4)
+    val bg = Brush.horizontalGradient(listOf(lerp(panel, base, if (e.dark) 0.22f else 0.14f), panel))
     Column(
-        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = base, spotColor = base)
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(8.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp)).background(bg)
             .clickable { app.playerOpen = true }.testTag("mini-player"),
     ) {
@@ -604,7 +669,7 @@ private fun MiniPlayer(app: AppUi) {
             Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 8.dp, color = t.color)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                Text(t.title, color = e.text, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val jam = ui.jam
                 if (jam != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("mini-jam")) {
@@ -612,7 +677,7 @@ private fun MiniPlayer(app: AppUi) {
                     Spacer(Modifier.width(4.dp))
                     Text("Jam · ${jam.code}", color = e.teal, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
                     val rest = if (other) ui.activeDevice?.name ?: "Another device" else artistLine(t)
-                    if (rest.isNotEmpty()) Text(" • $rest", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall,
+                    if (rest.isNotEmpty()) Text(" • $rest", color = e.muted, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else if (other) Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Devices, null, tint = e.teal, modifier = Modifier.size(14.dp))
@@ -620,18 +685,18 @@ private fun MiniPlayer(app: AppUi) {
                     Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     val line = artistLine(t)
-                    if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (line.isNotEmpty()) Text(line, color = e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             val liked = app.liked(t)
             IconButton(onClick = { app.like(t, !liked) }) {
                 Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
-                    tint = if (liked) e.accent else Color.White)
+                    tint = if (liked) e.accent else e.text)
             }
             if (ui.buffering && ui.isActive && s.is_playing) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp) }
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = e.text, strokeWidth = 2.5.dp) }
             } else IconButton(onClick = { sync.togglePlay() }) {
-                Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+                Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = e.text, modifier = Modifier.size(32.dp))
             }
         }
         MiniProgress(app, t.duration_ms)
@@ -641,10 +706,11 @@ private fun MiniPlayer(app: AppUi) {
 /** The thin progress line; only this redraws as the song plays. */
 @Composable
 private fun MiniProgress(app: AppUi, durationMs: Long) {
+    val e = LocalEcho.current
     val pos = rememberPosition(app)
     val f = (pos.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
-    Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Color.White))
+    Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(e.line)) {
+        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(e.text))
     }
 }
 
@@ -826,15 +892,16 @@ private fun UpdatePermission(app: AppUi) {
     )
 }
 
-/** Live position of the playing song, refreshed twice a second. Call it from the small part that shows it. */
+/** Live position of the playing song, refreshed every [everyMs] (twice a second by default; lyrics ask more often,
+ *  so the line changes on the beat). Call it from the small part that shows it. */
 @Composable
-fun rememberPosition(app: AppUi): Long {
+fun rememberPosition(app: AppUi, everyMs: Long = 500): Long {
     val ui by app.graph.player.ui.collectAsState()
     var pos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(ui.state, ui.isActive) {
+    LaunchedEffect(ui.state, ui.isActive, everyMs) {
         while (true) {
             pos = app.sync?.currentPosition() ?: SyncMath.livePosition(ui.state, System.currentTimeMillis(), ui.skewMs)
-            delay(500)
+            delay(if (ui.state?.is_playing == true) everyMs else 500)
         }
     }
     return pos
@@ -862,4 +929,40 @@ private fun Afterglow(app: AppUi) {
                 center = androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.08f), radius = size.width * 0.8f))
         },
     )
+}
+
+
+/** Shows the other device's volume for a moment while the phone's volume keys turn it up or down. */
+@Composable
+private fun RemoteVolumePill(app: AppUi) {
+    val e = LocalEcho.current
+    val rv by app.graph.remoteVolume.collectAsState()
+    var shown by remember { mutableStateOf<AppGraph.RemoteVolume?>(null) }
+    LaunchedEffect(rv) {
+        val v = rv ?: return@LaunchedEffect
+        shown = v
+        delay(1500)
+        if (shown == v) shown = null
+    }
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp), contentAlignment = Alignment.TopCenter) {
+        AnimatedVisibility(shown != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(200))) {
+            val v = shown ?: rv ?: return@AnimatedVisibility
+            Row(
+                Modifier.clip(RoundedCornerShape(24.dp)).background(e.elev2).padding(horizontal = 16.dp, vertical = 10.dp).widthIn(min = 220.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (v.volume == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, null, tint = e.teal, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(v.device, color = e.text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.width(160.dp).height(4.dp).clip(CircleShape).background(e.line)) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(v.volume / 100f).background(e.teal))
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("${v.volume}", color = e.muted, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
 }
