@@ -77,16 +77,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /** While another device plays, the volume keys turn that device up or down instead of this phone. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val code = event.keyCode
-        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (graph.player.sync?.remoteDevice() != null) {
-                if (event.action == KeyEvent.ACTION_DOWN) graph.remoteVolumeKey(code == KeyEvent.KEYCODE_VOLUME_UP)
-                return true
-            }
-        }
-        return super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (remoteVolumeKey(keyCode)) { graph.remoteVolumeKey(keyCode == KeyEvent.KEYCODE_VOLUME_UP); return true }
+        return super.onKeyDown(keyCode, event)
     }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        remoteVolumeKey(keyCode) || super.onKeyUp(keyCode, event)
+
+    private fun remoteVolumeKey(code: Int) =
+        (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) && graph.player.sync?.remoteDevice() != null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
