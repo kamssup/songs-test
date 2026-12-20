@@ -258,7 +258,9 @@ class AppGraph(val app: SongsApp) {
     fun onLibraryEvent(e: SyncEvent.Library) {
         when (e.kind) {
             "likes" -> if (!e.fromHere) {
-                if (e.trackId != null && e.liked != null) likes[e.trackId] = e.liked
+                val id = e.trackId
+                val liked = e.liked
+                if (id != null && liked != null) likes[id] = liked
                 libraryChangedSoon(600)
                 downloads.likesChanged()
             }

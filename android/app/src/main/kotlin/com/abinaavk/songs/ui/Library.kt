@@ -643,6 +643,7 @@ fun PlaylistScreen(id: Long) {
 @Composable
 fun LikedScreen() {
     val app = LocalApp.current
+    val e = LocalEcho.current
     val l = rememberLoad("liked") { app.graph.api.likes().items }
     var sort by rememberSaveable { mutableStateOf("default") }
     LoadBox(l) { all ->
