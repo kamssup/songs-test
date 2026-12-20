@@ -1,50 +1,63 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, useDocTitle } from '../lib/hooks';
-import { Async, SkeletonShelf, Empty } from '../components/States';
-import { Shelf } from '../components/Cards';
+import { Async, SkeletonShelf } from '../components/States';
+import { Shelf, itemInfo, Mosaic } from '../components/Cards';
 import Cover from '../components/Cover';
 import Icon from '../components/Icon';
-import { playContext, playTracks, shuffleContext } from '../player/sync';
 import { useStore } from '../lib/store';
 import { authStore } from '../lib/stores';
 
 const KINDS = [['all', 'All'], ['tracks', 'Songs'], ['albums', 'Albums'], ['mixes', 'Mixes'], ['playlists', 'Playlists'], ['artists', 'Artists']];
-const artistOf = (x) => (x == null ? '' : typeof x === 'string' ? x : x.name || '');
 
-/** The teal "on air" feature at the top of Home: the album you were last into, or the newest song. */
-function Feature({ greeting, shelves }) {
-  const album = shelves.find((s) => s.id === 'jump_back_in')?.items?.[0];
-  const fresh = shelves.find((s) => s.id === 'recently_added')?.items || [];
-  if (album) {
-    return (
-      <section className="feat home-feat" aria-labelledby="feat-title" data-testid="home-feature">
-        <div className="feat-art"><Cover id={album.cover_id} color={album.color} size={300} label={album.title} alt={`Cover of ${album.title}`} /></div>
-        <div className="ftext">
-          <p className="kicker" data-testid="greeting">{greeting}</p>
-          <h1 id="feat-title">{album.title}</h1>
-          <p>Pick up where you left off{artistOf(album.album_artist || album.artist) ? ` with ${artistOf(album.album_artist || album.artist)}` : ''}.</p>
-          <div className="feat-acts">
-            <button className="pill" onClick={() => playContext('album', album.id, 0, album.title)}><Icon name="play" size={18} /> Play album</button>
-            <Link className="pill ghost" to={`/album/${album.id}`}>Open</Link>
-          </div>
-        </div>
-      </section>
-    );
-  }
-  const t = fresh[0];
+/**
+ * The shortcuts at the top of Home, like the app's: Liked Songs and All songs first, then the playlists, mixes and
+ * albums you were last into. Up to eight, two to a row on phones and four on wide screens.
+ */
+export function quickPicks(shelves, max = 8) {
+  const out = [];
+  const seen = new Set();
+  const add = (kind, it) => {
+    const f = itemInfo(kind, it);
+    if (!f || !f.to || f.to === '#' || seen.has(f.to)) return;
+    seen.add(f.to);
+    out.push({ ...f, key: `${kind}:${f.to}` });
+  };
+  const of = (pred) => shelves.filter(pred).flatMap((s) => (s.items || []).map((it) => [s.kind, it]));
+  const liked = (it) => it.type === 'likes' || it.id === 'liked';
+  // Liked Songs and All songs lead, wherever the server put them.
+  of((s) => s.kind === 'playlists').filter(([, it]) => liked(it)).forEach(([k, it]) => add(k, it));
+  of((s) => s.kind === 'playlists').filter(([, it]) => it.type === 'library').forEach(([k, it]) => add(k, it));
+  of((s) => s.id === 'jump_back_in' || s.kind === 'mixes').forEach(([k, it]) => add(k, it));
+  of((s) => s.kind === 'playlists').forEach(([k, it]) => add(k, it));
+  of((s) => s.kind === 'albums').forEach(([k, it]) => add(k, it));
+  return out.slice(0, max);
+}
+
+function QuickTile({ f }) {
   return (
-    <section className="feat home-feat" aria-labelledby="feat-title" data-testid="home-feature">
-      <div className="feat-art">{t ? <Cover id={t.cover_id} color={t.color} size={300} label={t.album?.title || t.title} /> : <div className="cover cov-ph"><Icon name="radio" size="46%" /></div>}</div>
-      <div className="ftext">
-        <p className="kicker" data-testid="greeting">{greeting}</p>
-        <h1 id="feat-title">{t ? 'Fresh on the shelf' : 'Welcome to Songs'}</h1>
-        <p>{t ? `${t.title} by ${artistOf(t.artist)} is the newest song here.` : 'Your own little radio station. Add music to get it on air.'}</p>
-        <div className="feat-acts">
-          {t && <button className="pill" onClick={() => playTracks(fresh, 0)}><Icon name="play" size={18} /> Play what's new</button>}
-          {t && <button className="pill ghost" onClick={() => shuffleContext('library', 'all', 'All songs')}><Icon name="shuffle" size={18} /> Shuffle all</button>}
-        </div>
+    <div className="qtile" data-testid="quick-pick">
+      <div className="qtile-art">
+        {f.icon ? <div className="cover" style={{ background: `linear-gradient(135deg, ${f.color}, #ff5e7e)`, color: '#ffffff' }}><Icon name={f.icon} size="48%" /></div>
+          : f.covers && f.covers.length >= 4 ? <Mosaic ids={f.covers} /> : <Cover id={f.cover} color={f.color} round={f.round} size={96} label={f.title} />}
       </div>
+      <Link to={f.to} className="qtile-t ell2">{f.title}</Link>
+      {f.play && <button className="qtile-play" aria-label={`Play ${f.title}`} onClick={(e) => { e.preventDefault(); f.play(); }}><Icon name="play" size={16} /></button>}
+    </div>
+  );
+}
+
+/** No songs yet: a short card that says what to do, instead of a page-high empty state. */
+function Welcome({ admin }) {
+  return (
+    <section className="home-empty" data-testid="home-empty">
+      <div className="home-empty-art" aria-hidden="true"><Icon name="radio" size={30} /></div>
+      <div className="home-empty-t">
+        <h2>No songs here yet</h2>
+        <p className="muted">{admin ? 'Add songs and they show up here, in the app and in your other music apps.' : 'Songs show up here once they are published.'}</p>
+      </div>
+      {admin ? <Link className="btn btn-primary" to="/admin/add-songs">Add songs</Link>
+        : <Link className="btn" to="/contribute">Contribute a song</Link>}
     </section>
   );
 }
@@ -55,25 +68,26 @@ export default function Home() {
   const user = useStore(authStore, (s) => s.user);
   const [kind, setKind] = useState('all');
   return (
-    <div className="page">
+    <div className="page home">
       <Async state={state} skeleton={<><SkeletonShelf /><SkeletonShelf /></>}>
         {(d) => {
           const all = d.shelves || [];
           const kinds = KINDS.filter(([k]) => k === 'all' || all.some((x) => x.kind === k));
           const shelves = kind === 'all' ? all : all.filter((x) => x.kind === kind);
+          const picks = quickPicks(all);
+          const hasSongs = all.some((s) => s.kind !== 'playlists' && (s.items || []).length);
           return (
             <>
-              <Feature greeting={d.greeting || 'Welcome'} shelves={all} />
+              <h1 className="home-greet" data-testid="greeting">{d.greeting || 'Welcome'}</h1>
               {kinds.length > 2 && (
                 <div className="chips-row" role="group" aria-label="Show on home" data-testid="home-filter">
                   {kinds.map(([k, label]) => <button key={k} className={`sg ${kind === k ? 'on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>)}
                 </div>
               )}
-              {all.length === 0 && (
-                <Empty icon="album" title="Your library is empty">
-                  {user && user.role === 'admin' ? <>Upload some music in <Link to="/admin/upload">Admin</Link> to get started.</> : <>No music has been published yet. You can <Link to="/contribute">contribute a track</Link>.</>}
-                </Empty>
+              {kind === 'all' && picks.length > 0 && (
+                <div className="qgrid" data-testid="quick-picks">{picks.map((f) => <QuickTile key={f.key} f={f} />)}</div>
               )}
+              {!hasSongs && <Welcome admin={user && user.role === 'admin'} />}
               {shelves.map((s) => <Shelf key={s.id} id={s.id} title={s.title} kind={s.kind} items={s.items} scroll />)}
             </>
           );
