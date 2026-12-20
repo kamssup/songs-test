@@ -2,12 +2,13 @@
   "version": "1.6.0",
   "date": "2026-12-20",
   "whats_new": [
+    "Songs start as soon as you tap them, and Next skips at once.",
     "Covers load at once and stay saved, with a colour placeholder while a new one arrives.",
-    "A fuller song menu: share, song radio, start a Jam, go to queue, album and artist.",
-    "Sleep timer in the player.",
+    "Collaborative playlists: share an invite link and friends add songs with you.",
+    "A fuller song menu: share, song radio, start a Jam, go to queue, album and artist, sleep timer.",
     "Find, sort and select many songs in a playlist.",
-    "Library in a grid or a list, sorted the way you like.",
-    "Settings in clear sections, with quick switches and an About page.",
-    "Wrapped, your year in music, when the admin opens it."
+    "Library in a grid or a list, with filters and sorting.",
+    "Settings with quick switches and an About page that shows the version.",
+    "Wrapped, your year in music, once the admin opens it."
   ]
 }
