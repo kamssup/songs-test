@@ -13,6 +13,7 @@ from flask import Blueprint, Response, g, jsonify, request
 
 import addons
 import auth
+import bundled
 import children
 import core
 import downtify
@@ -230,7 +231,8 @@ def admin_downtify():
         left = sum(1 for f in root.rglob("*") if f.is_file() and f.suffix.lower() in workers.ALLOWED_EXT)
     return jsonify(available=downtify.env_allows(c) and bool(core.get_setting(d, "downtify_enabled")),
                    ready=bool(a and a.dt.ready), status=a.dt.view() if a else {"state": "off"},
-                   version=downtify.bundled_version(), waiting_files=left, imports=downtify.imports_out(d),
+                   version=downtify.bundled_version(), ytdlp=bundled.ytdlp_version(c), waiting_files=left,
+                   imports=downtify.imports_out(d),
                    log=children.log_tail(downtify.home(c) / "downtify.log", 30))
 
 
