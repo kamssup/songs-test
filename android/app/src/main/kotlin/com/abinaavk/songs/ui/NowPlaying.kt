@@ -156,6 +156,10 @@ fun NowPlaying(app: AppUi) {
     val s = ui.state
     val t = s?.track
     val sync = app.sync
+    // the next songs' large covers load ahead, so skipping shows the new cover at once
+    val pctx = LocalContext.current
+    val nextCovers = s?.queue?.drop(s.queue_index + 1)?.take(2)?.map { it.track.cover_id }
+    LaunchedEffect(nextCovers) { nextCovers?.let { prefetchCovers(pctx, it, 800) } }
     BackHandler { app.playerOpen = false }
     val sheet = app.playerSheet // lyrics | queue | devices | sleep
     fun openSheet(name: String?) { app.playerSheet = name }
@@ -210,7 +214,7 @@ fun NowPlaying(app: AppUi) {
             // Tap the cover for the lyrics (when the song has them).
             Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.fillMaxWidth().aspectRatio(1f).then(dragClose).shadow(24.dp, RoundedCornerShape(20.dp))
                 .clickable(enabled = t.has_lyrics, onClickLabel = "Show lyrics") { openSheet("lyrics") }.testTag("player-cover"),
-                size = if (settings.dataSaver) 500 else 900, corner = 20.dp)
+                size = if (settings.dataSaver) 300 else 800, corner = 20.dp, color = t.color)
             Spacer(Modifier.height(32.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -481,7 +485,7 @@ private fun NextUpCard(app: AppUi, s: PlayerState, color: Color, onOpen: () -> U
         }
         Spacer(Modifier.height(6.dp))
         for (q in next) Row(Modifier.fillMaxWidth().clickable { app.sync?.jumpTo(q.qid) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(q.track.cover_id, (q.track.album?.id ?: q.track.id).toString(), Modifier.size(40.dp), size = 120, corner = 8.dp)
+            Cover(q.track.cover_id, (q.track.album?.id ?: q.track.id).toString(), Modifier.size(40.dp), size = 120, corner = 8.dp, color = q.track.color)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(q.track.title, color = White, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)

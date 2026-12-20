@@ -7,6 +7,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.DragHandle
@@ -70,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -87,41 +93,72 @@ import kotlinx.coroutines.launch
 
 private val LIB_TABS = listOf("playlists" to "Playlists", "albums" to "Albums", "artists" to "Artists", "songs" to "Songs")
 
+/** One thing on a Library tab, drawn as a row (list view) or a tile (grid view). */
+private class LibEntry(val key: String, val title: String, val sub: String, val open: () -> Unit, val art: @Composable (Modifier) -> Unit)
+
+/** A small saved choice for this phone, like the Library's view or sort. */
+@Composable
+private fun rememberUiPref(key: String, default: String): androidx.compose.runtime.MutableState<String> {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
+    val state = remember(key) { mutableStateOf(prefs.getString(key, default) ?: default) }
+    LaunchedEffect(state.value) { prefs.edit().putString(key, state.value).apply() }
+    return state
+}
+
+@Composable
+private fun LibEntries(list: List<LibEntry>, grid: Boolean, header: (@Composable () -> Unit)? = null) {
+    if (grid) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp), Modifier.fillMaxSize().testTag("lib-grid"),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        if (header != null) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { header() }
+        items(list.size, key = { list[it].key }) { i -> val x = list[i]; SquareCard(x.title, x.sub, x.open, Modifier.fillMaxWidth()) { m -> x.art(m) } }
+    } else LazyColumn(Modifier.fillMaxSize().testTag("lib-list"), contentPadding = PaddingValues(vertical = 4.dp)) {
+        if (header != null) item { header() }
+        items(list, key = { it.key }) { x -> ListRow(x.title, x.sub, onClick = x.open) { m -> x.art(m) } }
+    }
+}
+
 @Composable
 fun LibraryScreen(initialTab: String?) {
     val app = LocalApp.current
+    val e = LocalEcho.current
     val online by app.graph.online.collectAsState()
     var tab by rememberSaveable { mutableStateOf(initialTab?.takeIf { t -> LIB_TABS.any { it.first == t } } ?: if (online) "playlists" else "songs") }
+    var view by rememberUiPref("lib.view", "list")
+    val grid = view == "grid" && tab != "songs"
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((k, label) in LIB_TABS) Pill(label, tab == k) { tab = k }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((k, label) in LIB_TABS) Pill(label, tab == k) { tab = k }
+            }
+            if (tab != "songs") IconButton(onClick = { view = if (grid) "list" else "grid" }, modifier = Modifier.testTag("lib-view")) {
+                Icon(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Show as a list" else "Show as a grid", tint = e.text)
+            }
         }
         when (tab) {
-            "playlists" -> PlaylistsTab()
+            "playlists" -> PlaylistsTab(grid)
             "albums" -> {
                 val l = rememberLoad("albums") { app.graph.api.albums(limit = 500, sort = "title").items }
                 LoadBox(l) { list ->
                     if (list.isEmpty()) EmptyState(Icons.Rounded.LibraryMusic, "No albums yet", "Albums show up here once songs are added.")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
-                        items(list, key = { it.id }) { a ->
-                            ListRow(a.title, listOfNotNull("Album", a.album_artist?.ifBlank { null } ?: a.artist?.name).joinToString(" • "), onClick = { app.go("album/${a.id}") }) {
-                                Cover(a.cover_id, a.id.toString(), it, size = 150, corner = 8.dp, label = a.title)
-                            }
+                    else LibEntries(list.map { a ->
+                        LibEntry("a${a.id}", a.title, listOfNotNull("Album", a.album_artist?.ifBlank { null } ?: a.artist?.name).joinToString(" • "), { app.go("album/${a.id}") }) {
+                            Cover(a.cover_id, a.id.toString(), it, size = 300, corner = 8.dp, label = a.title)
                         }
-                    }
+                    }, grid)
                 }
             }
             "artists" -> {
                 val l = rememberLoad("artists") { app.graph.api.artists(limit = 500).items }
                 LoadBox(l) { list ->
                     if (list.isEmpty()) EmptyState(Icons.Rounded.LibraryMusic, "No artists yet", "Artists show up here once songs are added.")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
-                        items(list, key = { it.id }) { a ->
-                            ListRow(a.name, "Artist", onClick = { app.go("artist/${a.id}") }) {
-                                Cover(a.image_id, "artist${a.id}", it, size = 150, corner = 100.dp, label = a.name)
-                            }
+                    else LibEntries(list.map { a ->
+                        LibEntry("r${a.id}", a.name, "Artist", { app.go("artist/${a.id}") }) {
+                            Cover(a.image_id, "artist${a.id}", it, size = 300, corner = 100.dp, label = a.name)
                         }
-                    }
+                    }, grid)
                 }
             }
             else -> if (online) AllSongsList(header = null) else OfflineSongs()
@@ -131,49 +168,83 @@ fun LibraryScreen(initialTab: String?) {
 }
 
 @Composable
-private fun PlaylistsTab() {
+private fun PlaylistsTab(grid: Boolean) {
     val app = LocalApp.current
     val e = LocalEcho.current
     val saved by app.graph.downloads.songs.collectAsState()
     val downloaded = remember(saved) { saved.values.count { it.done } }
     val l = rememberLoad("playlists") { app.graph.api.playlists() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
-        item(key = "liked") {
-            ListRow("Liked Songs", "Playlist", onClick = { app.go("liked") }) {
-                IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp)
-            }
-        }
-        item(key = "all") {
-            ListRow("All songs", "Every song on Songs", onClick = { app.go("songs") }) {
-                IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 8.dp)
-            }
-        }
-        item(key = "downloads") {
-            ListRow("Downloaded", Fmt.count(downloaded, "song") + " on this phone", onClick = { app.go("downloads") }) {
-                IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF3D8BFF)), it, corner = 8.dp)
-            }
-        }
-        items(l.value.orEmpty(), key = { it.id }) { p ->
-            ListRow(p.name, listOfNotNull(if (p.is_smart) "Smart playlist" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
-                onClick = { app.go("playlist/${p.id}") }) {
-                Cover(p.cover_id, "pl${p.id}", it, size = 150, corner = 8.dp, label = p.name)
-            }
-        }
-        (l.state as? Load.Err)?.let { err -> item { ErrorState(err.message, err.offline, l.reload) } }
+    var filter by rememberUiPref("lib.filter", "all")
+    var sort by rememberUiPref("lib.sort", "recent")
+    val all = l.value.orEmpty()
+    val shown = remember(all, filter, sort) {
+        all.filter { p -> when (filter) { "mine" -> p.mine; "collab" -> p.collaborative; else -> true } }
+            .let { ps -> when (sort) { "name" -> ps.sortedBy { it.name.lowercase() }; "creator" -> ps.sortedWith(compareBy({ !it.mine }, { it.owner_name.orEmpty().lowercase() }, { it.name.lowercase() })); else -> ps.sortedByDescending { it.updated_at } } }
     }
+    val entries = buildList {
+        if (filter == "all") {
+            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }) { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp) })
+            add(LibEntry("all", "All songs", "Every song on Songs", { app.go("songs") }) { IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 8.dp) })
+            add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF3D8BFF)), it, corner = 8.dp) })
+        }
+        for (p in shown) add(LibEntry("p${p.id}", p.name,
+            listOfNotNull(if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
+            { app.go("playlist/${p.id}") }) { Cover(p.cover_id, "pl${p.id}", it, size = 300, corner = 8.dp, label = p.name) })
+    }
+    val header: @Composable () -> Unit = {
+        Column {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = if (grid) 6.dp else 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((k, label) in listOf("all" to "All", "mine" to "By you", "collab" to "Collaborative")) Pill(label, filter == k) { filter = k }
+            }
+            Row(Modifier.padding(horizontal = if (grid) 0.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { open = true }, modifier = Modifier.testTag("lib-sort")) {
+                        Icon(Icons.AutoMirrored.Rounded.Sort, null, tint = e.text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text(when (sort) { "name" -> "Alphabetical"; "creator" -> "Creator"; else -> "Recents" }, color = e.text)
+                    }
+                    androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = e.panel) {
+                        for ((k, label) in listOf("recent" to "Recents", "name" to "Alphabetical", "creator" to "Creator"))
+                            androidx.compose.material3.DropdownMenuItem({ Text(label, color = e.text) }, { sort = k; open = false },
+                                trailingIcon = { if (sort == k) Icon(Icons.Rounded.Check, null, tint = e.mustard) })
+                    }
+                }
+            }
+            (l.state as? Load.Err)?.let { err -> ErrorState(err.message, err.offline, l.reload) }
+            if (filter != "all" && shown.isEmpty() && l.value != null) Text(if (filter == "mine") "You haven't made a playlist yet." else "No collaborative playlists yet. Open one of yours and tap the people button to invite friends.",
+                color = e.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+        }
+    }
+    LibEntries(entries, grid, header)
+}
+
+/** "My playlist #3": the next free default name, so a new playlist never starts nameless. */
+fun defaultPlaylistName(lists: List<com.abinaavk.songs.core.Playlist>): String {
+    val re = Regex("""My playlist #(\d+)""")
+    val used = lists.mapNotNull { re.matchEntire(it.name.trim())?.groupValues?.get(1)?.toIntOrNull() }
+    return "My playlist #${(used.maxOrNull() ?: 0) + 1}"
 }
 
 @Composable
 fun NewPlaylistDialog(onDone: () -> Unit) {
     val app = LocalApp.current
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    var typed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val n = defaultPlaylistName(runCatching { app.graph.api.playlists() }.getOrDefault(emptyList()))
+        // the default name is selected, so typing replaces it
+        if (!typed) name = androidx.compose.ui.text.input.TextFieldValue(n, androidx.compose.ui.text.TextRange(0, n.length))
+    }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text("New playlist") },
-        text = { OutlinedTextField(name, { name = it.take(100) }, label = { Text("Name") }, singleLine = true) },
+        text = { OutlinedTextField(name, { typed = true; name = it.copy(text = it.text.take(100)) }, label = { Text("Name") }, singleLine = true,
+            modifier = Modifier.focusRequester(focus).testTag("new-playlist-name")) },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
-                val n = name.trim(); onDone()
+            TextButton(onClick = {
+                val n = name.text.trim().ifBlank { "My playlist" }; onDone()
                 app.graph.scope.launch {
                     try { val p = app.graph.api.createPlaylist(n); app.graph.libraryChanged(); app.go("playlist/${p.id}") }
                     catch (e: ApiException) { app.graph.toast(e.message) }
@@ -479,7 +550,7 @@ private fun OrderEditor(app: AppUi, playlistId: Long, tracks: List<Track>, onDon
                         .padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 8.dp)
+                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 8.dp, color = t.color)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(t.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -517,6 +588,7 @@ fun AlbumScreen(id: Long) {
     val l = rememberLoad("album", id) { app.graph.api.album(id) }
     LoadBox(l) { d ->
         val tracks = d.tracks
+        PrefetchCovers(tracks)
         val ctx = PlayContext("album", id.toString(), d.album.title)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -573,34 +645,79 @@ fun PlaylistScreen(id: Long) {
     var deleting by remember { mutableStateOf(false) }
     var ordering by remember { mutableStateOf(false) }
     var sort by rememberSaveable(id) { mutableStateOf("default") }
+    var find by rememberSaveable(id) { mutableStateOf("") }
+    var selecting by rememberSaveable(id) { mutableStateOf(false) }
+    var picked by remember(id) { mutableStateOf(setOf<String>()) }
+    var inviting by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    BackHandler(enabled = selecting) { selecting = false; picked = emptySet() }
     LoadBox(l) { d ->
         val p = d.playlist
         val tracks = d.tracks
-        val shown = remember(tracks, sort) { sortTracks(tracks, sort) }
+        PrefetchCovers(tracks)
+        val q = find.trim().lowercase()
+        val found = remember(tracks, q) {
+            if (q.isEmpty()) tracks else tracks.filter { t -> listOf(t.title, artistLine(t), t.album?.title.orEmpty()).any { it.lowercase().contains(q) } }
+        }
+        val shown = remember(found, sort) { sortTracks(found, sort) }
         val ctx = PlayContext("playlist", id.toString(), p.name)
-        val canEdit = p.mine && !p.is_smart
+        // the owner, or someone who joined this collaborative playlist
+        val canEdit = p.can_edit_songs ?: (p.mine && !p.is_smart)
+        fun keyOf(t: com.abinaavk.songs.core.Track, i: Int) = t.entry_id ?: "i$i"
         if (ordering) { OrderEditor(app, id, tracks) { ordering = false; app.graph.libraryChanged() }; return@LoadBox }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader(p.name, summary(tracks, p.owner_name?.takeIf { !p.mine }), tracks,
                     { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
                     { MosaicCover(tracks.mapNotNull { it.cover_id }.distinct().take(4).let { c -> if (p.cover_id != null) listOf(p.cover_id!!) else c }, "pl$id", it, corner = 16.dp, label = p.name) },
-                    kicker = if (p.is_smart) "Smart playlist" else "Playlist",
+                    kicker = if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative playlist" else "Playlist",
                     autoKey = "playlist:$id",
                     actions = {
+                        if ((p.mine && !p.is_smart) || p.member) IconButton(onClick = { inviting = true }, modifier = Modifier.testTag("playlist-invite")) {
+                            Icon(Icons.Rounded.Groups, if (p.collaborative) "Invite people" else "Make collaborative")
+                        }
                         if (p.mine) {
                             IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename playlist") }
                             IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete playlist") }
                         }
+                        if (p.member) IconButton(onClick = { leaving = true }) { Icon(Icons.AutoMirrored.Rounded.Logout, "Leave playlist") }
                     })
                 if (!p.description.isNullOrBlank()) Text(p.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted, modifier = Modifier.padding(horizontal = 16.dp))
-                if (tracks.size > 1) SortRow(sort, "Custom order", { sort = it }, extra = {
-                    if (canEdit) TextButton(onClick = { sort = "default"; ordering = true }, modifier = Modifier.testTag("edit-order")) {
-                        Icon(Icons.Rounded.SwapVert, null, tint = LocalEcho.current.text, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Change order", color = LocalEcho.current.text)
-                    }
-                })
+                if (tracks.size > 1 && !selecting) {
+                    FindField(find, { find = it }, "Find in playlist", Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("playlist-find"))
+                    SortRow(sort, "Custom order", { sort = it }, extra = {
+                        if (canEdit && q.isEmpty()) TextButton(onClick = { sort = "default"; ordering = true }, modifier = Modifier.testTag("edit-order")) {
+                            Icon(Icons.Rounded.SwapVert, null, tint = LocalEcho.current.text, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Order", color = LocalEcho.current.text)
+                        }
+                        TextButton(onClick = { selecting = true }, modifier = Modifier.testTag("playlist-select")) {
+                            Icon(Icons.Rounded.Checklist, null, tint = LocalEcho.current.text, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Select", color = LocalEcho.current.text)
+                        }
+                    })
+                }
+                if (selecting) {
+                    val chosen = shown.filterIndexed { i, t -> keyOf(t, i) in picked }
+                    SelectBar(count = picked.size, allPicked = picked.size == shown.size,
+                        onAll = { picked = if (picked.size == shown.size) emptySet() else shown.mapIndexed { i, t -> keyOf(t, i) }.toSet() },
+                        onDone = { selecting = false; picked = emptySet() },
+                        actions = listOfNotNull(
+                            "Add to playlist" to { app.addToPlaylist = chosen },
+                            "Add to queue" to { app.sync?.addToQueue(chosen); app.graph.toast("Added ${chosen.size} songs to the queue") },
+                            if (canEdit) "Remove" to {
+                                app.graph.scope.launch {
+                                    try {
+                                        for (t in chosen) t.entry_id?.let { app.graph.api.removeFromPlaylist(id, it) }
+                                        app.graph.toast("Removed ${chosen.size} songs"); app.graph.libraryChanged()
+                                    } catch (e: ApiException) { app.graph.toast(e.message); app.graph.libraryChanged() }
+                                }
+                                picked = emptySet()
+                            } else null,
+                        ))
+                }
+                if (q.isNotEmpty() && found.isEmpty()) Text("No songs here match \"$find\".", color = LocalEcho.current.muted, modifier = Modifier.padding(16.dp))
             }
             if (tracks.isEmpty()) item { EmptyState(Icons.Rounded.LibraryMusic, "This playlist is empty", "Add songs from any song's menu.") }
             itemsIndexed(shown, key = { i, t -> "e${t.entry_id ?: i}" }) { i, t ->
@@ -609,9 +726,23 @@ fun PlaylistScreen(id: Long) {
                         try { app.graph.api.removeFromPlaylist(id, t.entry_id!!); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) }
                     }
                 }) else emptyList()
-                TrackRow(t, onClick = { playSorted(app, ctx, shown, tracks, sort, i) }, menuExtras = extras, modifier = Modifier.animateItem())
+                if (selecting) {
+                    val k = keyOf(t, i)
+                    SelectableRow(t, k in picked, { picked = if (k in picked) picked - k else picked + k }, Modifier.animateItem())
+                } else TrackRow(t, onClick = { if (q.isEmpty()) playSorted(app, ctx, shown, tracks, sort, i) else app.sync?.playTracks(shown, i) }, menuExtras = extras, modifier = Modifier.animateItem())
             }
         }
+        if (inviting) CollaborateDialog(app, p, onClose = { inviting = false }, onChanged = { app.graph.libraryChanged() })
+        if (leaving) AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text("Leave ${p.name}?") },
+            text = { Text("It leaves your library and you can't add songs to it any more, unless you're invited again.") },
+            confirmButton = { TextButton(onClick = {
+                leaving = false
+                app.graph.scope.launch { try { app.graph.api.leavePlaylist(id); app.graph.libraryChanged(); app.back() } catch (e: ApiException) { app.graph.toast(e.message) } }
+            }) { Text("Leave") } },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
+        )
         if (renaming) {
             var name by remember { mutableStateOf(p.name) }
             AlertDialog(
@@ -649,6 +780,7 @@ fun LikedScreen() {
     LoadBox(l) { all ->
         // Songs unliked on this phone leave the list at once.
         val tracks = all.filter { app.liked(it) }
+        PrefetchCovers(tracks)
         val shown = remember(tracks, sort) { sortTracks(tracks, sort) }
         val ctx = PlayContext("likes", "liked", "Liked Songs")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -687,6 +819,7 @@ fun GenreScreen(name: String) {
     LoadBox(l) { d ->
         val ctx = PlayContext("genre", name, d.name.ifBlank { name })
         val tracks = d.items
+        PrefetchCovers(tracks)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader(d.name.ifBlank { name }, summary(tracks), tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
@@ -703,6 +836,7 @@ fun MixScreen(id: String) {
     val l = rememberLoad("mix", id) { app.graph.api.mix(id) }
     val title = id.substringAfter(':').let { if (id.startsWith("decade:")) "${it}s Mix" else "$it Mix" }
     LoadBox(l) { tracks ->
+        PrefetchCovers(tracks)
         val ctx = PlayContext("mix", id, title)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {

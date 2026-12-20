@@ -92,6 +92,11 @@ import com.abinaavk.songs.core.Track
 import com.abinaavk.songs.graph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
 
 // ---------------------------------------------------------------------- loading
 sealed interface Load<out T> {
@@ -179,15 +184,46 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
  * tinted tile with a note instead of a blank box. Uses the light AsyncImage, which keeps long lists smooth.
  */
 @Composable
-fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 8.dp, label: String? = null) {
+fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 8.dp, label: String? = null,
+          color: String? = null) {
     val ctx = LocalContext.current
     val graph = ctx.graph
-    val request = remember(coverId, size) {
-        graph.api.coverUrl(coverId, size)?.let { ImageRequest.Builder(ctx).data(it).size(size).crossfade(120).build() }
+    val px = coverPx(size)
+    val request = remember(coverId, px) {
+        graph.api.coverUrl(coverId, px)?.let { coverRequest(ctx, it, px) }
     }
     Box(modifier.clip(RoundedCornerShape(corner)), contentAlignment = Alignment.Center) {
-        GeneratedArt(key, label, Modifier.fillMaxSize())
-        if (request != null) AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (request == null) GeneratedArt(key, label, Modifier.fillMaxSize())
+        else {
+            // while a cover arrives, its own main colour stands in (sent with the song), so nothing flashes
+            val bg = remember(color, key) { parseColor(color)?.let { lerp(it, Color.Black, 0.15f) } ?: lerp(hashColor(key), Color.Black, 0.35f) }
+            Box(Modifier.fillMaxSize().background(bg))
+            AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** Covers come in two sizes only (small for lists and grids, large for the player), so a cover shown on one screen
+ *  is already in memory and on disk for the next. */
+fun coverPx(size: Int): Int = if (size <= 300) 300 else 800
+
+private fun coverRequest(ctx: android.content.Context, url: String, px: Int) =
+    ImageRequest.Builder(ctx).data(url).size(px).memoryCacheKey(url).diskCacheKey(url).crossfade(100).build()
+
+/** Loads a song list's covers ahead (once per list), so they show as soon as their rows scroll into view. */
+@Composable
+fun PrefetchCovers(tracks: List<Track>) {
+    val ctx = LocalContext.current
+    LaunchedEffect(tracks) { prefetchCovers(ctx, tracks.map { it.cover_id }) }
+}
+
+/** Fetches covers ahead into the memory and disk caches, so a list's covers are ready as it scrolls into view. */
+fun prefetchCovers(ctx: android.content.Context, ids: List<Long?>, size: Int = 300, max: Int = 60) {
+    val api = ctx.graph.api
+    val loader = ctx.imageLoader
+    ids.asSequence().filterNotNull().distinct().take(max).forEach { id ->
+        val px = coverPx(size)
+        api.coverUrl(id, px)?.let { loader.enqueue(coverRequest(ctx, it, px)) }
     }
 }
 
@@ -257,7 +293,7 @@ fun rememberCoverColor(coverId: Long?, fallback: Color): Color {
     var found by remember(coverId) { mutableStateOf(coverId?.let { CoverColors.cache.get(it) }?.let { Color(it) }) }
     LaunchedEffect(coverId) {
         if (coverId == null || found != null) return@LaunchedEffect
-        val url = graph.api.coverUrl(coverId, 96) ?: return@LaunchedEffect
+        val url = graph.api.coverUrl(coverId, 300) ?: return@LaunchedEffect   // the list size: usually on disk already
         val result = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(64).allowHardware(false).build()) }.getOrNull()
         val bmp = (result?.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
         val argb = withContext(Dispatchers.Default) {
@@ -358,7 +394,7 @@ fun TrackRow(
         }
         if (showCover) {
             Box {
-                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 8.dp)
+                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 8.dp, color = track.color)
                 if (current && number == null) Box(Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                     Icon(if (playing) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
@@ -502,5 +538,54 @@ fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: 
         Spacer(Modifier.height(8.dp))
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = e.text)
         if (!subtitle.isNullOrBlank()) Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
+    }
+}
+
+// ---------------------------------------------------------------------- find and select (playlists, Liked Songs)
+/** A slim search field for finding songs inside a list. */
+@Composable
+fun FindField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    val e = LocalEcho.current
+    androidx.compose.material3.OutlinedTextField(
+        value = value, onValueChange = { onChange(it.take(100)) }, singleLine = true,
+        placeholder = { Text(hint, color = e.muted) },
+        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = e.muted) },
+        trailingIcon = { if (value.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear", tint = e.muted) } },
+        shape = RoundedCornerShape(24.dp),
+        textStyle = MaterialTheme.typography.bodyMedium,
+        modifier = modifier.fillMaxWidth().height(52.dp),
+    )
+}
+
+/** The bar above a list while songs are being picked: how many, select all, the actions, and Done. */
+@Composable
+fun SelectBar(count: Int, allPicked: Boolean, onAll: () -> Unit, onDone: () -> Unit, actions: List<Pair<String, () -> Unit>>) {
+    val e = LocalEcho.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("select-bar")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.TextButton(onClick = onAll) { Text(if (allPicked) "Select none" else "Select all", color = e.text) }
+            Text(if (count == 0) "Tap songs to select them" else "$count selected", color = e.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = onDone, modifier = Modifier.testTag("select-done")) { Text("Done", color = e.mustard) }
+        }
+        if (count > 0) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, run) in actions) androidx.compose.material3.OutlinedButton(onClick = run) { Text(label, color = e.text) }
+        }
+    }
+}
+
+/** A song row with a check box, for picking many songs. */
+@Composable
+fun SelectableRow(t: Track, checked: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val e = LocalEcho.current
+    Row(modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 6.dp).testTag("select-row"),
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onToggle() },
+            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = e.mustard))
+        Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(44.dp), size = 120, corner = 6.dp, color = t.color)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = e.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(artistLine(t), color = e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +103,19 @@ fun HomeScreen() {
     val downloaded = remember(saved) { saved.values.count { it.done } }
     val data = home.value
     val rows = remember(data) { data?.shelves?.mapNotNull { decode(it) }.orEmpty() }
+    // every cover Home shows, fetched ahead in one go
+    val hctx = LocalContext.current
+    LaunchedEffect(rows) {
+        prefetchCovers(hctx, rows.flatMap { r ->
+            when (r) {
+                is TrackShelf -> r.tracks.take(5).map { it.cover_id }
+                is AlbumShelf -> r.albums.map { it.cover_id }
+                is ArtistShelf -> r.artists.map { it.image_id }
+                is CardShelf -> r.cards.flatMap { c -> listOf(c.cover_id) + c.cover_ids }
+                else -> emptyList()
+            }
+        }, max = 120)
+    }
     LazyColumn(Modifier.fillMaxSize().testTag("home-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { UpdateBanner() }
         item { CompatBanner() }
