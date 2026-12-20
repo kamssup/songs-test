@@ -130,8 +130,26 @@ def _install_hooks(app: Flask):
 
 GETTING_READY = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="5"><title>Songs</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;
-background:#100E1F;color:#F3F0FF;font:16px system-ui,sans-serif;text-align:center}p{color:#A9A3C7;margin:.4em 0 0}</style></head>
-<body><main><h1>Songs is getting its website ready</h1><p>This takes a minute or two after an update. The page refreshes by itself.</p></main></body></html>"""
+background:#100E1F;color:#F3F0FF;font:16px system-ui,sans-serif;text-align:center;padding:0 1.2em}p{color:#A9A3C7;margin:.4em 0 0}</style></head>
+<body><main><h1>Songs is getting its website ready</h1><p>%s</p></main></body></html>"""
+
+
+def _getting_ready_page(c) -> str:
+    """The page shown until the first website build is done (only on the first start after installing or moving to
+    server-side builds; later updates keep showing the last build while the next one is made)."""
+    import html
+    import sitebuild
+    try:
+        st = sitebuild.status(c)
+    except Exception:   # noqa: BLE001 - this page must always show
+        st = {}
+    if st.get("state") in ("failed", "stopped") and st.get("error"):
+        msg = ("The website could not be built: " + html.escape(str(st["error"])) +
+               " Songs tries again by itself; the app and its API keep working meanwhile.")
+    else:
+        step = html.escape(str(st.get("step") or "")) if st.get("state") == "building" else ""
+        msg = "This takes a few minutes the first time. The page refreshes by itself." + (f" Now: {step}." if step else "")
+    return GETTING_READY % msg
 
 
 def _install_frontend(app: Flask, dist_for):
@@ -139,7 +157,8 @@ def _install_frontend(app: Flask, dist_for):
     def health():
         d = core.db()
         d.one("SELECT 1")
-        return jsonify(ok=True, version=core.VERSION, schema=core.current_version(d))
+        site = "ready" if dist_for() is not None else "building"
+        return jsonify(ok=True, version=core.VERSION, schema=core.current_version(d), site=site)
 
     @app.route("/api/<path:rest>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     def api_404(rest):
@@ -165,9 +184,12 @@ def _install_frontend(app: Flask, dist_for):
             raise ApiError(404, "not_found", "No such endpoint.")
         dist = dist_for()
         if dist is None and not os.environ.get("GSONGS_DIST"):
-            resp = make_response(GETTING_READY, 503)
+            # 200, not 503: Songs itself is up (the API and the Android app work), only the website is still being
+            # built. Deploy tools check this page, and a 503 here made them undo an update that was fine.
+            resp = make_response(_getting_ready_page(core.cfg()), 200)
             resp.headers["Cache-Control"] = "no-store"
             resp.headers["Retry-After"] = "5"
+            resp.headers["X-Songs-Site"] = "building"
             return resp
         index = dist / "index.html" if dist else None
         if index is None or not index.is_file():
