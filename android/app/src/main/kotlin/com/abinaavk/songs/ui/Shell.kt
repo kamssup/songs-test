@@ -142,6 +142,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -603,7 +604,7 @@ fun SongsLogo(size: androidx.compose.ui.unit.Dp) {
     }
     androidx.compose.foundation.Canvas(Modifier.size(size)) {
         val k = this.size.minDimension / 48f
-        androidx.compose.ui.graphics.drawscope.scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
             val line = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             for (p in parts) drawPath(p, e.text, style = line)
             drawCircle(e.mustard, radius = 7f, center = androidx.compose.ui.geometry.Offset(16f, 27f))
