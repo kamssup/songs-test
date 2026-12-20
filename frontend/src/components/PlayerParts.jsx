@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
-import { playerStore, togglePlay, next, prev, seekTo, toggleShuffle, cycleRepeat, setVolume, toggleMute, deviceVolume, currentPosition, isActive, setSleep } from '../player/sync';
+import { playerStore, togglePlay, next, prev, seekTo, seekBy, toggleShuffle, cycleRepeat, setVolume, toggleMute, deviceVolume, currentPosition, isActive, setSleep } from '../player/sync';
 import { getEngine } from '../player/engine';
 import { dur } from '../lib/fmt';
 import { useLiked, toggleLike } from '../lib/likes';
 import { openMenu } from './ContextMenu';
+import { jamStore, mayControl } from '../lib/jam';
+import { cachedBars, loadBars, playedBars } from '../lib/waveform';
 
 function usePositionState(interval = 250) {
   const [p, setP] = useState(0);
@@ -36,10 +38,12 @@ export function ArtistLinks({ track, onClick }) {
   return <>{artists.map((a, i) => <React.Fragment key={a.id}>{i > 0 && ', '}<Link to={`/artist/${a.id}`} onClick={onClick}>{a.name}</Link></React.Fragment>)}</>;
 }
 
-export function SeekBar({ light }) {
+export function SeekBar({ wave = false }) {
   const track = useStore(playerStore, (s) => s.state?.track);
+  const canSeek = useStore(jamStore, (j) => mayControl(j));
   const [pos, setPos] = usePositionState();
   const [scrub, setScrub] = useState(null);
+  const [bars, setBars] = useState(() => (wave && track ? cachedBars(track.id) : null));
   const input = useRef(null);
   const d = track?.duration_ms || 0;
   const v = scrub ?? pos;
@@ -58,32 +62,53 @@ export function SeekBar({ light }) {
     return () => el.removeEventListener('change', onChange);
   }, []);
   useEffect(() => { setScrub(null); }, [track?.id]);
+  useEffect(() => {
+    if (!wave || !track) { setBars(null); return undefined; }
+    let live = true;
+    setBars(cachedBars(track.id));
+    loadBars(track.id).then((b) => { if (live) setBars(b); });
+    return () => { live = false; };
+  }, [wave, track?.id]);
+  const shown = wave && bars && bars.length ? bars : null;
+  const played = shown ? playedBars(shown.length, d ? v / d : 0) : 0;
   return (
-    <div className="pl-seek">
+    <div className={`pl-seek ${shown ? 'wave' : ''}`}>
       <span className="time" aria-hidden="true">{dur(v)}</span>
-      <input ref={input} type="range" className="range" min={0} max={d || 1} step={250} value={Math.min(v, d || 1)} disabled={!track}
-        aria-label="Seek" aria-valuetext={`${dur(v)} of ${dur(d)}`} style={{ '--p': pct(v, d) }} data-testid="seek"
-        onChange={(e) => { if (e.nativeEvent.type === 'input') setScrub(Number(e.target.value)); }} onPointerCancel={() => setScrub(null)} />
+      <div className="seek-box">
+        {shown && (
+          <div className="wave-bars" aria-hidden="true" data-testid="waveform">
+            {shown.map((h, i) => <i key={i} className={i < played ? 'on' : ''} style={{ height: `${Math.max(8, h)}%` }} />)}
+          </div>
+        )}
+        <input ref={input} type="range" className="range" min={0} max={d || 1} step={250} value={Math.min(v, d || 1)} disabled={!track || !canSeek}
+          aria-label="Seek" aria-valuetext={`${dur(v)} of ${dur(d)}`} style={{ '--p': pct(v, d) }} data-testid="seek"
+          onChange={(e) => { if (e.nativeEvent.type === 'input') setScrub(Number(e.target.value)); }} onPointerCancel={() => setScrub(null)} />
+      </div>
       <span className="time" aria-hidden="true">{dur(d)}</span>
     </div>
   );
 }
 
-export function Transport({ big }) {
+export function Transport({ big, skip = true }) {
   const s = useStore(playerStore, (x) => x.state);
   const buffering = useStore(playerStore, (x) => x.buffering);
+  const jam = useStore(jamStore, (j) => j);
+  const ctl = mayControl(jam);
   const playing = !!s?.is_playing && !!s?.track;
   const repeat = s?.repeat || 'off';
+  const off = jam.active ? ' is off during a Jam' : '';
   return (
     <div className="pl-ctl">
-      <button className={`icon-btn ${s?.shuffle ? 'on' : ''}`} aria-label="Shuffle" aria-pressed={!!s?.shuffle} onClick={toggleShuffle} data-testid="shuffle"><Icon name="shuffle" /></button>
-      <button className="icon-btn" aria-label="Previous track" onClick={prev} disabled={!s?.track} data-testid="prev"><Icon name="prev" /></button>
+      <button className={`icon-btn ${s?.shuffle ? 'on' : ''}`} aria-label={`Shuffle${off}`} aria-pressed={!!s?.shuffle} onClick={toggleShuffle} disabled={jam.active} data-testid="shuffle"><Icon name="shuffle" /></button>
+      <button className="icon-btn" aria-label="Previous track" onClick={prev} disabled={!s?.track || !ctl} data-testid="prev"><Icon name="prev" /></button>
+      {skip && <button className="icon-btn skip10" aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => seekBy(-10000)} disabled={!s?.track || !ctl} data-testid="back10"><Icon name="back10" size={big ? 26 : 20} /></button>}
       <button className="pl-play" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay} disabled={!s?.track} data-testid="play-pause" style={big ? { width: 56, height: 56 } : undefined}>
         <Icon name={playing ? 'pause' : 'play'} size={big ? 26 : 18} />
         {buffering && playing && <span className="sr-only">Buffering</span>}
       </button>
-      <button className="icon-btn" aria-label="Next track" onClick={next} disabled={!s?.track} data-testid="next"><Icon name="next" /></button>
-      <button className={`icon-btn ${repeat !== 'off' ? 'on' : ''}`} aria-label={`Repeat: ${repeat}`} aria-pressed={repeat !== 'off'} onClick={cycleRepeat} data-testid="repeat"><Icon name={repeat === 'one' ? 'repeat1' : 'repeat'} /></button>
+      {skip && <button className="icon-btn skip10" aria-label="Forward 10 seconds" title="Forward 10 seconds" onClick={() => seekBy(10000)} disabled={!s?.track || !ctl} data-testid="fwd10"><Icon name="fwd10" size={big ? 26 : 20} /></button>}
+      <button className="icon-btn" aria-label="Next track" onClick={next} disabled={!s?.track || !ctl} data-testid="next"><Icon name="next" /></button>
+      <button className={`icon-btn ${repeat !== 'off' ? 'on' : ''}`} aria-label={`Repeat: ${repeat}${off}`} aria-pressed={repeat !== 'off'} onClick={cycleRepeat} disabled={jam.active} data-testid="repeat"><Icon name={repeat === 'one' ? 'repeat1' : 'repeat'} /></button>
     </div>
   );
 }

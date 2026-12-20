@@ -1,5 +1,8 @@
-import React from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useStore } from '../lib/store';
+import { settingsStore } from '../lib/stores';
+import { mergeRecent, rememberSearch, forgetSearch, clearSearches } from '../lib/recent';
 import { useApi, useDocTitle } from '../lib/hooks';
 import { qs, coverUrl } from '../lib/api';
 import { Async, SkeletonRows, Empty } from '../components/States';
@@ -45,14 +48,43 @@ function Browse() {
   );
 }
 
+function Recent() {
+  const list = useStore(settingsStore, (s) => mergeRecent(s.recentSearches, ''));
+  const nav = useNavigate();
+  if (!list.length) return null;
+  return (
+    <section aria-label="Recent searches" data-testid="recent-searches">
+      <div className="recent-h">
+        <h2>Recent searches</h2>
+        <button className="btn btn-ghost btn-sm" onClick={clearSearches} data-testid="recent-clear">Clear</button>
+      </div>
+      <ul className="recent-list">
+        {list.map((q) => (
+          <li key={q}>
+            <button className="recent-q" onClick={() => nav(`/search${qs({ q })}`)}><Icon name="clock" size={18} /><span className="ell">{q}</span></button>
+            <button className="icon-btn" aria-label={`Remove ${q} from recent searches`} onClick={() => forgetSearch(q)}><Icon name="close" size={18} /></button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function Search() {
   const [sp] = useSearchParams();
   const q = (sp.get('q') || '').trim();
   useDocTitle(q ? `Search: ${q}` : 'Search');
   const state = useApi(q ? `/api/search${qs({ q })}` : null);
+  // A search counts as "recent" once its results have been on screen for a moment (not every letter typed).
+  const loaded = !!(state && state.data);
+  useEffect(() => {
+    if (!q || !loaded) return undefined;
+    const t = setTimeout(() => rememberSearch(q), 1500);
+    return () => clearTimeout(t);
+  }, [q, loaded]);
   return (
     <div className="page">
-      {!q ? <Browse /> : (
+      {!q ? <><Recent /><Browse /></> : (
         <Async state={state} skeleton={<SkeletonRows />}>
           {(d) => {
             const songs = d.songs || [];

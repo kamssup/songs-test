@@ -11,6 +11,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.core.AuthConfig
 import com.abinaavk.songs.core.PersistentCookieJar
+import com.abinaavk.songs.core.RecentSearches
 import com.abinaavk.songs.core.SongsApi
 import com.abinaavk.songs.core.SongsJson
 import com.abinaavk.songs.core.SyncEvent
@@ -37,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateMapOf
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -131,6 +133,13 @@ class AppGraph(val app: SongsApp) {
         .stateIn(scope, SharingStarted.Eagerly, PlayingNow(null, false))
     val updater = Updater(app, this)
 
+    /** The waveform seek bar's bars for each song. */
+    val waveforms = Waveforms(app.cacheDir.resolve("waveforms")) { api }
+
+    private val _recentSearches = MutableStateFlow(loadRecentSearches())
+    /** Recent searches, newest first, shared with the website through the account's settings. */
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
     init {
         watchNetwork()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -209,7 +218,38 @@ class AppGraph(val app: SongsApp) {
         player.stop()
         cookies.clear()
         prefs.put(KEY_USER, null)
+        prefs.put(KEY_RECENT, null)
+        prefs.put(KEY_RECENT_DIRTY, null)
+        _recentSearches.value = emptyList()
         _user.value = null
+    }
+
+    // ------------------------------------------------------------------ recent searches
+    private fun loadRecentSearches(): List<String> = prefs.get(KEY_RECENT)
+        ?.let { runCatching { RecentSearches.fromJson(SongsJson.parseToJsonElement(it)) }.getOrNull() }.orEmpty()
+
+    fun addRecentSearch(query: String) = setRecentSearches(RecentSearches.add(_recentSearches.value, query))
+    fun removeRecentSearch(query: String) = setRecentSearches(RecentSearches.remove(_recentSearches.value, query))
+    fun clearRecentSearches() = setRecentSearches(emptyList())
+
+    private fun setRecentSearches(list: List<String>) {
+        if (list == _recentSearches.value) return
+        _recentSearches.value = list
+        prefs.put(KEY_RECENT, SongsJson.encodeToString(JsonArray.serializer(), RecentSearches.toJson(list)))
+        // Marked until the account has it, so a search made offline isn't replaced by the account's older list.
+        prefs.put(KEY_RECENT_DIRTY, "1")
+        scope.launch { pushRecentSearches() }
+    }
+
+    private suspend fun pushRecentSearches() {
+        if (_user.value == null) return
+        val list = _recentSearches.value
+        try {
+            api.patchSettings(mapOf(RecentSearches.KEY to RecentSearches.toJson(list)))
+            if (_recentSearches.value == list) prefs.put(KEY_RECENT_DIRTY, null)
+        } catch (e: ApiException) {
+            if (e.isAuth) sessionEnded()
+        }
     }
 
     /** Saves the Autoplay switch (shared with the website, and the server reads it). */
@@ -248,6 +288,14 @@ class AppGraph(val app: SongsApp) {
             autoplay = (s["autoplay"] as? JsonPrimitive)?.content?.let { it != "false" } ?: cur.autoplay,
             privateUntil = num("privateUntil")?.toLong() ?: cur.privateUntil,
         )
+        // Recent searches: the account's list, unless this phone has changes the account hasn't seen yet.
+        if (prefs.get(KEY_RECENT_DIRTY) != null) scope.launch { pushRecentSearches() }
+        else RecentSearches.fromJson(s[RecentSearches.KEY])?.let { list ->
+            if (list != _recentSearches.value) {
+                _recentSearches.value = list
+                prefs.put(KEY_RECENT, SongsJson.encodeToString(JsonArray.serializer(), RecentSearches.toJson(list)))
+            }
+        }
         lastShared = next   // so the watcher doesn't send these straight back
         if (next.fade != cur.fadeSeconds) settings.setFadeSeconds(next.fade)
         if (next.autoplay != cur.autoplay) settings.setAutoplay(next.autoplay)
@@ -291,6 +339,8 @@ class AppGraph(val app: SongsApp) {
     companion object {
         const val KEY_SERVER = "server.url"
         const val KEY_USER = "account.user"
+        const val KEY_RECENT = "search.recent"
+        const val KEY_RECENT_DIRTY = "search.recent.dirty"
         private val PLACEHOLDER = "https://songs.invalid/".toHttpUrl()
     }
 }

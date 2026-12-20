@@ -43,13 +43,22 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 - Settings: GET/PUT /api/settings (user settings blob)
 
 ## Realtime / player
-- GET /api/realtime?device_id=  SSE. events: `state` (full state), `devices` (list), `device_command` (targeted at that device), `toast`, `ping` every 10s.
+- GET /api/realtime?device_id=  SSE. events: `state` (full state), `devices` (list), `device_command` (targeted at that device), `toast`, `library` (live sync), `jam` (Jam info, below), `ping` every 10s.
 - POST /api/devices/register {id?,name,type} -> {device_id}; POST /api/devices/<id>/heartbeat {position_ms?,playing?}; PATCH /api/devices/<id> {name}; DELETE /api/devices/<id>
 - GET /api/player/state -> state:
   `{active_device_id,track:T|null,position_ms,server_ts,is_playing,volume(0-100),shuffle,repeat:'off'|'all'|'one',queue:[{qid,track:T,source}],queue_index,context:{type,id,title}|null,devices:[{id,name,type,online,volume,active}],version}`
 - POST /api/player/command {device_id(sender), cmd, target_device_id?, ...args}
   cmds: play {track_ids|context:{type,id},index?,position_ms?}, pause, resume, toggle, next, prev, seek {position_ms}, volume {value, target_device_id?}, shuffle {value}, repeat {value}, queue_add {track_ids,next:bool}, queue_remove {qid}, queue_move {qid,to_index}, queue_clear, transfer {target_device_id}, report {position_ms,is_playing,track_id,ended?} (sent by active device on progress/ended).
   The active device receives state events and plays; non-active devices act as remotes. Server computes live position from position_ms+server_ts. Active device with no heartbeat for 20s -> server pauses and sets active=null.
+
+## Jam (listen together, jam.py)
+- GET /api/jam -> `{active:false}` or `{active:true,code,link:"/jam/CODE",control:'host'|'everyone',host_user_id,you_are_host,can_control,members:[{id,name,host,online,you}],max_members,version}`
+- POST /api/jam {device_id} starts a Jam from your queue; POST /api/jam/join {device_id,code} (422 bad_code, 404 no_jam, 409 jam_full, 429); POST /api/jam/leave; POST /api/jam/control {control} (host only, 403 not_host).
+- While in a Jam, state.context is `{type:'jam',id:CODE,title:'Jam'}`; play/pause/seek/next/prev/queue_move/queue_clear need the host or control=everyone (403 not_host), shuffle/repeat answer 409 jam_mode, queue_add works for everyone, and a guest's play adds the chosen song to the Jam's queue. The `jam` SSE event carries the same info object for the receiving listener.
+- Invite page: GET /jam/<CODE> (website route).
+
+## Waveform
+- GET /api/tracks/<id>/waveform -> `{track_id,bars:[80 numbers 0..100]}` (cached a week), 404 no_waveform without ffmpeg or a file.
 
 ## Contribute (/contribute) — any signed-in user
 - POST /api/contribute (multipart: file + metadata JSON incl. rights) -> {submission_id, job_id}
