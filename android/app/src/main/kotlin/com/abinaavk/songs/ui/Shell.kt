@@ -13,6 +13,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -245,7 +247,11 @@ private fun MainScaffold(activity: MainActivity) {
     // The sign-in screen's keyboard could stay open over Home after signing in.
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) { focus.clearFocus(force = true); keyboard?.hide() }
+    LaunchedEffect(Unit) {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
+    }
     LaunchedEffect(Unit) {
         activity.askNotificationPermission()
         graph.refreshMe()

@@ -1,8 +1,8 @@
 {
-  "version_code": 4,
-  "version_name": "1.2.0",
+  "version_code": 3,
+  "version_name": "1.1.1",
   "min_version_code": 1,
-  "sha256": "21aaa58189e95a95b9251a7ac11b39e9faeda714db4d55b8183941464e6f6c76",
-  "size": 2949594,
-  "notes": "A new Settings with Data saver, Offline mode, Private session, fade between songs, mono audio, equalizer and storage; a profile menu; a heart beside every song; sorting; drag to reorder playlists; playlists that download new songs by themselves; a slimmer player with Next in queue and song credits; and cleaner names for downloads."
+  "sha256": "8e959dd4cc6fe5698b25019486c003307fab8c90a8efbca6eab3e13fc6bcf745",
+  "size": 2916822,
+  "notes": "Songs now always uses songs.abinaavk.com. If your phone still had the old address saved, you'll be asked to sign in once."
 }

@@ -103,8 +103,10 @@ fun LoginScreen(activity: MainActivity) {
         }
     }
 
+    val keyboardOnLogin = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun signIn() {
         error = null; busy = true
+        keyboardOnLogin?.hide()
         scope.launch {
             try {
                 val u = graph.api.login(email.trim(), password)
