@@ -206,12 +206,12 @@ class SmokeTest {
         compose.onNode(hasContentDescription("Devices") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         compose.waitUntilAtLeastOneExists(hasText("Connect"), 10_000)
         shot("05-devices")
-        device.pressBack()
+        pressBack()
         compose.waitForIdle()
         compose.onNodeWithTag("queue-btn").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Next up"), 10_000)
         shot("05b-queue")
-        device.pressBack()
+        pressBack()
         compose.waitForIdle()
 
         // Jam: start one from the player, see its code and the pill, then leave. The music keeps playing.
@@ -224,7 +224,7 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("jam-code") and hasText(JamCode.spaced(code)), 10_000)
         runBlocking { graph.api.jam() }.let { assertTrue("server has the Jam: $it", it.active && it.code == code && it.you_are_host) }
         shot("05d-jam")
-        device.pressBack()
+        pressBack()
         compose.waitUntilAtLeastOneExists(hasTestTag("jam-pill"), 10_000)
         shot("05e-player-jam")
         compose.onNodeWithTag("jam-pill").performClick()
@@ -294,10 +294,10 @@ class SmokeTest {
         // Back (the system gesture) goes one page back inside the tab, then Home.
         compose.onAllNodesWithText("Liked Songs").onFirst().performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("back"), 10_000)
-        device.pressBack()
+        pressBack()
         compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
         assertTrue("Back from Liked Songs opened from Library returns to Library", compose.onAllNodesWithTag("back").fetchSemanticsNodes().isEmpty())
-        device.pressBack()
+        pressBack()
         compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 10_000)
         // A page opened from Home stays in Home: another tab opens at its first page, and Back from there goes Home.
         compose.onNodeWithTag("home-list").performScrollToIndex(0)
@@ -305,8 +305,7 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("back"), 10_000)
         compose.onNodeWithTag("tab-search").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Browse all"), 10_000)
-        compose.waitForIdle()   // let the tab change finish, so Back isn't taken by the page still moving in
-        device.pressBack()
+        pressBack()
         compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
         assertTrue("Back from Search goes Home", compose.onAllNodesWithTag("back").fetchSemanticsNodes().isEmpty())
         // Settings opened in Library: Back walks back through Settings into Library.
@@ -318,14 +317,14 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasText("Playback"), 10_000)
         compose.onNodeWithText("Playback").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Fade between songs"), 10_000)
-        device.pressBack()
+        pressBack()
         compose.waitUntilAtLeastOneExists(hasText("Data saving and offline"), 10_000)
-        device.pressBack()
+        pressBack()
         compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
         // The drawer closes on Back without leaving the page.
         compose.onNodeWithTag("avatar").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("drawer-settings"), 10_000)
-        device.pressBack()
+        pressBack()
         compose.waitForIdle()
         Thread.sleep(600)
         assertTrue("Back closed the drawer and stayed in Library", compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isEmpty())
@@ -377,5 +376,13 @@ class SmokeTest {
         val sessions = device.executeShellCommand("dumpsys media_session")
         assertTrue("media session published", sessions.contains(ApplicationProvider.getApplicationContext<SongsApp>().packageName))
         assertTrue(runBlocking { graph.api.playerState() }.is_playing)
+    }
+
+    /** System Back once the screen has settled: a Back pressed while a page is still sliding in can be dropped. */
+    private fun pressBack() {
+        compose.waitForIdle()
+        device.waitForIdle()
+        device.pressBack()
+        compose.waitForIdle()
     }
 }
