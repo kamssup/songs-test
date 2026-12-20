@@ -1,13 +1,12 @@
 {
-  "version": "1.7.0",
-  "date": "2026-12-20",
+  "version": "1.7.1",
+  "date": "2026-12-21",
   "whats_new": [
-    "Pages open at once from what was saved last time, and work without a connection.",
-    "Songs you played lately and your playlists stay on the phone, and play offline.",
-    "Smaller audio that adjusts to your connection, so songs start faster on mobile data.",
-    "Control the volume of another device from here, also with your phone's volume buttons.",
-    "New playlist, album and Liked Songs pages with one row of actions.",
-    "Profile pictures: upload, crop and remove, shown everywhere.",
-    "Lyrics follow the song smoothly."
+    "Shuffle has three modes: Off, Shuffle and Smart Shuffle, which adds songs you may like. It also works in a Jam.",
+    "Shuffle spreads out artists and albums and never repeats a song.",
+    "The queue is in sections, with drag to move, swipe to remove and Clear queue.",
+    "Liked songs show a red heart.",
+    "A soft dot pattern behind every screen.",
+    "Downloads from before 1.7 stay with the account they belong to."
   ]
 }
