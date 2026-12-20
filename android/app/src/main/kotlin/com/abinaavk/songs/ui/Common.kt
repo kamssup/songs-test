@@ -92,6 +92,11 @@ import com.abinaavk.songs.core.Track
 import com.abinaavk.songs.graph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
 
 // ---------------------------------------------------------------------- loading
 sealed interface Load<out T> {
@@ -533,5 +538,54 @@ fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: 
         Spacer(Modifier.height(8.dp))
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = e.text)
         if (!subtitle.isNullOrBlank()) Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
+    }
+}
+
+// ---------------------------------------------------------------------- find and select (playlists, Liked Songs)
+/** A slim search field for finding songs inside a list. */
+@Composable
+fun FindField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    val e = LocalEcho.current
+    androidx.compose.material3.OutlinedTextField(
+        value = value, onValueChange = { onChange(it.take(100)) }, singleLine = true,
+        placeholder = { Text(hint, color = e.muted) },
+        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = e.muted) },
+        trailingIcon = { if (value.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear", tint = e.muted) } },
+        shape = RoundedCornerShape(24.dp),
+        textStyle = MaterialTheme.typography.bodyMedium,
+        modifier = modifier.fillMaxWidth().height(52.dp),
+    )
+}
+
+/** The bar above a list while songs are being picked: how many, select all, the actions, and Done. */
+@Composable
+fun SelectBar(count: Int, allPicked: Boolean, onAll: () -> Unit, onDone: () -> Unit, actions: List<Pair<String, () -> Unit>>) {
+    val e = LocalEcho.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("select-bar")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.TextButton(onClick = onAll) { Text(if (allPicked) "Select none" else "Select all", color = e.text) }
+            Text(if (count == 0) "Tap songs to select them" else "$count selected", color = e.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = onDone, modifier = Modifier.testTag("select-done")) { Text("Done", color = e.mustard) }
+        }
+        if (count > 0) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, run) in actions) androidx.compose.material3.OutlinedButton(onClick = run) { Text(label, color = e.text) }
+        }
+    }
+}
+
+/** A song row with a check box, for picking many songs. */
+@Composable
+fun SelectableRow(t: Track, checked: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val e = LocalEcho.current
+    Row(modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 6.dp).testTag("select-row"),
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onToggle() },
+            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = e.mustard))
+        Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(44.dp), size = 120, corner = 6.dp, color = t.color)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = e.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(artistLine(t), color = e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

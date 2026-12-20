@@ -259,7 +259,7 @@ def invite_preview(code):
         raise ApiError(404, "not_found", "That invite link doesn't work any more. Ask for a new one.")
     out = _pl_out(d, p, is_admin(), uid)
     joined = out["mine"] or out["member"]
-    return jsonify({k: out.get(k) for k in ("id", "name", "owner_name", "track_count", "cover_id", "member_count", "mine")}, joined=joined)
+    return jsonify({**{k: out.get(k) for k in ("id", "name", "owner_name", "track_count", "cover_id", "member_count", "mine")}, "joined": joined})
 
 
 @bp.post("/api/playlists/join")

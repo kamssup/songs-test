@@ -59,6 +59,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="songs.abinaavk.com" android:pathPrefix="/jam/" />
+                <!-- shared songs and collaborative playlist invites -->
+                <data android:scheme="https" android:host="songs.abinaavk.com" android:pathPrefix="/track/" />
+                <data android:scheme="https" android:host="songs.abinaavk.com" android:pathPrefix="/playlist/join/" />
             </intent-filter>
         </activity>
 

@@ -264,6 +264,10 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
         val items = el["tracks"] ?: el["items"] ?: return emptyList()
         return SongsJson.decodeFromJsonElement(ListSerializer(Track.serializer()), items)
     }
+    suspend fun radio(id: Long) = call("GET", "api/tracks/$id/radio", RadioResult.serializer())
+    suspend fun version() = call("GET", "api/version", VersionInfo.serializer())
+    /** Wrapped for a year as raw JSON (the screen reads what it needs); null when it isn't open. */
+    suspend fun wrapped(year: Int): JsonObject? = get("api/wrapped?year=$year") as? JsonObject
     suspend fun history(trackId: Long, msPlayed: Long, completed: Boolean) = send("POST", "api/history", buildJsonObject {
         put("track_id", trackId); put("ms_played", msPlayed); put("completed", completed)
     })
@@ -279,6 +283,14 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
         put("name", name); if (description != null) put("description", description)
     })
     suspend fun deletePlaylist(id: Long) = send("DELETE", "api/playlists/$id")
+    suspend fun createPlaylistWith(name: String, trackIds: List<Long>) = call("POST", "api/playlists", Playlist.serializer(), buildJsonObject {
+        put("name", name); put("track_ids", kotlinx.serialization.json.JsonArray(trackIds.map { JsonPrimitive(it) }))
+    })
+    suspend fun setCollaborative(id: Long, on: Boolean) = call("PATCH", "api/playlists/$id", Playlist.serializer(), buildJsonObject { put("collaborative", on) })
+    suspend fun newInvite(id: Long) = call("POST", "api/playlists/$id/invite", Playlist.serializer())
+    suspend fun invitePreview(code: String) = call("GET", "api/playlists/invite/${encPath(code)}", InvitePreview.serializer())
+    suspend fun joinPlaylist(code: String) = call("POST", "api/playlists/join", Playlist.serializer(), buildJsonObject { put("code", code) })
+    suspend fun leavePlaylist(id: Long) = send("POST", "api/playlists/$id/leave")
     suspend fun addToPlaylist(id: Long, trackIds: List<Long>) = send("POST", "api/playlists/$id/tracks", buildJsonObject {
         put("track_ids", kotlinx.serialization.json.JsonArray(trackIds.map { JsonPrimitive(it) }))
     })

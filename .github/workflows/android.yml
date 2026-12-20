@@ -10,9 +10,9 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "release.json", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["android/**", "routes/**", "*.py", "migrations/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "routes/**", "*.py", "migrations/**", "release.json", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -182,15 +182,16 @@ jobs:
           import hashlib, json, pathlib
           props = dict(l.split("=", 1) for l in pathlib.Path("android/app/version.properties").read_text().splitlines() if "=" in l and not l.startswith("#"))
           apk = pathlib.Path("android/release/songs.apk").read_bytes()
-          meta = {"version_code": int(props["versionCode"]), "version_name": props["versionName"].strip(),
+          rel = json.loads(pathlib.Path("release.json").read_text())
+          meta = {"version_code": int(props["versionCode"]), "version_name": str(rel["version"]).strip(),
                   "min_version_code": int(props.get("minSupportedVersionCode", "1")),
                   "sha256": hashlib.sha256(apk).hexdigest(), "size": len(apk),
-                  "notes": pathlib.Path("android/app/release-notes.txt").read_text().strip()}
+                  "notes": "\n".join("• " + x for x in rel.get("whats_new", [])) or pathlib.Path("android/app/release-notes.txt").read_text().strip()}
           pathlib.Path("android/release/latest.json").write_text(json.dumps(meta, indent=2) + "\n")
           print(meta)
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add android/release
-          git commit -m "Publish Songs for Android $(grep '^versionName=' android/app/version.properties | cut -d= -f2) to android/release"
+          git commit -m "Publish Songs for Android $(python3 -c "import json;print(json.load(open('release.json'))['version'])") to android/release"
           git push

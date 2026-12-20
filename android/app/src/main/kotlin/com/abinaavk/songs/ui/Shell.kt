@@ -2,6 +2,7 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.derivedStateOf
 
 import androidx.compose.animation.animateColorAsState
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Info
@@ -233,8 +235,18 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
         }
     }
 
+    /** Song radio: the song, then songs like it. */
+    fun startRadio(t: Track) {
+        graph.scope.launch {
+            val r = runCatching { graph.api.radio(t.id) }.getOrNull()
+            if (r == null || r.items.isEmpty()) { graph.toast("Couldn't start a radio for this song right now."); return@launch }
+            sync?.playTracks(r.items, 0)
+            graph.toast("Playing ${r.name}")
+        }
+    }
+
     fun share(t: Track) {
-        val link = t.album?.takeIf { it.id > 0 }?.let { graph.api.url("album/${it.id}").toString() } ?: graph.api.url("").toString()
+        val link = graph.api.url("track/${t.id}").toString()     // opens the song (the app, or the website)
         val text = listOf(t.title, artistLine(t)).filter { it.isNotBlank() }.joinToString(" by ") + "\n" + link
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         runCatching { activity.startActivity(Intent.createChooser(send, "Share song")) }
@@ -408,6 +420,7 @@ private fun MainScaffold(activity: MainActivity) {
                             Page { SettingsSection(it.arguments?.getString("section").orEmpty()) }
                         }
                         composable("$p/stats") { Page { StatsScreen() } }
+                        composable("$p/wrapped") { Page { WrappedScreen() } }
                         composable("$p/recent") { Page { RecentsScreen() } }
                     }
                 }
@@ -426,6 +439,7 @@ private fun MainScaffold(activity: MainActivity) {
             }
             JamSheet(app)
             JamJoinPrompt(app)
+            SharedLinkHandler(app)
             TrackMenuSheet(app)
             PlaylistPicker(app)
             CreditsDialog(app)
@@ -441,6 +455,7 @@ private fun ProfileDrawer(app: AppUi) {
     val e = LocalEcho.current
     val user by app.graph.user.collectAsState()
     val ui by app.graph.player.ui.collectAsState()
+    val cfg by app.graph.config.collectAsState()
     fun go(route: String) { app.drawerOpen = false; app.go(route) }
     ModalDrawerSheet(drawerContainerColor = e.panel, drawerContentColor = e.text, modifier = Modifier.width(310.dp)) {
         Spacer(Modifier.statusBarsPadding().height(12.dp))
@@ -460,6 +475,7 @@ private fun ProfileDrawer(app: AppUi) {
         }
         HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 6.dp))
         DrawerItem(Icons.Rounded.BarChart, "Listening stats") { go("stats") }
+        if (!cfg?.wrapped_years.isNullOrEmpty()) DrawerItem(Icons.Rounded.AutoAwesome, "Your ${cfg?.wrapped_years?.first()} Wrapped", Modifier.testTag("drawer-wrapped")) { go("wrapped") }
         DrawerItem(Icons.Rounded.History, "Recents") { go("recent") }
         DrawerItem(Icons.Rounded.DownloadForOffline, "Downloads") { go("downloads") }
         DrawerItem(Icons.Rounded.Groups, ui.jam?.let { "Jam · ${it.code}" } ?: "Jam: listen together", Modifier.testTag("drawer-jam")) {
@@ -511,6 +527,7 @@ private fun TopBar(app: AppUi) {
         route == "settings" -> "Settings"
         route == "account" -> "Account"
         route == "stats" -> "Your stats"
+        route == "wrapped" -> "Wrapped"
         route == "recent" -> "Recents"
         route.startsWith("settings/") -> SETTINGS_SECTIONS[back?.arguments?.getString("section")] ?: "Settings"
         else -> null
@@ -640,6 +657,7 @@ private fun TrackMenuSheet(app: AppUi) {
     val now by app.graph.nowPlaying.collectAsState()
     val s = saved[t.id]
     val isCurrent = now.trackId == t.id
+    val jamNow = app.graph.player.ui.collectAsState().value.jam
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(then: () -> Unit) {
@@ -660,6 +678,8 @@ private fun TrackMenuSheet(app: AppUi) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             val sync = app.sync
             val liked = app.liked(t)
+            // The same order as the website: what you do with the song, where it leads, then saving it.
+            SheetItem("Share", Icons.Rounded.Share) { close { app.share(t) } }
             SheetItem(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 tint = if (liked) e.accent else null) { close { app.like(t, !liked) } }
             SheetItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { close { app.addToPlaylist = listOf(t) } }
@@ -667,18 +687,21 @@ private fun TrackMenuSheet(app: AppUi) {
             SheetItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close { sync?.addToQueue(listOf(t), playNext = true) } }
             SheetItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t)) } }
             SheetItem("Go to queue", Icons.AutoMirrored.Rounded.List) { close { inPlayer("queue") } }
+            HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 4.dp))
+            t.album?.takeIf { it.id > 0 }?.let { a -> SheetItem("Go to album", Icons.Rounded.Album) { close { app.go("album/${a.id}") } } }
+            val artists = t.artists.ifEmpty { listOfNotNull(t.artist) }.filter { it.id > 0 }
+            for (a in artists.take(3)) SheetItem(if (artists.size > 1) "Go to ${a.name}" else "Go to artist", Icons.Rounded.Person) { close { app.go("artist/${a.id}") } }
+            SheetItem("Start song radio", Icons.Rounded.Radio) { close { app.startRadio(t) } }
+            if (jamNow == null) SheetItem("Start a Jam", Icons.Rounded.Groups) { close { app.jamOpen = true } }
+            if (isCurrent && t.has_lyrics) SheetItem("Lyrics", Icons.Rounded.Lyrics) { close { inPlayer("lyrics") } }
+            if (isCurrent) SheetItem("Sleep timer", Icons.Rounded.Bedtime) { close { inPlayer("sleep") } }
+            SheetItem("View song credits", Icons.Rounded.Info) { close { app.creditsTrack = t } }
+            HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 4.dp))
             when {
                 s?.done == true -> SheetItem("Remove download", Icons.Rounded.DownloadDone, tint = e.accent) { close { app.graph.downloads.remove(listOf(t.id)) } }
                 s?.pending == true -> SheetItem("Cancel download", Icons.Rounded.Downloading) { close { app.graph.downloads.remove(listOf(t.id)) } }
                 else -> SheetItem("Download", Icons.Rounded.Download) { close { app.graph.downloads.download(listOf(t)) } }
             }
-            SheetItem("Share", Icons.Rounded.Share) { close { app.share(t) } }
-            t.album?.takeIf { it.id > 0 }?.let { a -> SheetItem("Go to album", Icons.Rounded.Album) { close { app.go("album/${a.id}") } } }
-            val artists = t.artists.ifEmpty { listOfNotNull(t.artist) }.filter { it.id > 0 }
-            for (a in artists.take(3)) SheetItem("Go to ${a.name}", Icons.Rounded.Person) { close { app.go("artist/${a.id}") } }
-            if (isCurrent && t.has_lyrics) SheetItem("Lyrics", Icons.Rounded.Lyrics) { close { inPlayer("lyrics") } }
-            if (isCurrent) SheetItem("Sleep timer", Icons.Rounded.Bedtime) { close { inPlayer("sleep") } }
-            SheetItem("View song credits", Icons.Rounded.Info) { close { app.creditsTrack = t } }
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -739,7 +762,7 @@ private fun PlaylistPicker(app: AppUi) {
     val tracks = app.addToPlaylist ?: return
     val graph = app.graph
     val e = LocalEcho.current
-    val lists = rememberLoad("pick") { graph.api.playlists().filter { it.mine && !it.is_smart } }
+    val lists = rememberLoad("pick") { graph.api.playlists().filter { it.can_edit_songs ?: (it.mine && !it.is_smart) } }
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     fun add(p: Playlist) {
@@ -760,7 +783,7 @@ private fun PlaylistPicker(app: AppUi) {
             if (naming) OutlinedTextField(name, { name = it.take(100) }, label = { Text("Name") }, singleLine = true)
             else LoadBox(lists) { list ->
                 LazyColumn(Modifier.height(340.dp)) {
-                    item { SheetItem("New playlist", Icons.Rounded.Add) { naming = true } }
+                    item { SheetItem("New playlist", Icons.Rounded.Add) { name = defaultPlaylistName(list); naming = true } }
                     items(list, key = { it.id }) { p ->
                         ListRow(p.name, "${p.track_count} songs", onClick = { add(p) }) { m -> Cover(p.cover_id, "pl${p.id}", m, label = p.name) }
                     }

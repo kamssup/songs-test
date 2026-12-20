@@ -83,9 +83,13 @@ def test_collaborative_playlist(app, seeded):
     code = p["invite_code"]
     assert p["collaborative"] and code and p["member_count"] == 0
     assert friend.post("/api/playlists/join", json={"code": "NOPE"}).status_code == 404
+    pv = friend.get(f"/api/playlists/invite/{code}").get_json()
+    assert pv["name"] == "Road trip" and pv["joined"] is False and pv["track_count"] == 1
+    assert friend.get("/api/playlists/invite/NOPE").status_code == 404
     j = friend.post("/api/playlists/join", json={"code": code.lower()}).get_json()
     assert j["member"] and not j["mine"] and j["can_edit_songs"] and j["owner_name"]
     assert pid in [x["id"] for x in friend.get("/api/playlists").get_json()]
+    assert friend.get(f"/api/playlists/invite/{code}").get_json()["joined"] is True
 
     # the friend adds, moves and removes songs; renaming, sharing and deleting stay the owner's
     assert friend.post(f"/api/playlists/{pid}/tracks", json={"track_ids": [seeded.b, seeded.c]}).status_code == 201

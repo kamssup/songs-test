@@ -78,7 +78,7 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
           <Icon name="download" size={16} /><span className="dl-txt">{st.state === 'some' ? `${st.saved}/${st.total} saved` : 'Download'}</span>
         </button>
       )}
-      {(zip && canSave) || st.saved ? <button className="icon-btn" aria-label="More download options" aria-haspopup="menu" onClick={menu} data-testid="download-more"><Icon name="more" /></button> : null}
+      {(zip && canSave) || st.saved ? <button className="icon-btn" aria-label="More download options" aria-haspopup="menu" onClick={menu} data-testid="download-more"><Icon name="chevdown" /></button> : null}
     </span>
   );
 }
