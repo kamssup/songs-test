@@ -2,6 +2,8 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.animation.togetherWith
+
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Groups
@@ -180,7 +182,7 @@ fun NowPlaying(app: AppUi) {
     })
     val base = rememberCoverColor(t?.cover_id, parseColor(t?.color) ?: hashColor((t?.album?.id ?: t?.id ?: 0).toString()))
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player)).background(rememberDotMatrix())
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .clickable(enabled = false) {}.testTag("now-playing"),
     ) {
@@ -205,7 +207,7 @@ fun NowPlaying(app: AppUi) {
                     if (jam != null) {
                         Spacer(Modifier.height(2.dp))
                         JamPill(jam.code, onClick = { app.jamOpen = true })
-                    } else Text(s.context?.title ?: "Your queue", color = White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    } else Text(contextTitle(s), color = White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { openContext(app, s) })
                 }
                 IconButton(onClick = { app.trackMenu(t) }) { Icon(Icons.Rounded.MoreVert, "More", tint = White) }
@@ -313,7 +315,22 @@ fun NowPlaying(app: AppUi) {
     }
 }
 
-private fun contextLabel(s: PlayerState): String = when (s.context?.type) {
+/** Where the song playing now came from: Autoplay and songs added to the queue aren't part of the album or playlist. */
+private fun currentSource(s: PlayerState): String? = s.queue.getOrNull(s.queue_index)?.source
+
+private fun contextTitle(s: PlayerState): String = when (currentSource(s)) {
+    "autoplay" -> s.context?.title?.let { "Songs like $it" } ?: "Songs like what you played"
+    "queue" -> "Your queue"
+    else -> s.context?.title ?: "Your queue"
+}
+
+private fun contextLabel(s: PlayerState): String = when (currentSource(s)) {
+    "autoplay" -> "Autoplay"
+    "queue" -> "Playing from"
+    else -> contextKind(s)
+}
+
+private fun contextKind(s: PlayerState): String = when (s.context?.type) {
     "album" -> "Playing from album"
     "playlist" -> "Playing from playlist"
     "artist" -> "Playing from artist"
@@ -549,11 +566,18 @@ private fun LyricsCard(app: AppUi, t: Track, color: Color, onOpen: () -> Unit) {
 
 @Composable
 private fun LyricsPreview(app: AppUi, lines: List<LyricLine>) {
-    val pos = rememberPosition(app)
-    val active = Lrc.activeIndex(lines, pos).coerceAtLeast(0)
-    for (i in active until minOf(lines.size, active + 3)) {
-        Text(lines[i].text.ifBlank { "♪" }, color = if (i == active) White else Color.White.copy(alpha = 0.55f),
-            fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 3.dp))
+    val pos = rememberPosition(app, everyMs = 150)
+    val active = Lrc.activeIndex(lines, pos + 150).coerceAtLeast(0)
+    // the line before stays faint above, so the move to the next line reads as a step, not a jump
+    androidx.compose.animation.AnimatedContent(active, label = "lyrics",
+        transitionSpec = { (androidx.compose.animation.slideInVertically { it / 3 } + androidx.compose.animation.fadeIn()) togetherWith
+            (androidx.compose.animation.slideOutVertically { -it / 3 } + androidx.compose.animation.fadeOut()) }) { a ->
+        Column {
+            for (i in a until minOf(lines.size, a + 3)) {
+                Text(lines[i].text.ifBlank { "♪" }, color = if (i == a) White else Color.White.copy(alpha = 0.55f),
+                    fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 3.dp))
+            }
+        }
     }
 }
 
@@ -583,10 +607,15 @@ private fun LyricsSheet(app: AppUi, onClose: () -> Unit) {
 @Composable
 private fun SyncedLyrics(app: AppUi, lines: List<LyricLine>) {
     val e = LocalEcho.current
-    val pos = rememberPosition(app)
-    val active = Lrc.activeIndex(lines, pos)
+    val pos = rememberPosition(app, everyMs = 150)
+    val active = Lrc.activeIndex(lines, pos + 150)
     val list = rememberLazyListState()
-    LaunchedEffect(active) { if (active > 2) list.animateScrollToItem(active - 2) }
+    // Follows the song, keeping the line a third of the way down; a person scrolling takes over until they stop.
+    LaunchedEffect(active) {
+        if (active < 0 || list.isScrollInProgress) return@LaunchedEffect
+        val h = list.layoutInfo.viewportSize.height
+        list.animateScrollToItem(active, scrollOffset = -(h / 3))
+    }
     LazyColumn(Modifier.fillMaxWidth().height(480.dp), state = list, contentPadding = PaddingValues(20.dp)) {
         itemsIndexed(lines) { i, line ->
             Text(
@@ -732,6 +761,18 @@ private fun DeviceRow(app: AppUi, d: Device, onRename: () -> Unit, onClose: () -
         if (me) IconButton(onClick = onRename) { Icon(Icons.Rounded.Edit, "Rename this phone", tint = e.muted) }
         else if (active) Icon(Icons.Rounded.Check, "Playing here", tint = e.mustard)
     }
+    // Each connected device has its own volume, set from here like on the website.
+    if (!me && d.online) {
+        var vol by remember(d.id, d.volume) { mutableStateOf((d.volume ?: 60).toFloat()) }
+        Row(Modifier.padding(start = 64.dp, end = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = e.muted, modifier = Modifier.size(18.dp))
+            Slider(
+                vol, { vol = it; sync.setVolume(it.toInt(), d.id) }, valueRange = 0f..100f,
+                modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "Volume for ${d.name}" },
+                colors = SliderDefaults.colors(thumbColor = e.text, activeTrackColor = if (active) e.mustard else e.text, inactiveTrackColor = e.line),
+            )
+        }
+    }
 }
 
 private fun deviceIcon(type: String): ImageVector = when (type) {
@@ -755,5 +796,21 @@ private fun SleepSheet(app: AppUi, onClose: () -> Unit) {
         SheetItem("End of track", Icons.Rounded.Bedtime) { sync.setSleep(null, endOfTrack = true); onClose() }
         if (cur != null) SheetItem("Turn off", Icons.Rounded.Close) { sync.setSleep(null); onClose() }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+
+/** The website's fine dot pattern over the player's colour (6 dp apart, white at 5%), drawn from one small repeated tile. */
+@Composable
+private fun rememberDotMatrix(): Brush {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    return remember(density) {
+        val step = (6 * density).toInt().coerceAtLeast(4)
+        val tile = androidx.compose.ui.graphics.ImageBitmap(step, step)
+        val canvas = androidx.compose.ui.graphics.Canvas(tile)
+        val paint = androidx.compose.ui.graphics.Paint().apply { color = Color.White.copy(alpha = 0.05f); isAntiAlias = true }
+        canvas.drawCircle(androidx.compose.ui.geometry.Offset(step / 2f, step / 2f), density, paint)
+        androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(tile,
+            androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated))
     }
 }

@@ -27,6 +27,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.lifecycle.Lifecycle
@@ -83,6 +84,7 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         // Start a song once a second is buffered (the default waits for 2.5 s). After a stall, wait for 5 s before
         // going on, so a slow connection gives one short pause instead of stopping and starting every second. Keep up
         // to five minutes ahead, so most songs are loaded whole early and the next one is ready before this one ends.
+        .setBandwidthMeter(DefaultBandwidthMeter.getSingletonInstance(app))
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30_000, 300_000, 1_000, 5_000)
@@ -106,6 +108,18 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     private var jobs: List<Job> = emptyList()
 
     init {
+        // count stalls (playing, then waiting for data); each new song forgets one, so a good connection recovers
+        exo.addListener(object : Player.Listener {
+            private var last = Player.STATE_IDLE
+            override fun onPlaybackStateChanged(state: Int) {
+                if (last == Player.STATE_READY && state == Player.STATE_BUFFERING && exo.playWhenReady) recentStalls = (recentStalls + 1).coerceAtMost(4)
+                last = state
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (recentStalls > 0) recentStalls--
+                graph.downloads.refreshPlayed()   // the song before this one is now kept whole
+            }
+        })
         exo.skipSilenceEnabled = graph.settings.current.skipSilence
         graph.scope.launch {
             graph.settings.values.collect { v ->
@@ -168,12 +182,30 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         engine.stop()
     }
 
+    /** How fast songs have been arriving lately (ExoPlayer's own estimate), for choosing a quality. */
+    val bandwidth: DefaultBandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(app)
+
+    /** Stalls in the songs played lately; two or more pick the lighter quality for the next songs. */
+    @Volatile var recentStalls = 0
+
+    /**
+     * The quality to ask for. The chosen setting for Wi-Fi or mobile data, then lighter when the connection is slow:
+     * data saver, a measured speed under 400 kbps, or songs stalling lately all pick "low". With the server's
+     * streaming copies that is a 48 kbps Opus file, about a seventh of a 320 kbps MP3.
+     */
     fun quality(): String {
         val s = graph.settings.current
         if (s.dataSaver) return "low"
         val cm = app.getSystemService<ConnectivityManager>()
-        return if (cm?.isActiveNetworkMetered == true) s.cellQuality else s.wifiQuality
+        val chosen = if (cm?.isActiveNetworkMetered == true) s.cellQuality else s.wifiQuality
+        if (chosen == "original" || chosen == "low") return chosen
+        val est = bandwidth.bitrateEstimate
+        val slow = (est in 1 until 400_000) || recentStalls >= 2
+        return if (slow) "low" else chosen
     }
+
+    /** "opus" when the server makes small streaming copies: much less data for the same song. */
+    fun format(): String? = if (graph.config.value?.stream_formats?.contains("opus") == true) "opus" else null
 
     private fun mediaItem(track: Track, qid: String?): MediaItem {
         val api = graph.api
@@ -185,20 +217,55 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
             .setIsPlayable(true)
             .setIsBrowsable(false)
             .build()
-        return MediaItem.Builder()
+        val q = quality()
+        // A copy kept from an earlier play needs no data, and is the only way to play with no connection.
+        val uri = graph.downloads.playedUri(track.id, q, graph.online.value, track.audio_v) ?: api.streamUrl(track.id, q, format(), track.audio_v)
+        val b = MediaItem.Builder()
             .setMediaId("t${track.id}-q${qid ?: "x"}-${seq++}")
-            .setUri(api.streamUrl(track.id, quality()))
-            .setCustomCacheKey(cacheKey(track.id))
+            .setUri(uri)
+        // Only a finished download plays from the downloads store: a half-downloaded file is in another quality than
+        // the stream, and the two must never be joined in one song.
+        if (graph.downloads.isFullyDownloaded(track.id)) b.setCustomCacheKey(cacheKey(track.id))
+        return b
             .setMediaMetadata(meta)
             .setTag(Entry(track, qid))
             .build()
     }
     private var seq = 0L
 
-    /** Makes sure the media service (notification, lock screen) is running while this phone plays. */
+    /**
+     * Makes sure the media service (notification, lock screen) is running while this phone plays. When another device
+     * sends playback here while Songs is in the background, Android may refuse to start the service; playing without it
+     * would mean no controls and music the phone can cut off at any moment. So this phone pauses instead and shows a
+     * notification that opens Songs to play here.
+     */
     private fun ensureService() {
-        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        runCatching { app.startService(Intent(app, PlaybackService::class.java)) }
+        if (PlaybackService.running) return
+        val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val started = runCatching { app.startService(Intent(app, PlaybackService::class.java)) }.isSuccess
+        if (started || inFront) return
+        exo.pause()
+        sync?.pause()
+        askToOpen()
+    }
+
+    private fun askToOpen() {
+        val nm = app.getSystemService<android.app.NotificationManager>() ?: return
+        val open = android.app.PendingIntent.getActivity(
+            app, 7,
+            Intent(app, com.abinaavk.songs.MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(com.abinaavk.songs.MainActivity.EXTRA_OPEN_PLAYER, true),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = androidx.core.app.NotificationCompat.Builder(app, com.abinaavk.songs.SongsApp.CHANNEL_PLAYBACK)
+            .setSmallIcon(com.abinaavk.songs.R.drawable.ic_stat_songs)
+            .setContentTitle("Play on this phone?")
+            .setContentText("Another device sent music here. Open Songs to start it.")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { nm.notify(REMOTE_PLAY_NOTIFICATION, n) }
     }
 
     private fun deviceName(): String {
@@ -218,13 +285,21 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         private val MONO_OF_STEREO = ChannelMixingMatrix(2, 2, floatArrayOf(0.5f, 0.5f, 0.5f, 0.5f))
         private val ONE = ChannelMixingMatrix.create(1, 1)
 
+        /** n channels in, n out: unchanged, or (mono) every output the average of all inputs. */
+        private fun square(n: Int, mono: Boolean) = ChannelMixingMatrix(n, n, FloatArray(n * n) { i ->
+            if (mono) 1f / n else if (i / n == i % n) 1f else 0f
+        })
+
         private fun applyMono(mixer: ChannelMixingAudioProcessor, mono: Boolean) {
             mixer.putChannelMixingMatrix(ONE)
             mixer.putChannelMixingMatrix(if (mono) MONO_OF_STEREO else STEREO)
+            // Songs with more channels (5.1 and the like) need a matrix too, or the player refuses to play them.
+            for (n in 3..8) mixer.putChannelMixingMatrix(square(n, mono))
         }
 
         /** The cache key of a song, the same for every quality, so a download serves any stream URL. */
         fun cacheKey(trackId: Long) = "track-$trackId"
+        private const val REMOTE_PLAY_NOTIFICATION = 51
     }
 }
 
@@ -328,6 +403,10 @@ class ExoEngine(
             val t = track ?: return
             events?.onEnded(t)
         }
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        events?.onAudible(isPlaying)
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

@@ -23,6 +23,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         val holder = graph.player
         val open = PendingIntent.getActivity(
             this, 0,
@@ -49,8 +50,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        running = false
         session?.release()
         session = null
         super.onDestroy()
+    }
+
+    companion object {
+        /** Whether the media service is running: then it shows the notification and keeps playback alive by itself. */
+        @Volatile var running = false
+            private set
     }
 }

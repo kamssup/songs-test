@@ -25,6 +25,7 @@ class SongsApp : Application(), ImageLoaderFactory {
         if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_TRANSFERS, "Downloads", NotificationManager.IMPORTANCE_LOW))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_PLAYBACK, "Playing from another device", NotificationManager.IMPORTANCE_HIGH))
         }
     }
 
@@ -40,6 +41,7 @@ class SongsApp : Application(), ImageLoaderFactory {
     companion object {
         const val CHANNEL_TRANSFERS = "transfers"
         const val CHANNEL_UPDATES = "updates"
+        const val CHANNEL_PLAYBACK = "remote_play"
         lateinit var instance: SongsApp
             private set
     }

@@ -3,6 +3,7 @@ package com.abinaavk.songs.download
 import android.app.Notification
 import android.net.Uri
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -52,9 +53,96 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     private val db = StandaloneDatabaseProvider(app)
     val cache = SimpleCache(File(app.filesDir, "downloads"), NoOpCacheEvictor(), db)
 
-    /** Songs streamed lately, kept in the app's cache folder (the phone may clear it) up to 300 MB, so a song played
-     *  again, and the next song that was buffered ahead, start at once. Downloads stay in [cache]. */
-    val streamCache = SimpleCache(File(app.cacheDir, "stream"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), db)
+    /** Songs streamed lately, kept on the phone up to 1 GB (the oldest go first), so a song played again starts at
+     *  once with no data and plays with no connection. Downloads stay in [cache], which is never trimmed. */
+    val streamCache = SimpleCache(File(app.filesDir, "played"), LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024), db)
+
+    init {
+        // 1.6 kept played songs in the cache folder, which Android may empty; they now live with the app's files.
+        runCatching { File(app.cacheDir, "stream").takeIf { it.exists() }?.let { SimpleCache.delete(it, null); it.deleteRecursively() } }
+    }
+
+    private val _played = MutableStateFlow<Map<Long, String>>(emptyMap())
+    /** Songs played whole lately and kept on the phone, by id, with the address they were kept under. They play
+     *  with no connection, just like downloads. */
+    val played: StateFlow<Map<Long, String>> = _played.asStateFlow()
+
+    /** Looks through the played-songs store for songs kept whole. Cheap: it reads the store's index, not the files. */
+    fun refreshPlayed() {
+        graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val out = HashMap<Long, Pair<Int, String>>()
+            runCatching {
+                for (key in streamCache.keys) {
+                    val uri = key.removePrefix("stream:")
+                    val m = PLAYED_RE.find(uri) ?: continue
+                    val id = m.groupValues[1].toLongOrNull() ?: continue
+                    val len = ContentMetadata.getContentLength(streamCache.getContentMetadata(key))
+                    if (len <= 0 || streamCache.getCachedBytes(key, 0, len) < len) continue
+                    val rank = qualityRank(Uri.parse(uri).getQueryParameter("quality"))
+                    if ((out[id]?.first ?: -1) < rank) out[id] = rank to uri
+                }
+            }
+            _played.value = out.mapValues { it.value.second }
+        }
+    }
+
+    /** The address of a kept copy of this song to play from: any copy when there's no connection, otherwise one at
+     *  least as good as [quality]. Null streams it from the server. */
+    fun playedUri(trackId: Long, quality: String, online: Boolean, version: String? = null): String? {
+        val uri = _played.value[trackId] ?: return null
+        if (!online) return uri
+        val u = Uri.parse(uri)
+        if (version != null && u.getQueryParameter("v") != version) return null    // the song's file changed since
+        return uri.takeIf { qualityRank(u.getQueryParameter("quality")) >= qualityRank(quality) }
+    }
+
+    /** A download that finished; only those play from the downloads store. */
+    fun isFullyDownloaded(trackId: Long): Boolean = _songs.value[trackId]?.done == true
+
+    /**
+     * Downloads belong to the account that made them. When someone else signs in on this phone, the last account's
+     * downloads (which can include songs only that account may hear) are removed; the same account signing back in
+     * keeps them. Returns true when another account's downloads were removed.
+     */
+    fun claimFor(userId: Long): Boolean {
+        val owner = graph.prefs.get(KEY_OWNER)?.toLongOrNull()
+        graph.prefs.put(KEY_OWNER, userId.toString())
+        if (owner == null || owner == userId) return false
+        _auto.value = emptySet()
+        graph.prefs.put(KEY_AUTO, null)
+        val had = _songs.value.isNotEmpty()
+        if (had) removeAll()
+        forgetPlayed()
+        return had
+    }
+
+    /** On sign-out: nothing downloads by itself until someone signs in again. The downloads stay for that account. */
+    fun signedOut() {
+        _auto.value = emptySet()
+        graph.prefs.put(KEY_AUTO_PAUSED, graph.prefs.get(KEY_AUTO))
+        graph.prefs.put(KEY_AUTO, null)
+        forgetPlayed()
+    }
+
+    /** The same account signed back in: its automatic downloads carry on. */
+    fun resumeAuto() {
+        val paused = graph.prefs.get(KEY_AUTO_PAUSED) ?: return
+        graph.prefs.put(KEY_AUTO_PAUSED, null)
+        if (_auto.value.isNotEmpty()) return
+        _auto.value = paused.split(',').filter { it.isNotBlank() }.toSet()
+        graph.prefs.put(KEY_AUTO, paused)
+    }
+
+    /** Forgets the songs kept from playing (on sign-out: they belong to that account). */
+    fun forgetPlayed() {
+        _played.value = emptyMap()
+        graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { for (key in streamCache.keys.toList()) streamCache.removeResource(key) }
+        }
+    }
+
+    /** Whether the song plays without a connection: downloaded, or played whole lately. */
+    fun onPhone(trackId: Long): Boolean = isDownloaded(trackId)
 
     val manager: DownloadManager by lazy {
         DownloadManager(app, db, cache, OkHttpDataSource.Factory(graph.http), Executors.newFixedThreadPool(2)).apply {
@@ -107,9 +195,8 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
         if (ids.isEmpty()) return
         graph.scope.launch {
             val out = HashMap(fresh)
-            for (id in ids.take(500)) {
-                runCatching { graph.api.track(id) }.getOrNull()?.let { out[id] = it }
-            }
+            // one request per 500 songs (1.6 asked once per song, at every start)
+            runCatching { graph.api.tracksByIds(ids) }.getOrNull()?.forEach { out[it.id] = it }
             out.keys.retainAll(ids.toSet())
             fresh = out
             graph.prefs.put(KEY_FRESH, SongsJson.encodeToString(MapSerializer(Long.serializer(), Track.serializer()), out))
@@ -119,7 +206,8 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
 
     private fun requirementsFor(wifiOnly: Boolean) = Requirements(if (wifiOnly) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
 
-    override fun isDownloaded(trackId: Long): Boolean = _songs.value[trackId]?.done == true
+    /** Playable with no connection: downloaded, or played whole lately and still kept. */
+    override fun isDownloaded(trackId: Long): Boolean = _songs.value[trackId]?.done == true || trackId in _played.value
 
     fun refresh() {
         val out = HashMap<Long, SavedSong>()
@@ -136,6 +224,7 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     }
 
     fun totalBytes(): Long = runCatching { cache.cacheSpace }.getOrDefault(0)
+    fun playedBytes(): Long = runCatching { streamCache.cacheSpace }.getOrDefault(0)
 
     // ------------------------------------------------------------------ auto-download
     private val _auto = MutableStateFlow(graph.prefs.get(KEY_AUTO)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet())
@@ -161,7 +250,7 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
             for (k in keys) {
                 val list = runCatching {
                     when {
-                        k == "liked" -> graph.api.tracks(limit = 500, liked = true).items
+                        k == "liked" -> graph.api.allLikes()
                         k.startsWith("playlist:") -> graph.api.playlist(k.removePrefix("playlist:").toLong()).tracks
                         else -> emptyList()
                     }
@@ -178,7 +267,8 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
         var added = 0
         for (t in tracks) {
             if (_songs.value[t.id]?.let { it.done || it.pending } == true) continue
-            val req = DownloadRequest.Builder(id(t.id), Uri.parse(graph.api.streamUrl(t.id, q)))
+            // the small Opus copies when the server has them: a third of the space of a 320 kbps MP3
+            val req = DownloadRequest.Builder(id(t.id), Uri.parse(graph.api.streamUrl(t.id, q, graph.player.format(), t.audio_v)))
                 .setCustomCacheKey(PlayerHolder.cacheKey(t.id))
                 .setData(SongsJson.encodeToString(Track.serializer(), t).toByteArray(Charsets.UTF_8))
                 .build()
@@ -196,13 +286,22 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
         for (id in trackIds) DownloadService.sendRemoveDownload(app, SongsDownloadService::class.java, id(id), false)
     }
 
-    fun removeAll() = DownloadService.sendRemoveAllDownloads(app, SongsDownloadService::class.java, false)
+    /** Removes every download and turns automatic downloads off, so the songs don't come back by themselves. */
+    fun removeAll() {
+        _auto.value = emptySet()
+        graph.prefs.put(KEY_AUTO, null)
+        DownloadService.sendRemoveAllDownloads(app, SongsDownloadService::class.java, false)
+    }
 
     private fun id(trackId: Long) = "track-$trackId"
 
     companion object {
         private const val KEY_FRESH = "downloads.fresh"
         private const val KEY_AUTO = "downloads.auto"
+        private const val KEY_AUTO_PAUSED = "downloads.autoPaused"
+        private const val KEY_OWNER = "downloads.owner"
+        private val PLAYED_RE = Regex("/api/tracks/(\\d+)/stream")
+        private fun qualityRank(q: String?) = when (q) { "low" -> 0; "normal" -> 1; "high", null -> 2; "original" -> 3; else -> 1 }
     }
 }
 

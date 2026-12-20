@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +85,12 @@ private data class TrackShelf(override val shelf: Shelf, val tracks: List<Track>
 private data class AlbumShelf(override val shelf: Shelf, val albums: List<Album>) : Row2
 private data class ArtistShelf(override val shelf: Shelf, val artists: List<Artist>) : Row2
 private data class CardShelf(override val shelf: Shelf, val cards: List<HomeCard>) : Row2
+
+private fun homeGreeting(name: String?): String {
+    val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val part = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
+    return name?.ifBlank { null }?.let { "$part, $it" } ?: part
+}
 
 private fun decode(s: Shelf): Row2? = runCatching {
     when (s.kind) {
@@ -119,6 +127,12 @@ fun HomeScreen() {
     LazyColumn(Modifier.fillMaxSize().testTag("home-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { UpdateBanner() }
         item { CompatBanner() }
+        item(key = "greet") {
+            val e = LocalEcho.current
+            // The server's greeting has the name in it ("Good evening, Abinaav"); until it comes, the time of day.
+            Text(data?.greeting?.ifBlank { null } ?: homeGreeting(user?.display_name), color = e.text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.8).sp, lineHeight = 34.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp).testTag("greeting"))
+        }
         when (val s = home.state) {
             Load.Loading -> item { LoadBox(home) {} }
             is Load.Err -> item { ErrorState(s.message, s.offline, home.reload) }
@@ -308,28 +322,36 @@ fun SearchScreen() {
     val results = rememberLoad("search", debounced) { if (debounced.isEmpty()) null else app.graph.api.search(debounced) }
     val recent by app.graph.recentSearches.collectAsState()
     val keyboard = LocalSoftwareKeyboardController.current
+    val field = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Home's search field opens this tab ready to type.
+    LaunchedEffect(app.focusSearch) {
+        if (app.focusSearch) { delay(60); runCatching { field.requestFocus() }; keyboard?.show(); app.focusSearch = false }
+    }
     // A search is remembered when it's submitted, or when one of its results is opened.
     fun saveSearch() { if (debounced.isNotEmpty()) app.graph.addRecentSearch(debounced) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
+            val e = LocalEcho.current
+            // The same outlined field as the website's search.
             TextField(
                 q, { q = it }, singleLine = true,
-                placeholder = { Text("What do you want to listen to?", color = Color(0xFF6B6B6B), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFF121212)) },
-                trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFF121212)) } },
+                placeholder = { Text("Search your library", color = e.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = e.muted) },
+                trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = e.text) } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     val text = q.trim()
                     if (text.isNotEmpty()) { debounced = text; app.graph.addRecentSearch(text) }
                     keyboard?.hide()
                 }),
-                shape = RoundedCornerShape(8.dp),
+                shape = CircleShape,
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
-                    focusedTextColor = Color(0xFF121212), unfocusedTextColor = Color(0xFF121212), cursorColor = Color(0xFF121212),
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    focusedTextColor = e.text, unfocusedTextColor = e.text, cursorColor = e.text,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                 ),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().testTag("search-field"),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+                    .border(2.dp, e.text.copy(alpha = 0.9f), CircleShape).focusRequester(field).testTag("search-field"),
             )
         }
         if (q.isEmpty() && recent.isNotEmpty()) {

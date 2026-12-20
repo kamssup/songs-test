@@ -131,7 +131,11 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Loader<T> {
     val cacheKey = remember(*keys) { "${graph.user.value?.id}|" + keys.joinToString("|") }
     var state by remember(*keys) { mutableStateOf<Load<T>>((ScreenCache.get(cacheKey) as T?)?.let { Load.Ok(it) } ?: Load.Loading) }
     LaunchedEffect(*keys, tick, libVersion) {
-        if (state !is Load.Ok) state = Load.Loading
+        if (state !is Load.Ok) {
+            // the phone's copy first, so the screen shows at once (and offline); the server's answer follows
+            val saved = runCatching { kotlinx.coroutines.withContext(com.abinaavk.songs.core.CacheOnly()) { block() } }.getOrNull()
+            state = if (saved != null) Load.Ok(saved) else Load.Loading
+        }
         try {
             val v = block()
             if (v != null) ScreenCache.put(cacheKey, v)
@@ -369,15 +373,17 @@ fun TrackRow(
     val playing by remember(track.id) { derivedStateOf { nowState.value.trackId == track.id && nowState.value.playing } }
     val savedState = app.graph.downloads.songs.collectAsState()
     val s by remember(track.id) { derivedStateOf { savedState.value[track.id] } }
+    val playedState = app.graph.downloads.played.collectAsState()
+    val kept by remember(track.id) { derivedStateOf { track.id in playedState.value } }
     val online by app.graph.online.collectAsState()
     val haptics = LocalHapticFeedback.current
-    val gray = dimmed ?: (!online && s?.done != true && !current)
+    val gray = dimmed ?: (!online && s?.done != true && !kept && !current)
     val sub = subtitle ?: artistLine(track)
     Row(
         modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { if (gray && dimmed == null) app.graph.toast("That song isn't downloaded, so it can't play offline.") else onClick() },
+                onClick = { if (gray && dimmed == null) app.graph.toast("That song isn't saved on this phone, so it can't play offline.") else onClick() },
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.trackMenu(track, menuExtras) },
             )
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)

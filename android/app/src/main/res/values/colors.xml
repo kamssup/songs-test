@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="paper">#F3E7D3</color>
-    <color name="night">#1C1511</color>
+    <color name="night">#100E1F</color>
     <color name="ink">#3B2A20</color>
     <color name="orange">#E2622B</color>
     <color name="mustard">#E9B44C</color>

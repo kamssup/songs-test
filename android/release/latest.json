@@ -1,8 +1,8 @@
 {
-  "version_code": 9,
-  "version_name": "1.6.1",
+  "version_code": 10,
+  "version_name": "1.7.0",
   "min_version_code": 1,
-  "sha256": "8076d7f9da6b79f7ebd5eadde3160d02662ed8c10973cc5ddfd769730bc26c76",
-  "size": 3048138,
-  "notes": "\u2022 Songs keep playing on a slow or patchy connection: no more stopping, starting and jumping back to the start.\n\u2022 The next song starts by itself again when the connection drops for a moment.\n\u2022 The app looks for updates each time you open it."
+  "sha256": "c301a399c80ab28da07f942bc518f3d9639a56f20d6f22472dfc6e8e3bca9678",
+  "size": 3097262,
+  "notes": "\u2022 Pages open at once from what was saved last time, and work without a connection.\n\u2022 Songs you played lately and your playlists stay on the phone, and play offline.\n\u2022 Smaller audio that adjusts to your connection, so songs start faster on mobile data.\n\u2022 Control the volume of another device from here, also with your phone's volume buttons.\n\u2022 New playlist, album and Liked Songs pages with one row of actions.\n\u2022 Profile pictures: upload, crop and remove, shown everywhere.\n\u2022 Lyrics follow the song smoothly."
 }
