@@ -81,6 +81,7 @@ All settings are environment variables. Put them in `/etc/gaia-songs.env` (syste
 | `GSONGS_NAVIDROME_PORT` | `4533` | Navidrome's local port (127.0.0.1 only; reach it at `/navidrome` on the Songs address). |
 | `GSONGS_DOWNTIFY` | `1` | `0` turns Downtify (Admin > Add songs) off for good. |
 | `GSONGS_DOWNTIFY_PORT` | `8766` | Downtify's local port (127.0.0.1 only, never reachable from outside). |
+| `GSONGS_YTDLP_UPDATE` | `1` | `0` stops Songs from upgrading yt-dlp inside Downtify (it checks once a day while nothing downloads). |
 
 ## Navidrome and Downtify (parts of Songs)
 

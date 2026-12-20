@@ -29,6 +29,7 @@ test('phone track actions fit narrow screens and keep navigation independent of 
   expect(rect.x + rect.width).toBeLessThanOrEqual(320);
   expect(rect.y + rect.height).toBeLessThanOrEqual(568);
   await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);   // a tap while the menu is still closing lands on its backdrop
   await page.getByRole('button', { name: /Open now playing/ }).tap();
   const nowPlaying = page.getByTestId('now-playing');
   await expect(nowPlaying).toBeVisible();

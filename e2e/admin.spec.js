@@ -50,6 +50,7 @@ test.describe('admin upload and moderation', () => {
   });
 
   test('batch details: rights ticked once, every song publishes itself when ready', async ({ page, loginAs }) => {
+    test.setTimeout(120_000);   // two songs are processed one after the other; each may take up to 40 s on a slow runner
     await loginAs('admin@example.com');
     await page.goto('/admin/upload');
     const batch = page.getByRole('region', { name: 'Details for these uploads' });

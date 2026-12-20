@@ -318,6 +318,8 @@ class Addons:
                     continue
             self._take_requests("downtify")
             waiting = d.one("SELECT COUNT(*) n FROM downtify_imports WHERE status IN ('queued','downloading')")["n"]
+            if not waiting:
+                self._update_ytdlp()
             if waiting:
                 try:
                     downtify.watch_once(self.gs, self.dt_client)
@@ -424,6 +426,20 @@ class Addons:
         part.ready = True
         part.set("running")
         log.info("Downtify is set up for Songs again")
+
+    def _update_ytdlp(self):
+        """At most once a day, while nothing downloads: newer yt-dlp from PyPI, then restart Downtify to use it."""
+        c, part = self.gs.cfg, self.dt
+        if not core._bool(os.environ.get("GSONGS_YTDLP_UPDATE"), True):
+            return
+        try:
+            new = bundled.update_ytdlp(c)
+        except bundled.InstallError as e:
+            log.warning("yt-dlp was not updated: %s", e)
+            return
+        if new and part.child:
+            log.info("Restarting Downtify to use yt-dlp %s", new)
+            part.child.restart()
 
     def _dt_start(self):
         with self._dt_lock:

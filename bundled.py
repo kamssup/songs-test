@@ -12,11 +12,13 @@ import io
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -278,3 +280,55 @@ def _venv_ok(base: Path) -> bool:
         return r.returncode == 0
     except Exception:
         return False
+
+
+# --------------------------------------------------------------------------- keeping yt-dlp current
+# YouTube changes often and yt-dlp follows with new releases every few weeks; an old one starts failing downloads.
+# Songs checks PyPI at most once a day and upgrades yt-dlp inside Downtify's environment when a newer one is out.
+# GSONGS_YTDLP_UPDATE=0 turns this off.
+YTDLP_CHECK_EVERY = 24 * 3600
+
+
+def ytdlp_version(c) -> str | None:
+    for p in (downtify_dir(c) / "venv" / "lib").glob("python*/site-packages/yt_dlp-*.dist-info"):
+        return p.name[len("yt_dlp-"):-len(".dist-info")]
+    return None
+
+
+def _version_key(v: str):
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-]", v or "0"))
+
+
+def latest_ytdlp(timeout=15) -> str | None:
+    import requests
+    try:
+        r = requests.get("https://pypi.org/pypi/yt-dlp/json", timeout=timeout)
+        return str(r.json()["info"]["version"]) if r.status_code == 200 else None
+    except (requests.RequestException, ValueError, KeyError):
+        return None
+
+
+def update_ytdlp(c, force=False) -> str | None:
+    """Upgrade yt-dlp in Downtify's environment if PyPI has a newer release. Returns the new version, or None."""
+    if not downtify_installed(c):
+        return None
+    stamp = root(c) / "ytdlp-check"
+    if not force:
+        try:
+            if time.time() - stamp.stat().st_mtime < YTDLP_CHECK_EVERY:
+                return None
+        except OSError:
+            pass
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
+    have, latest = ytdlp_version(c), latest_ytdlp()
+    if not latest or (have and _version_key(latest) <= _version_key(have)):
+        return None
+    with _lock("downtify"):
+        uv = install_binary(c, "uv")
+        _run([str(uv), "pip", "install", "--quiet", "--python", str(downtify_python(c)), f"yt-dlp=={latest}"],
+             helper_env(c), cwd=downtify_dir(c), timeout=900, what="Updating yt-dlp")
+        shutil.rmtree(root(c) / "uv-cache", ignore_errors=True)
+    log.info("yt-dlp updated from %s to %s", have, latest)
+    return latest
+
