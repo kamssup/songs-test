@@ -651,6 +651,7 @@ private fun MiniPlayer(app: AppUi) {
 /** The thin progress line; only this redraws as the song plays. */
 @Composable
 private fun MiniProgress(app: AppUi, durationMs: Long) {
+    val e = LocalEcho.current
     val pos = rememberPosition(app)
     val f = (pos.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
     Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(e.line)) {
