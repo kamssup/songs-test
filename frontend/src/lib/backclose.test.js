@@ -57,4 +57,24 @@ describe('Back closes the top layer', () => {
     expect(w.index).toBe(depth - 1);
     vi.useRealTimers();
   });
+
+  it("a layer opened while our own Back is on its way stays open", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const fresh = await import('./backclose');
+    const w = fakeWindow();
+    const queued = [];
+    const syncBack = w.history.back;
+    w.history.back = () => { queued.push(syncBack); };       // the browser delivers popstate a moment later
+    fresh.startBackToClose(w);
+    store.set({ menu: { items: [] } });
+    store.set({ menu: null });
+    vi.advanceTimersByTime(100);                             // our Back to take the menu's entry off is sent
+    store.set({ npOpen: true });                             // the player is tapped before it arrives
+    queued.shift()();
+    expect(store.get().npOpen).toBe(true);
+    expect(w.history.state.songsGuard).toBe(true);           // and Back still closes it
+    store.set({ npOpen: false });
+    vi.useRealTimers();
+  });
 });
