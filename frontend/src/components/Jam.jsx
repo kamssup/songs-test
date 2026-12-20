@@ -10,6 +10,7 @@ export default function JamDialog({ code: preset = '' }) {
   const j = useStore(jamStore, (s) => s);
   const [code, setCode] = useState(preset);
   const [busy, setBusy] = useState(false);
+  const [everyone, setEveryone] = useState(null);   // the switch moves at once; the server's answer then takes over
   const run = async (fn) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
   // Starting, joining or leaving swaps the sheet's contents, which drops the focused button: put focus back inside,
   // so Escape and Tab keep working.
@@ -62,7 +63,7 @@ export default function JamDialog({ code: preset = '' }) {
         {j.you_are_host ? (
           <label className="jam-switch">
             <span>Let everyone control playback<small className="muted">Otherwise only you can play, pause and skip. Everyone can add songs.</small></span>
-            <input type="checkbox" role="switch" className="switch" checked={j.control === 'everyone'} onChange={(e) => setJamControl(e.target.checked)} data-testid="jam-control" />
+            <input type="checkbox" role="switch" className="switch" checked={everyone ?? j.control === 'everyone'} onChange={(e) => { const v = e.target.checked; setEveryone(v); setJamControl(v).finally(() => setEveryone(null)); }} data-testid="jam-control" />
           </label>
         ) : (
           <p className="muted jam-note">{j.control === 'everyone' ? 'Everyone can play, pause and skip.' : `${host ? host.name : 'The host'} controls playback. You can add songs to the queue.`}</p>
