@@ -134,7 +134,8 @@ class MainActivity : ComponentActivity() {
             val code = JamCode.fromLink(data.toString())
             setIntent(Intent(this, MainActivity::class.java))
             if (code != null) pendingJam.value = code
-            else graph.toast("That Jam link doesn't look right. Ask for a new one, or type the code in Jam.")
+            else if (data.toString().contains("/jam")) graph.toast("That Jam link doesn't look right. Ask for a new one, or type the code in Jam.")
+            else graph.toast("Songs can't open that link here. It opens on the website.")
         }
     }
 

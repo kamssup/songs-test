@@ -1180,7 +1180,7 @@ def stats():
         f"""SELECT j.value name, COUNT(*) plays, SUM(p.ms_played) ms FROM play_history p JOIN tracks t ON t.id=p.track_id, json_each(t.genres) j
             WHERE p.ts>=? AND p.ts<=? GROUP BY j.value COLLATE NOCASE ORDER BY plays DESC, ms DESC, name LIMIT 10""", a)]
     by_day = [{"day": r["day"], "ms": r["ms"] or 0, "plays": r["plays"]} for r in d.q(
-        f"SELECT date(p.ts,'unixepoch') day, SUM(p.ms_played) ms, COUNT(*) plays {base} GROUP BY day ORDER BY day", a)]
+        f"SELECT date(p.ts,'unixepoch','localtime') day, SUM(p.ms_played) ms, COUNT(*) plays {base} GROUP BY day ORDER BY day", a)]
     top_users = [{"id": r["id"], "email": r["email"], "display_name": r["display_name"], "plays": r["plays"], "ms": r["ms"] or 0} for r in d.q(
         """SELECT u.id,u.email,u.display_name,COUNT(*) plays,SUM(p.ms_played) ms FROM play_history p JOIN users u ON u.id=p.user_id
            WHERE p.ts>=? AND p.ts<=? GROUP BY u.id ORDER BY plays DESC, u.id LIMIT 10""", a)]

@@ -158,10 +158,25 @@ def reset_request():
     email = clean_str(body().get("email"), 254).lower()
     ok, _ = core.rate_hit(d, f"reset:{core.client_ip()}:{email}", 5, 3600)
     u = d.one("SELECT * FROM users WHERE email=? AND disabled=0", (email,)) if ok and email else None
-    if u:
+    # The emailed link is built from the server's own address (GSONGS_BASE_URL). Without it, only a request made to a
+    # home-network address may name the site: a request's Host header is whatever the sender typed, and a forged one
+    # would mail the person a link to someone else's site.
+    if u and (c.base_url or _local_host(request.host)):
         link = make_reset_link(d, c, u["id"])
         core.send_mail(c, u["email"], "Reset your Songs password", f"Use this link within 1 hour:\n{link}\n")
     return jsonify(ok=True)   # same answer whether or not the account exists
+
+
+def _local_host(host: str) -> bool:
+    import ipaddress
+    name = host.rsplit(":", 1)[0].strip("[]").lower()
+    if name in ("localhost",) or name.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
 
 
 def make_reset_link(d, c, uid) -> str:

@@ -32,7 +32,7 @@ export default function Upload() {
   const [over, setOver] = useState(false);
   const inputRef = useRef(null);
   const [bulk, setBulk] = useState(() => { try { return { ...emptyMeta(), ...JSON.parse(localStorage.getItem('gs.upload.batch') || '{}') }; } catch { return emptyMeta(); } });
-  const [autoPub, setAutoPub] = useState(() => localStorage.getItem('gs.upload.autopub') !== '0');
+  const [autoPub, setAutoPub] = useState(() => { try { return localStorage.getItem('gs.upload.autopub') !== '0'; } catch { return true; } });
   const batchRef = useRef({ bulk, autoPub });
   batchRef.current = { bulk, autoPub };
   useEffect(() => {

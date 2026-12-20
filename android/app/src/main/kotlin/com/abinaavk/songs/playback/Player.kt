@@ -285,9 +285,16 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         private val MONO_OF_STEREO = ChannelMixingMatrix(2, 2, floatArrayOf(0.5f, 0.5f, 0.5f, 0.5f))
         private val ONE = ChannelMixingMatrix.create(1, 1)
 
+        /** n channels in, n out: unchanged, or (mono) every output the average of all inputs. */
+        private fun square(n: Int, mono: Boolean) = ChannelMixingMatrix(n, n, FloatArray(n * n) { i ->
+            if (mono) 1f / n else if (i / n == i % n) 1f else 0f
+        })
+
         private fun applyMono(mixer: ChannelMixingAudioProcessor, mono: Boolean) {
             mixer.putChannelMixingMatrix(ONE)
             mixer.putChannelMixingMatrix(if (mono) MONO_OF_STEREO else STEREO)
+            // Songs with more channels (5.1 and the like) need a matrix too, or the player refuses to play them.
+            for (n in 3..8) mixer.putChannelMixingMatrix(square(n, mono))
         }
 
         /** The cache key of a song, the same for every quality, so a download serves any stream URL. */
