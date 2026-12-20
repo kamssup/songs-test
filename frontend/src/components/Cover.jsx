@@ -4,7 +4,8 @@ import { hashColor } from '../lib/fmt';
 import { getOfflineCoverUrl } from '../lib/offline';
 import Icon from './Icon';
 
-const PALETTE = [['#e2622b', '#e9b44c'], ['#2f6f6a', '#8fbf9f'], ['#b5452b', '#f0a868'], ['#253c78', '#7a8fd1'], ['#7a3e65', '#e9b44c'], ['#3b2a20', '#e2622b']];
+// Bright pairs (the same hues as the app's generated covers), so songs without art still look lively and distinct.
+const PALETTE = [['#7c5cff', '#ff5e7e'], ['#ff5e7e', '#ff9f1c'], ['#14c79a', '#3d8bff'], ['#3d8bff', '#7c5cff'], ['#d946ef', '#ff5e7e'], ['#ff6b3d', '#ffb020'], ['#00b8d9', '#14c79a'], ['#6bcb3a', '#00b8d9']];
 function pair(seed) {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
@@ -44,7 +45,7 @@ export default function Cover({ id, color, size = 300, round = false, className 
       </div>
     );
   }
-  const [a, b] = color ? [color, '#e9b44c'] : pair(String(label || id || hashColor('x')));
+  const [a, b] = color ? [color, '#ff5e7e'] : pair(String(label || id || hashColor('x')));
   const text = initials(label);
   return (
     <div className={`cover cov-ph ${round ? 'round' : ''} ${className}`} style={{ '--a': a, '--b': b }} role={alt ? 'img' : undefined} aria-label={alt || undefined}>

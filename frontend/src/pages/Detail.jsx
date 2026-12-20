@@ -250,8 +250,8 @@ function PagedList({ path, params, kind, title, color, cover, context, emptyTitl
 }
 
 export function Liked() {
-  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color="#9b4f86" context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
-    cover={<div className="cover" style={{ background: '#9b4f86', color: '#fffaf0' }}><Icon name="heart-fill" size="45%" /></div>}
+  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color="#7c5cff" context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
+    cover={<div className="cover" style={{ background: 'linear-gradient(135deg, #7c5cff, #ff5e7e)', color: '#ffffff' }}><Icon name="heart-fill" size="45%" /></div>}
     emptyTitle="Songs you like will appear here" emptyText="Save songs by tapping the heart." />;
 }
 

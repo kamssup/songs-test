@@ -53,14 +53,14 @@ export async function logout() {
 
 // ---- settings (local first, mirrored to /api/settings)
 export const SETTING_DEFAULTS = {
-  theme: 'light', accent: '#e2622b', density: 'comfortable', crossfade: 0, gapless: true,
+  theme: 'system', accent: '#ff5e7e', density: 'comfortable', crossfade: 0, gapless: true,
   normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false, autoplay: true,
 };
 export const ACCENTS = [
-  ['Radio orange', '#e2622b'], ['Mustard', '#e9b44c'], ['Pine teal', '#2f8f87'], ['Plum', '#9b4f86'], ['Brick', '#c2452d'], ['Night blue', '#4b67c4'],
+  ['Coral', '#ff5e7e'], ['Ultraviolet', '#7c5cff'], ['Sunbeam', '#ffb020'], ['Mint', '#14c79a'], ['Sky', '#3d8bff'], ['Magenta', '#d946ef'],
 ];
-// Accents from the old dark look: moved to the radio orange so the new palette reads well.
-const OLD_ACCENTS = new Set(['#2dd4bf', '#38bdf8', '#a78bfa', '#fb7185', '#fbbf24', '#a3e635']);
+// Accents from the older looks (the first dark one and the warm "Echo" one) move to coral, so the new palette reads well.
+const OLD_ACCENTS = new Set(['#2dd4bf', '#38bdf8', '#a78bfa', '#fb7185', '#fbbf24', '#a3e635', '#e2622b', '#e9b44c', '#2f8f87', '#9b4f86', '#c2452d', '#4b67c4']);
 const migrate = (s) => (s && OLD_ACCENTS.has(String(s.accent).toLowerCase()) ? { ...s, accent: SETTING_DEFAULTS.accent } : s);
 export const settingsStore = createStore(migrate({ ...SETTING_DEFAULTS, ...LS('gs.settings', {}) }));
 let saveTimer;
@@ -94,10 +94,10 @@ export function applyTheme() {
   r.style.setProperty('--accent', s.accent);
   // Text on the accent: whichever of cream or dark brown reads better (WCAG contrast), so any accent stays legible.
   const L = luminance(s.accent);
-  const ink = (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0592) ? '#fffaf0' : '#1f150f';
+  const ink = (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0592) ? '#ffffff' : '#17142b';
   r.style.setProperty('--accent-ink', ink);
   const m = document.querySelector('meta[name=theme-color]');
-  if (m) m.content = dark ? '#1c1511' : '#f3e7d3';
+  if (m) m.content = dark ? '#100e1f' : '#f6f4ff';
 }
 function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);

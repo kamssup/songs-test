@@ -13,6 +13,13 @@ test('screenshots', async ({ page, loginAs }, ti) => {
   await page.goto('/');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: out('home' + sfx) });
+  await theme(page, 'dark');
+  await page.reload();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: out('home-dark' + sfx) });
+  await theme(page, 'light');
+  await page.reload();
+  await page.waitForTimeout(800);
   // play an album: the floating player and the On air panel fill in
   await page.goto('/library?tab=albums');
   await page.locator('[data-testid=media-card] a.t').first().click();
