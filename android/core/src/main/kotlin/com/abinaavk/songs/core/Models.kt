@@ -144,6 +144,13 @@ data class Playlist(
     val mine: Boolean = true,
     val track_count: Int = 0,
     val duration_ms: Long = 0,
+    val updated_at: Double = 0.0,
+    /** Collaborative: people who joined from the invite link can add, remove and reorder songs. */
+    val collaborative: Boolean = false,
+    val member: Boolean = false,
+    val member_count: Int = 0,
+    val invite_code: String? = null,
+    val can_edit_songs: Boolean? = null,
 )
 
 @Serializable
@@ -238,6 +245,27 @@ data class AuthConfig(
     /** Missing on servers from before the Android app (treated as 0). */
     val api_version: Int = 0,
     val android: AndroidRelease? = null,
+    /** Years whose Wrapped an admin has opened (empty: Wrapped stays hidden). */
+    val wrapped_years: List<Int> = emptyList(),
+)
+
+/** GET /api/version: one Songs version for the server, the website and the app. */
+@Serializable
+data class VersionInfo(
+    val version: String = "",
+    val date: String? = null,
+    val whats_new: List<String> = emptyList(),
+    val site_built_at: Double? = null,
+    val android: AndroidRelease? = null,
+)
+
+@Serializable
+data class RadioResult(val seed_id: Long = 0, val name: String = "", val items: List<Track> = emptyList())
+
+@Serializable
+data class InvitePreview(
+    val id: Long = 0, val name: String = "", val owner_name: String? = null, val track_count: Int = 0,
+    val cover_id: Long? = null, val member_count: Int = 0, val mine: Boolean = false, val joined: Boolean = false,
 )
 
 @Serializable

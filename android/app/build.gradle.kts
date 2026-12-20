@@ -8,6 +8,8 @@ plugins {
 }
 
 val version = Properties().apply { file("version.properties").inputStream().use { load(it) } }
+// release.json at the top of the repo is the one place the version is written: the server, the website and the app all read it.
+val release = groovy.json.JsonSlurper().parse(rootProject.file("../release.json")) as Map<*, *>
 
 android {
     namespace = "com.abinaavk.songs"
@@ -18,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = version.getProperty("versionCode").toInt()
-        versionName = version.getProperty("versionName")
+        versionName = release["version"] as String
         buildConfigField("int", "MIN_SUPPORTED_VERSION_CODE", version.getProperty("minSupportedVersionCode"))
         manifestPlaceholders["authScheme"] = "songs"
         // The one Songs server the app talks to. Tests point the app elsewhere with AppGraph.setServer.

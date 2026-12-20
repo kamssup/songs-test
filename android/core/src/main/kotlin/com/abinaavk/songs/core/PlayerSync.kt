@@ -428,8 +428,18 @@ class PlayerSync(
         set { it.copy(state = f(s)) }
     }
 
+    // A song tapped on this phone starts at once, before the server answers (see startHere). Until the server's
+    // state shows that song, older states (sent before the tap) must not stop it or switch back.
+    private var pendingId: Long? = null
+    private var pendingAt = 0L
+
     private fun reconcile(old: PlayerState?, s: PlayerState) {
         val me = ps.deviceId ?: return
+        pendingId?.let { pid ->
+            if (s.track?.id == pid && s.active_device_id == me) pendingId = null
+            else if (clock() - pendingAt < PENDING_MS) return
+            else pendingId = null
+        }
         if (s.active_device_id != me) {
             if (engine.track != null) engine.stop()
             return
@@ -596,6 +606,7 @@ class PlayerSync(
             r
         } catch (e: ApiException) {
             if (gen != generation) return null
+            pendingId = null
             when {
                 e.isNetwork -> { enterLocal(); localCmd(name, offlineArgs ?: LocalArgs.from(args)) }
                 e.isAuth -> { _events.tryEmit(SyncEvent.SignedOut); null }
@@ -630,7 +641,15 @@ class PlayerSync(
     fun play() { if (!livePlaying) togglePlay() }
     fun pause() { if (livePlaying) togglePlay() }
 
-    fun next() { scope.launch { cmd("next") } }
+    fun next() {
+        // When this phone plays, start the next song here at once; the server is told and catches up.
+        val u = if (isActive && !ps.local && ps.jam == null && ps.state?.repeat != "one") peek() else null
+        if (u != null) {
+            startHere(u.track, ps.deviceId)
+            patchState { it.copy(queue_index = u.index, track = u.track, position_ms = 0, server_ts = nowServerSec(), is_playing = true) }
+        }
+        scope.launch { cmd("next") }
+    }
 
     fun prev() {
         if (isActive && engine.position() > 3000) { seekTo(0); return }
@@ -740,6 +759,17 @@ class PlayerSync(
         return ps.deviceId
     }
 
+    /** Starts the tapped song on this phone straight away, while the server is told. Skipped when another device
+     *  plays, in a Jam (the server decides there) and when the song is not known. */
+    private fun startHere(track: Track?, target: String?) {
+        val me = ps.deviceId
+        if (track == null || me == null || target != me || ps.jam != null) return
+        engine.track?.let { if (it.id != track.id) logPlay(it, engine.position(), false) }
+        pendingId = track.id
+        pendingAt = clock()
+        engine.load(track, 0, true)
+    }
+
     fun playTracks(tracks: List<Track>, index: Int = 0, context: PlayContext? = null) {
         if (tracks.isEmpty()) return
         remember(tracks)
@@ -747,6 +777,7 @@ class PlayerSync(
         scope.launch {
             if (ps.local) { localCmd("play", offlineArgs); return@launch }
             val target = playTarget()
+            startHere(tracks.getOrNull(index), target)
             if (context != null && context.id.isNotEmpty() && context.type.isNotEmpty()) {
                 cmd("play", buildJsonObject {
                     target?.let { put("target_device_id", it) }
@@ -769,8 +800,10 @@ class PlayerSync(
         val offlineArgs = LocalArgs(trackIds = tracks.map { it.id }, index = index, context = context)
         scope.launch {
             if (ps.local) { localCmd("play", offlineArgs); return@launch }
+            val target = playTarget()
+            startHere(tracks.getOrNull(index), target)
             cmd("play", buildJsonObject {
-                playTarget()?.let { put("target_device_id", it) }
+                target?.let { put("target_device_id", it) }
                 put("context", ctxJson(context)); put("index", index)
             }, offlineArgs)
         }
@@ -1036,6 +1069,7 @@ class PlayerSync(
     companion object {
         const val KEY_ID = "device.id"
         const val KEY_NAME = "device.name"
+        const val PENDING_MS = 8000L
 
         private val KIND = mapOf("mp3" to "MP3", "flac" to "FLAC", "alac" to "Apple Lossless (ALAC)", "aac" to "AAC",
             "opus" to "Opus", "vorbis" to "Ogg Vorbis", "pcm" to "WAV/AIFF")

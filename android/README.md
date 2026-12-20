@@ -45,8 +45,8 @@ Test builds: every CI run also makes `Songs-test.apk` (in the run's "songs-andro
 - **Installing:** the app checks the file's size and SHA-256 against `latest.json`, and that it's signed with the same
   key as the installed app, before handing it to Android. The first update asks once to "Allow from this source".
   Downloads, sign-in and settings are kept.
-- **Releasing a new version:** raise `versionCode` (and `versionName`) in `android/app/version.properties`, describe it
-  in `android/app/release-notes.txt`, and open a pull request. CI builds and publishes it on the branch.
+- **Releasing a new version:** set the version and What's new in `release.json` at the top of the repo (the server and
+  website read it too), raise `versionCode` in `android/app/version.properties`, and open a pull request. CI builds and publishes it.
 
 ## The signing key (once, ever)
 

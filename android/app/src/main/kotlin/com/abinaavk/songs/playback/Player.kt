@@ -26,6 +26,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.lifecycle.Lifecycle
@@ -64,13 +65,28 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     val exo: ExoPlayer = ExoPlayer.Builder(app, renderers)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
-                // Downloaded songs play from the download cache; everything else streams (and is not cached).
+                // Downloaded songs play from the download cache. Everything else streams through a small cache of
+                // recent songs (keyed by address, so each quality is kept apart), so replays start at once.
                 CacheDataSource.Factory()
                     .setCache(graph.downloads.cache)
-                    .setUpstreamDataSourceFactory(upstream)
+                    .setUpstreamDataSourceFactory(
+                        CacheDataSource.Factory()
+                            .setCache(graph.downloads.streamCache)
+                            .setCacheKeyFactory { spec -> "stream:" + spec.uri }
+                            .setUpstreamDataSourceFactory(upstream)
+                            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    )
                     .setCacheWriteDataSinkFactory(null)
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             )
+        )
+        // Start a song once half a second is buffered (the default waits for 2.5 s), and keep up to two minutes
+        // ahead, so the next song is ready before this one ends.
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(30_000, 120_000, 500, 2_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
         )
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         .setHandleAudioBecomingNoisy(true)

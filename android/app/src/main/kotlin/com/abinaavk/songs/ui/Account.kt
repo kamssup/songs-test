@@ -111,6 +111,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.saveable.rememberSaveable
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -575,7 +578,14 @@ private fun AboutSettings() {
     val up by graph.updater.state.collectAsState()
     val scope = rememberCoroutineScope()
     Page {
-        SettingRow(Icons.Rounded.Info, "Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        SettingRow(Icons.Rounded.Info, "Version", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+        // the server and the website share one version (release.json), shown the same way in Admin
+        var info by remember { mutableStateOf<com.abinaavk.songs.core.VersionInfo?>(null) }
+        LaunchedEffect(Unit) { info = runCatching { graph.api.version() }.getOrNull() }
+        info?.let { v ->
+            SettingRow(Icons.Rounded.Language, "Server and website", listOfNotNull("Version ${v.version}", v.date?.let { "released $it" }).joinToString(", "))
+            if (v.whats_new.isNotEmpty()) SettingRow(Icons.Rounded.NewReleases, "What's new in ${v.version}", v.whats_new.joinToString("\n") { "• $it" })
+        }
         if (graph.updater.supported) {
             SwitchRow(Icons.Rounded.SystemUpdate, "Check for updates", "Looks for a new version when the app opens", s.checkUpdates) { graph.settings.setCheckUpdates(it) }
             Row(Modifier.padding(start = 62.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -695,6 +705,64 @@ fun StatsScreen() {
             TopList("Top songs", st.top_tracks)
             TopList("Top artists", st.top_artists)
             TopList("Top genres", st.top_genres)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------- Wrapped
+/** The year in review. It shows only once an admin has opened that year for everyone. */
+@Composable
+fun WrappedScreen() {
+    val app = LocalApp.current
+    val e = LocalEcho.current
+    val cfg by app.graph.config.collectAsState()
+    val years = cfg?.wrapped_years.orEmpty()
+    if (years.isEmpty()) {
+        EmptyState(Icons.Rounded.AutoAwesome, "Wrapped isn't open yet", "It shows up here when your year in music is ready.")
+        return
+    }
+    var year by rememberSaveable { mutableStateOf(years.first()) }
+    var saving by remember { mutableStateOf(false) }
+    val l = rememberLoad("wrapped", year) { app.graph.api.wrapped(year) ?: JsonObject(emptyMap()) }
+    Page {
+        if (years.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (y in years) Pill(y.toString(), y == year) { year = y }
+        }
+        LoadBox(l) { w ->
+            fun num(k: String) = (w[k] as? JsonPrimitive)?.longOrNull ?: 0L
+            fun list(k: String) = (w[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            val minutes = num("minutes")
+            Column(Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(e.accent.copy(alpha = 0.22f)).padding(20.dp)) {
+                Text("Your $year in music", style = MaterialTheme.typography.titleMedium, color = e.text)
+                Text("%,d minutes".format(minutes), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), color = e.text)
+                Text("${Fmt.count(num("plays").toInt(), "play")} of ${Fmt.count(num("unique_tracks").toInt(), "song")}", color = e.muted)
+            }
+            if (minutes == 0L) { Note("Nothing played in $year yet."); return@LoadBox }
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = {
+                    val top = list("top_songs").firstOrNull()?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }
+                    val artist = list("top_artists").firstOrNull()?.let { (it["name"] as? JsonPrimitive)?.contentOrNull }
+                    val text = listOfNotNull("My $year on Songs: %,d minutes of music.".format(minutes),
+                        top?.let { "Top song: $it." }, artist?.let { "Top artist: $it." }).joinToString(" ")
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    runCatching { app.activity.startActivity(android.content.Intent.createChooser(send, "Share your Wrapped")) }
+                }, colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk), modifier = Modifier.testTag("wrapped-share")) {
+                    Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share")
+                }
+                val ids = (w["top_song_ids"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.longOrNull }.orEmpty()
+                if (ids.isNotEmpty()) OutlinedButton(enabled = !saving, onClick = {
+                    saving = true
+                    app.graph.scope.launch {
+                        try { app.graph.api.createPlaylistWith("Top songs $year", ids); app.graph.libraryChanged(); app.graph.toast("Saved \"Top songs $year\" to your Library") }
+                        catch (x: ApiException) { app.graph.toast(x.message) }
+                        saving = false
+                    }
+                }, modifier = Modifier.testTag("wrapped-save")) { Text(if (saving) "Saving…" else "Save top songs", color = e.text) }
+            }
+            TopList("Top songs", list("top_songs"))
+            TopList("Top artists", list("top_artists"))
+            TopList("Top albums", list("top_albums"))
+            TopList("Top genres", list("top_genres"))
         }
     }
 }

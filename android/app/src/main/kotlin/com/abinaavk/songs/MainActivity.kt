@@ -40,6 +40,15 @@ class MainActivity : ComponentActivity() {
      */
     val pendingJam = MutableStateFlow<String?>(null)
 
+    /** A shared song (https://songs.abinaavk.com/track/12) or a collaborative playlist invite
+     *  (https://songs.abinaavk.com/playlist/join/CODE) that was opened, until it is shown. */
+    val pendingLink = MutableStateFlow<SharedLink?>(null)
+
+    sealed class SharedLink {
+        data class Song(val id: Long) : SharedLink()
+        data class JoinPlaylist(val code: String) : SharedLink()
+    }
+
     sealed class Incoming {
         data object OpenPlayer : Incoming()
         data class SignInError(val message: String) : Incoming()
@@ -98,6 +107,15 @@ class MainActivity : ComponentActivity() {
             setIntent(Intent(this, MainActivity::class.java))
             finishGoogleSignIn(data)
             return
+        }
+        if (intent.action == Intent.ACTION_VIEW && data != null && data.scheme == "https") {
+            val parts = data.pathSegments.orEmpty()
+            val link = when {
+                parts.size >= 2 && parts[0] == "track" -> parts[1].toLongOrNull()?.let { SharedLink.Song(it) }
+                parts.size >= 3 && parts[0] == "playlist" && parts[1] == "join" -> parts[2].takeIf { it.matches(Regex("[A-Za-z0-9]{4,40}")) }?.let { SharedLink.JoinPlaylist(it.uppercase()) }
+                else -> null
+            }
+            if (link != null) { setIntent(Intent(this, MainActivity::class.java)); pendingLink.value = link; return }
         }
         if (intent.action == Intent.ACTION_VIEW && data != null) {
             val code = JamCode.fromLink(data.toString())
