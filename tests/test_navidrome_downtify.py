@@ -695,7 +695,7 @@ def test_a_lost_password_resets_only_downtifys_own_account(app, dtauth):
     class Child:                                # stands in for Downtify; a fresh start is a fresh database
         wanted, error, running, restarts = True, None, True, 0
 
-        def stop(self):
+        def stop(self, **kw):
             self.wanted = False
 
         def start(self):
@@ -741,3 +741,26 @@ def test_a_songs_process_that_does_not_run_downtify_fixes_the_token_too(app, dta
     dtauth.tokens.clear()
     assert other.dt_client.queue() == []
     assert not (app.extensions["gs"].cfg.data / "bundled" / "requests").exists()   # no need to ask the runner
+
+
+def test_the_helper_log_says_when_and_why_songs_stopped_it(tmp_path):
+    script = tmp_path / "kid.py"
+    script.write_text("import time\nprint('hello', flush=True)\nwhile True: time.sleep(1)\n")
+    pid_file = tmp_path / "kid.pid"
+    pid_file.write_text("999999\n")                       # left by a Songs process that ended
+    k = children.Child("kid", [sys.executable, script], log_path=tmp_path / "kid.log", pid_file=pid_file)
+    k.start()
+    for _ in range(50):
+        if k.running and "hello" in "\n".join(k.log_tail()):
+            break
+        time.sleep(0.1)
+    k.restart("Restart was pressed in Admin")
+    for _ in range(50):
+        if k.running:
+            break
+        time.sleep(0.1)
+    k.stop()
+    text = "\n".join(k.log_tail(50))
+    assert "kid's last run ended with the Songs process that ran it" in text
+    assert "Songs started kid" in text and "Songs stopped kid: Restart was pressed in Admin" in text
+    assert text.rstrip().endswith("Songs stopped kid: Songs is stopping")
