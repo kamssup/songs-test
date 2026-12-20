@@ -7,6 +7,23 @@ import kotlin.random.Random
 
 /** Pure helpers for device sync, kept in step with frontend/src/player/sync-math.js and queue.js. */
 object SyncMath {
+    /**
+     * Whether the playing device should jump to the server's position. Only for a real seek (the server raises
+     * seek_id when someone moves the position on purpose), never because this device is a little behind the server's
+     * estimate: while a song loads on a slow connection the estimate runs ahead, and jumping to it threw the loaded
+     * audio away and started loading again, so the song stalled over and over. Servers without seek_id get the old
+     * rule, but not while loading and only for a bigger gap.
+     */
+    fun shouldSeek(old: PlayerState?, s: PlayerState, local: Long, want: Long, buffering: Boolean): Boolean {
+        val gap = kotlin.math.abs(local - want)
+        val sid = s.seek_id
+        if (sid != null && old?.seek_id != null) return sid != old.seek_id && gap > 1500
+        if (sid != null && old == null) return false
+        if (buffering) return false
+        if (old != null && old.version == s.version) return false
+        return gap > (if (s.is_playing) 4000 else 400)
+    }
+
     /** server_ts may be seconds or milliseconds; returns milliseconds. */
     fun tsToMs(ts: Double): Long = if (ts < 1e11) (ts * 1000).roundToLong() else ts.roundToLong()
 

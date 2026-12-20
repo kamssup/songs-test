@@ -61,7 +61,9 @@ for (const delay of [0, 1500]) {
     const ms = Date.now() - t0;
     console.log(`START-TIME ${ti.project.name} ${ms} ms (play command answered after ${delay} ms)`);
     if (process.env.SONGS_BEFORE) return;
-    expect(ms).toBeLessThan(delay ? 1500 : 1200);
+    // the same limit either way: the point is that the song doesn't wait for the server (a busy test machine
+    // measured 1.0 to 1.2 s for both cases in one run, and 0.5 to 1.0 s in another)
+    expect(ms).toBeLessThan(1500);
     // and the server agrees once it answers: the same song, still playing
     await page.waitForTimeout(delay + 500);
     expect((await audioState(page))?.paused).toBe(false);

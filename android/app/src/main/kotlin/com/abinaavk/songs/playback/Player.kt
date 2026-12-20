@@ -80,11 +80,12 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             )
         )
-        // Start a song once half a second is buffered (the default waits for 2.5 s), and keep up to two minutes
-        // ahead, so the next song is ready before this one ends.
+        // Start a song once a second is buffered (the default waits for 2.5 s). After a stall, wait for 5 s before
+        // going on, so a slow connection gives one short pause instead of stopping and starting every second. Keep up
+        // to five minutes ahead, so most songs are loaded whole early and the next one is ready before this one ends.
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 120_000, 500, 2_000)
+                .setBufferDurationsMs(30_000, 300_000, 1_000, 5_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )

@@ -11,8 +11,8 @@ import uuid
 import core
 from core import ApiError, jdump, jload, now
 
-DEVICE_TIMEOUT = 20.0     # active device without heartbeat for this long -> pause + unset
-DRIFT_MS = 1500           # accepted divergence between server-extrapolated and reported position
+DEVICE_TIMEOUT = 60.0     # active device without heartbeat for this long -> pause + unset (phones on patchy mobile data miss a few)
+DRIFT_MS = 4000           # accepted divergence between server-extrapolated and reported position (a song still loading lags)
 MAX_DEVICES = 50
 STALE_DEVICE_S = 14 * 86400   # devices unseen this long are forgotten when a new one registers
 # The web app sends phone / tablet / computer; API clients may use the older web / mobile / desktop names.
