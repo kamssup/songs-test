@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '../lib/api';
+import { peek, load, save } from '../lib/apicache';
 import { parseLrc, activeLine } from '../player/lrc';
 import { seekTo } from '../player/sync';
 import { usePosition } from './PlayerParts';
@@ -14,9 +15,16 @@ export default function Lyrics({ track, compact = false }) {
   const reduce = useMedia('(prefers-reduced-motion: reduce)');
   useEffect(() => {
     let live = true;
-    setData({ id: track.id, lrc: '', text: '', loading: true });
-    get(`/api/tracks/${track.id}/lyrics`).then((r) => { if (live) setData({ id: track.id, lrc: r?.lrc || '', text: r?.text || '', loading: false }); })
-      .catch(() => { if (live) setData({ id: track.id, lrc: '', text: '', loading: false }); });
+    const path = `/api/tracks/${track.id}/lyrics`;
+    const show = (r) => { if (live && r) setData({ id: track.id, lrc: r.lrc || '', text: r.text || '', loading: false }); };
+    // Saved lyrics show straight away (also offline); the server's copy replaces them when it comes.
+    const kept = peek(path);
+    setData(kept ? { id: track.id, lrc: kept.lrc || '', text: kept.text || '', loading: false } : { id: track.id, lrc: '', text: '', loading: true });
+    if (!kept) load(path).then((r) => { if (live && r) setData((d) => (d.loading ? { id: track.id, lrc: r.lrc || '', text: r.text || '', loading: false } : d)); });
+    get(path).then((r) => { show(r || {}); if (r) save(path, r); })
+      .catch(() => load(path).then((r) => {
+        if (live) setData((d) => (r ? { id: track.id, lrc: r.lrc || '', text: r.text || '', loading: false } : d.loading ? { id: track.id, lrc: '', text: '', loading: false } : d));
+      }));
     return () => { live = false; };
   }, [track.id]);
   const lines = useMemo(() => parseLrc(data.lrc || (/\[\d+:\d+/.test(data.text) ? data.text : '')), [data]);

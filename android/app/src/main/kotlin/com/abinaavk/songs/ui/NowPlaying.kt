@@ -2,6 +2,8 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.animation.togetherWith
+
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Groups
@@ -549,11 +551,18 @@ private fun LyricsCard(app: AppUi, t: Track, color: Color, onOpen: () -> Unit) {
 
 @Composable
 private fun LyricsPreview(app: AppUi, lines: List<LyricLine>) {
-    val pos = rememberPosition(app)
-    val active = Lrc.activeIndex(lines, pos).coerceAtLeast(0)
-    for (i in active until minOf(lines.size, active + 3)) {
-        Text(lines[i].text.ifBlank { "♪" }, color = if (i == active) White else Color.White.copy(alpha = 0.55f),
-            fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 3.dp))
+    val pos = rememberPosition(app, everyMs = 150)
+    val active = Lrc.activeIndex(lines, pos + 150).coerceAtLeast(0)
+    // the line before stays faint above, so the move to the next line reads as a step, not a jump
+    androidx.compose.animation.AnimatedContent(active, label = "lyrics",
+        transitionSpec = { (androidx.compose.animation.slideInVertically { it / 3 } + androidx.compose.animation.fadeIn()) togetherWith
+            (androidx.compose.animation.slideOutVertically { -it / 3 } + androidx.compose.animation.fadeOut()) }) { a ->
+        Column {
+            for (i in a until minOf(lines.size, a + 3)) {
+                Text(lines[i].text.ifBlank { "♪" }, color = if (i == a) White else Color.White.copy(alpha = 0.55f),
+                    fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 3.dp))
+            }
+        }
     }
 }
 
@@ -583,10 +592,15 @@ private fun LyricsSheet(app: AppUi, onClose: () -> Unit) {
 @Composable
 private fun SyncedLyrics(app: AppUi, lines: List<LyricLine>) {
     val e = LocalEcho.current
-    val pos = rememberPosition(app)
-    val active = Lrc.activeIndex(lines, pos)
+    val pos = rememberPosition(app, everyMs = 150)
+    val active = Lrc.activeIndex(lines, pos + 150)
     val list = rememberLazyListState()
-    LaunchedEffect(active) { if (active > 2) list.animateScrollToItem(active - 2) }
+    // Follows the song, keeping the line a third of the way down; a person scrolling takes over until they stop.
+    LaunchedEffect(active) {
+        if (active < 0 || list.isScrollInProgress) return@LaunchedEffect
+        val h = list.layoutInfo.viewportSize.height
+        list.animateScrollToItem(active, scrollOffset = -(h / 3))
+    }
     LazyColumn(Modifier.fillMaxWidth().height(480.dp), state = list, contentPadding = PaddingValues(20.dp)) {
         itemsIndexed(lines) { i, line ->
             Text(

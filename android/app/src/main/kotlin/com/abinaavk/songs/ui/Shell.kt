@@ -837,15 +837,16 @@ private fun UpdatePermission(app: AppUi) {
     )
 }
 
-/** Live position of the playing song, refreshed twice a second. Call it from the small part that shows it. */
+/** Live position of the playing song, refreshed every [everyMs] (twice a second by default; lyrics ask more often,
+ *  so the line changes on the beat). Call it from the small part that shows it. */
 @Composable
-fun rememberPosition(app: AppUi): Long {
+fun rememberPosition(app: AppUi, everyMs: Long = 500): Long {
     val ui by app.graph.player.ui.collectAsState()
     var pos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(ui.state, ui.isActive) {
+    LaunchedEffect(ui.state, ui.isActive, everyMs) {
         while (true) {
             pos = app.sync?.currentPosition() ?: SyncMath.livePosition(ui.state, System.currentTimeMillis(), ui.skewMs)
-            delay(500)
+            delay(if (ui.state?.is_playing == true) everyMs else 500)
         }
     }
     return pos
