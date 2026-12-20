@@ -1,8 +1,8 @@
 {
-  "version_code": 2,
-  "version_name": "1.1.0",
+  "version_code": 3,
+  "version_name": "1.1.1",
   "min_version_code": 1,
-  "sha256": "2088e02198e671e6ba4ba8cbbf7559eb35d1f2f56b9583b19313c4b5d697e15f",
+  "sha256": "8e959dd4cc6fe5698b25019486c003307fab8c90a8efbca6eab3e13fc6bcf745",
   "size": 2916822,
-  "notes": "A fresh new look with faster screens, a cover-coloured player, a cleaner song menu and Settings, sign-in with Google, and a tidier list of devices."
+  "notes": "Songs now always uses songs.abinaavk.com. If your phone still had the old address saved, you'll be asked to sign in once."
 }
