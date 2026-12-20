@@ -39,7 +39,7 @@ test('Jam: a friend joins from the invite link and hears the same song', async (
   await page.getByTestId('jam-start').click();
   const codeBox = page.getByTestId('jam-code');
   await expect(codeBox).toBeVisible();
-  const code = (await codeBox.getAttribute('aria-label')).replace(/[^A-Z0-9]/g, '').replace(/^JAMCODE/, '');
+  const code = (await codeBox.locator('span').allTextContents()).join('');
   expect(code).toMatch(/^[A-Z2-9]{6}$/);
   await expect(page.getByTestId('jam-members').locator('li')).toHaveCount(1);
   await shot(page, testInfo, 'jam-started');
