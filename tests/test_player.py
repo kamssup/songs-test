@@ -513,6 +513,23 @@ def test_autoplay_adds_similar_songs_when_the_last_song_starts(app, clock):
     assert not st["is_playing"]
 
 
+def test_clear_queue_stays_clear_until_the_song_nearly_ends(app, clock):
+    uid = add_user(app, "clear@example.com")
+    c = new_client(app, "clear@example.com")
+    ids = [seed_track(app, f"Song {i}", "Band", genres=["Pop"], duration_ms=200_000) for i in range(20)]
+    a = reg(c, "Phone")
+    cmd(c, a, "play", track_ids=ids[:5])
+    st = cmd(c, a, "queue_clear")
+    assert len(st["queue"]) == 1                                  # only the song playing
+    clock.advance(60)
+    st = cmd(c, a, "report", position_ms=60_000, is_playing=True)
+    assert len(st["queue"]) == 1                                  # a report doesn't refill it
+    clock.advance(115)
+    st = cmd(c, a, "report", position_ms=175_000, is_playing=True)
+    assert len(st["queue"]) > 1                                   # 25 s left: Autoplay carries on after it
+    assert all(q["source"] == "autoplay" for q in st["queue"][1:])
+
+
 def test_autoplay_leaves_out_songs_heard_lately(app, clock):
     import player_state as ps
     uid = add_user(app, "recent@example.com")

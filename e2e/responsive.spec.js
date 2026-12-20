@@ -24,6 +24,7 @@ test('phone track actions fit narrow screens and keep navigation independent of 
   await more.tap();
   const menu = page.getByTestId('context-menu');
   await expect(menu).toBeVisible();
+  await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));   // measure where it settles, not mid slide-up
   const rect = await menu.boundingBox();
   expect(rect.x + rect.width).toBeLessThanOrEqual(320);
   expect(rect.y + rect.height).toBeLessThanOrEqual(568);

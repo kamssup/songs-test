@@ -498,6 +498,9 @@ def command(gs, user, sender_id, cmd, a: dict) -> dict:
 AUTOPLAY_BATCH = 10
 
 
+AUTOPLAY_AFTER_CLEAR_MS = 30_000   # after Clear queue, Autoplay waits for the last 30 s of the song playing
+
+
 def autoplay_on(gs, uid) -> bool:
     """The listener's "Autoplay" setting (Settings > Playback); on unless they turned it off."""
     r = gs.db.one("SELECT value FROM user_settings WHERE user_id=?", (uid,))
@@ -553,6 +556,11 @@ def autoplay_fill(gs, st, uid, admin, t) -> bool:
         return False
     if not autoplay_on(gs, uid):
         return False
+    cur = current_item(st)
+    if cur and cur.get("autoplay_hold"):
+        dur = _duration(gs, cur["track_id"]) or 0
+        if dur <= 0 or dur - live_position(st, t, gs) > AUTOPLAY_AFTER_CLEAR_MS:
+            return False
     max_q = int(core.get_setting(gs.db, "max_queue") or 2000)
     room = max_q - len(q)
     if room <= 0:
@@ -723,6 +731,9 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         cur = current_item(st)
         st["queue"] = [cur] if cur else []
         st["idx"] = 0
+        # A cleared queue stays empty while this song plays; Autoplay adds songs only near its end.
+        if cur:
+            cur["autoplay_hold"] = True
         return
     if cmd == "transfer":
         tgt = target or a.get("device_id_to")
