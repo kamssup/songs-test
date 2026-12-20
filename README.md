@@ -19,6 +19,8 @@ A small, self-hosted music server and web player for music you have the right to
 - Admin uploads: chunked and resumable. Each song is stored exactly as uploaded and plays within a second; title, artist, album, cover and volume level come from the file's own tags. No conversion runs, so a small server copes. On a stronger server you can turn on conversion with ffmpeg (Admin > Settings > Audio files) for AAC quality levels, loudness measuring and Opus or FLAC copies.
 - `/contribute`: any signed-in user can submit a track with rights details. Nothing is public until an admin reviews and approves it.
 - Accounts: email and password, optional Google sign-in, invites, password reset, per-device sessions.
+- **Jam (listen together)**: start a Jam and share its 6-letter code or invite link; friends hear the same song at the same time on their own phones and computers. The host decides whether everyone can play, pause and skip; everyone can add songs.
+- **Waveform seek bar** in the full-screen player (worked out once per song with ffmpeg), **back and forward 10 seconds** buttons, and **recent searches** shared between the website and the app.
 - Device remote and volume control: any signed-in device can see your other devices, transfer playback, and play, pause, seek, skip and change volume on the active one.
 - Activity logs and Wrapped: a personal activity log, listening stats (week, month, year, all) and a yearly Wrapped summary. Admins get a global activity view and an audit log.
 - Agent API (`/api/v1`) with scoped bearer tokens for scripts and AI agents.

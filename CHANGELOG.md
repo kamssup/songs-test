@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 20, Jam, waveform, 10-second buttons, recent searches; app 1.5.0)
+- **Jam (listen together).** Start a Jam from the player and share its 6-letter code or invite link (`/jam/<CODE>`); friends who join hear the same song at the same moment on their own devices. The host can let everyone control playback; otherwise guests can still add songs, and a guest who taps a song adds it to the Jam's queue. Each song moves on once when it ends, devices that drift more than 2 s are put back in step, and the host role passes on when the host leaves. Up to 12 people per Jam. Website: Jam button in the player and full-screen player, a "Jam · CODE" pill, and the invite page. App: the same sheet, plus `songs://jam/<CODE>` and `https://songs.abinaavk.com/jam/<CODE>` links.
+- **Waveform seek bar.** The full-screen player shows the song's loud and quiet parts as 80 bars you can tap or drag. The server reads each song once with ffmpeg (decoded in memory, nothing converted or stored but the numbers) and keeps the result in `track_waveforms`. Without ffmpeg the plain bar stays.
+- **Back and forward 10 seconds** buttons beside play, on the website and in the app.
+- **Recent searches** on the Search page (last 8, remove one or clear all), shared between the website and the app through the settings blob (`recentSearches`).
+- **Several server processes.** Realtime events are now shared between processes through SQLite (`realtime_events`), so devices and Jam members whose streams land in different gunicorn workers still see each other. Jams live in SQLite too.
+- `GET/POST /api/jam`, `POST /api/jam/join`, `/api/jam/leave`, `/api/jam/control`, `GET /api/tracks/<id>/waveform`, and a `jam` event on `/api/realtime`. Migration 009.
+
 ### Changed (Dec 20, Add songs review)
 - Songs waiting in Add songs show their place in line ("Number 7 in line"). Downtify downloads 3 songs at a time, so a long playlist waits its turn; after a restart, Downtify picks its line back up within a few seconds.
 - A song that is in several playlists is added once: songs already waiting or downloading are skipped (same Spotify song, or the same title by the same artist at the same length), and the page says how many. A finished download is checked against the library once more before it is added, so a song that arrived another way meanwhile is not added twice.

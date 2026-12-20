@@ -9,6 +9,9 @@ at the top right, the same "Echo" colours and fonts.
 - Offline downloads that play with no connection; Library grays out songs that aren't on the phone.
 - Uploads (admins) and contributions (everyone else), also by sharing audio files to Songs from other apps.
 - Playlists, likes, lyrics (synced), queue, autoplay, sleep timer, stats and activity.
+- Jam: listen together with a 6-letter code or an invite link (`https://YOUR-SERVER/jam/CODE` or `songs://jam/CODE`).
+- A waveform seek bar (when the server has ffmpeg), 10-second back and forward buttons, and recent searches shared with
+  the website.
 - Updates itself from your own server.
 
 Requires Android 8.0 or newer.

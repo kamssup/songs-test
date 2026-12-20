@@ -8,6 +8,7 @@ import { get, post, patch, api } from '../lib/api';
 import { closeDialog, openDialog } from './ContextMenu';
 import { bytes, dur } from '../lib/fmt';
 import { go } from '../lib/nav';
+import JamDialog from './Jam';
 
 export default function Dialogs() {
   const d = useStore(uiStore, (s) => s.dialog);
@@ -18,6 +19,7 @@ export default function Dialogs() {
     case 'trackInfo': return <TrackInfo {...P} />;
     case 'playlistEdit': return <PlaylistEdit {...P} />;
     case 'importM3U': return <ImportM3U {...P} />;
+    case 'jam': return <JamDialog {...P} />;
     default: return null;
   }
 }

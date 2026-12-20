@@ -11,6 +11,9 @@ import Lyrics from './Lyrics';
 import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton } from './PlayerParts';
 import { useMedia } from '../lib/hooks';
 import { useSwipe } from '../lib/swipe';
+import JamButton from './JamButton';
+import { JamPill } from './Jam';
+import { openJam } from '../lib/jam';
 
 // Caption under an icon in the phone action row (hidden on desktop, where the button's own label is enough).
 const Cap = ({ children }) => <span className="np-act-label" aria-hidden="true">{children}</span>;
@@ -55,7 +58,7 @@ export default function NowPlaying() {
     <>
       <div className="np-top" {...(phone ? headSwipe : {})}>
         <button className="icon-btn" onClick={close} aria-label="Close now playing"><Icon name="chevdown" size={26} /></button>
-        <div className="np-from"><small>Playing from</small><b className="ell">{from}</b></div>
+        <div className="np-from"><small>Playing from</small><b className="ell">{from}</b><JamPill onOpen={() => openJam()} /></div>
         <button className="icon-btn" aria-label={`More options for ${t.title}`} aria-haspopup="menu" onClick={(e) => openMenu(e, trackMenuItems(t), { anchor: true, alignRight: true })}><Icon name="more" size={24} /></button>
       </div>
       <div className="np-body">
@@ -72,12 +75,13 @@ export default function NowPlaying() {
         {!phone && lyrics}
       </div>
       <div className="np-ctl">
-        <SeekBar />
+        <SeekBar wave />
         <Transport big />
         <div className="np-extra">
           <ConnectButton><Cap>Devices</Cap></ConnectButton>
           {phone && <button className="icon-btn" aria-label="Show lyrics" onClick={() => lyrRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Icon name="lyrics" /><Cap>Lyrics</Cap></button>}
           <SleepButton><Cap>Sleep</Cap></SleepButton>
+          <JamButton><Cap>Jam</Cap></JamButton>
           <button className={`icon-btn ${rp === 'queue' ? 'on' : ''}`} aria-label="Queue" aria-pressed={rp === 'queue'} onClick={openQueue}><Icon name="queue" /><Cap>Queue</Cap></button>
           <div className="np-vol"><VolumeControl /></div>
         </div>

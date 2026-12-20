@@ -23,11 +23,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -38,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -53,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -240,17 +244,17 @@ private fun CompatBanner() {
 
 // ---------------------------------------------------------------------- cards
 @Composable
-fun AlbumCard(a: Album) {
+fun AlbumCard(a: Album, onOpen: () -> Unit = {}) {
     val app = LocalApp.current
-    SquareCard(a.title, a.album_artist?.ifBlank { null } ?: a.artist?.name, onClick = { app.go("album/${a.id}") }) {
+    SquareCard(a.title, a.album_artist?.ifBlank { null } ?: a.artist?.name, onClick = { onOpen(); app.go("album/${a.id}") }) {
         Cover(a.cover_id, a.id.toString(), it, corner = 6.dp, label = a.title)
     }
 }
 
 @Composable
-fun ArtistCard(a: Artist) {
+fun ArtistCard(a: Artist, onOpen: () -> Unit = {}) {
     val app = LocalApp.current
-    SquareCard(a.name, "Artist", onClick = { app.go("artist/${a.id}") }) {
+    SquareCard(a.name, "Artist", onClick = { onOpen(); app.go("artist/${a.id}") }) {
         Cover(a.image_id, "artist${a.id}", it.clip(CircleShape), corner = 200.dp, label = a.name)
     }
 }
@@ -269,10 +273,10 @@ fun MixCard(m: HomeCard) {
 }
 
 @Composable
-fun PlaylistCard(p: HomeCard) {
+fun PlaylistCard(p: HomeCard, onOpen: () -> Unit = {}) {
     val app = LocalApp.current
     val route = cardRoute(p)
-    SquareCard(p.label, "${p.track_count} songs", onClick = { route?.let { app.go(it) } }) {
+    SquareCard(p.label, "${p.track_count} songs", onClick = { onOpen(); route?.let { app.go(it) } }) {
         if (p.cover_ids.isNotEmpty()) MosaicCover(p.cover_ids, p.id, it, corner = 6.dp, label = p.label) else Cover(p.cover_id, "pl${p.id}", it, corner = 6.dp, label = p.label)
     }
 }
@@ -283,12 +287,15 @@ fun Playlist.asCard() = HomeCard(id = id.toString(), type = "playlist", name = n
 @Composable
 fun SearchScreen() {
     val app = LocalApp.current
-    val e = LocalEcho.current
     var q by rememberSaveable { mutableStateOf("") }
     var debounced by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(q) { delay(250); debounced = q.trim() }
     val genres = rememberLoad("genres") { app.graph.api.genres() }
     val results = rememberLoad("search", debounced) { if (debounced.isEmpty()) null else app.graph.api.search(debounced) }
+    val recent by app.graph.recentSearches.collectAsState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    // A search is remembered when it's submitted, or when one of its results is opened.
+    fun saveSearch() { if (debounced.isNotEmpty()) app.graph.addRecentSearch(debounced) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             TextField(
@@ -297,6 +304,11 @@ fun SearchScreen() {
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFF121212)) },
                 trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFF121212)) } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    val text = q.trim()
+                    if (text.isNotEmpty()) { debounced = text; app.graph.addRecentSearch(text) }
+                    keyboard?.hide()
+                }),
                 shape = RoundedCornerShape(8.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
@@ -305,6 +317,14 @@ fun SearchScreen() {
                 ),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().testTag("search-field"),
             )
+        }
+        if (q.isEmpty() && recent.isNotEmpty()) {
+            item(key = "recent-title") {
+                SectionTitle("Recent searches", action = {
+                    TextButton(onClick = { app.graph.clearRecentSearches() }, modifier = Modifier.testTag("recent-clear")) { Text("Clear", color = LocalEcho.current.muted) }
+                })
+            }
+            items(recent, key = { "recent-$it" }) { term -> RecentSearchRow(term, onClick = { q = term; debounced = term; app.graph.addRecentSearch(term) }, onRemove = { app.graph.removeRecentSearch(term) }) }
         }
         if (debounced.isEmpty()) {
             item { SectionTitle("Browse all") }
@@ -326,27 +346,44 @@ fun SearchScreen() {
                 r.top?.let { top ->
                     if (top.type == "track") item {
                         val t = remember(top) { runCatching { SongsJson.decodeFromJsonElement(Track.serializer(), top.item) }.getOrNull() }
-                        if (t != null) { SectionTitle("Top result"); TrackRow(t, onClick = { app.sync?.playTracks(listOf(t), 0) }) }
+                        if (t != null) { SectionTitle("Top result"); TrackRow(t, onClick = { saveSearch(); app.sync?.playTracks(listOf(t), 0) }) }
                     }
                 }
                 if (r.songs.isNotEmpty()) {
                     item { SectionTitle("Songs") }
-                    itemsIndexed(r.songs, key = { i, t -> "s$i-${t.id}" }) { i, t -> TrackRow(t, onClick = { app.sync?.playTracks(r.songs, i) }) }
+                    itemsIndexed(r.songs, key = { i, t -> "s$i-${t.id}" }) { i, t -> TrackRow(t, onClick = { saveSearch(); app.sync?.playTracks(r.songs, i) }) }
                 }
                 if (r.artists.isNotEmpty()) item {
                     SectionTitle("Artists")
-                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(r.artists, key = { it.id }) { ArtistCard(it) } }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(r.artists, key = { it.id }) { ArtistCard(it, onOpen = ::saveSearch) } }
                 }
                 if (r.albums.isNotEmpty()) item {
                     SectionTitle("Albums")
-                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(r.albums, key = { it.id }) { AlbumCard(it) } }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(r.albums, key = { it.id }) { AlbumCard(it, onOpen = ::saveSearch) } }
                 }
                 if (r.playlists.isNotEmpty()) item {
                     SectionTitle("Playlists")
-                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(r.playlists, key = { it.id }) { PlaylistCard(it.asCard()) } }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(r.playlists, key = { it.id }) { PlaylistCard(it.asCard(), onOpen = ::saveSearch) } }
                 }
             }
         }
+    }
+}
+
+/** A recent search: tap to search again, or remove it with the cross. */
+@Composable
+private fun RecentSearchRow(term: String, onClick: () -> Unit, onRemove: () -> Unit) {
+    val e = LocalEcho.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp).testTag("recent-search"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(e.elev), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.History, null, tint = e.muted, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(term, style = MaterialTheme.typography.bodyLarge, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, "Remove $term from recent searches", tint = e.muted) }
     }
 }
 

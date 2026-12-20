@@ -1,7 +1,7 @@
 # Architecture
 
 ## Overview
-- Backend: Flask app served by waitress (threaded), one process. Modules: `core.py` (config, SQLite access, migrations, helpers), `auth.py` (passwords, sessions, tokens, admin CLI), `oauth_google.py`, `workers.py` (upload jobs: tags and cover read with mutagen, file stored as uploaded; optional ffmpeg conversion), `scanner_import.py` (folder and URL import), `player_state.py` (devices, realtime hub, playback state), `routes/` (HTTP blueprints).
+- Backend: Flask app served by waitress (threaded), one process (or gunicorn workers, see Several server processes). Modules: `core.py` (config, SQLite access, migrations, helpers), `auth.py` (passwords, sessions, tokens, admin CLI), `oauth_google.py`, `workers.py` (upload jobs: tags and cover read with mutagen, file stored as uploaded; optional ffmpeg conversion), `scanner_import.py` (folder and URL import), `player_state.py` (devices, realtime hub, playback state), `jam.py` (listen together), `waveform.py` (seek bar bars), `routes/` (HTTP blueprints).
 - Storage: SQLite (WAL, foreign keys on, one connection per thread) plus files under `GSONGS_DATA`. Schema changes are numbered SQL files in `migrations/`, applied in order inside a transaction and tracked in `schema_version`.
 - Frontend: React single-page app built by Vite to `dist/`, served at `/` with SPA fallback for non-`/api` paths. Installable as a PWA.
 - Security: session cookie `gs_session` (30 days, hashed server side), CSRF protection by requiring `X-Request: GaiaSongs` on browser writes, argon2 password hashing, SQLite-backed rate limits (login: 5 failures per 15 minutes), bearer tokens only on `/api/v1`.
@@ -28,12 +28,17 @@ This follows the publicly described idea of "one device plays, the others are re
 ## Known limits of device sync
 Browsers cannot play audio in the background on every platform (iOS may suspend a PWA, Android battery savers may kill it). A phone is most reliable as a remote; see README, Known limits.
 
-## Single-process SSE limit
-The pub/sub hub (`player_state.Hub`) is an in-memory dictionary of per-user queues (500 events each, dropped subscribers when full). Events published in one process are invisible to another. Therefore:
-- Run exactly one server process. Threads are fine; multiple workers or replicas will split a user's devices into groups that never see each other.
-- Each open SSE stream holds one server thread, so size waitress threads for expected concurrent listeners.
-- Restarting the process drops all streams; clients reconnect automatically and state is restored from the database (`playback_state`, `queue_state`).
-Scaling out would need a shared broker (for example Redis pub/sub) behind the same `Hub` interface; this is not implemented.
+## Several server processes
+The pub/sub hub (`player_state.Hub`) delivers each event at once to the streams in its own process (per-user queues, 500 events each, dropped subscribers when full) and also writes it to `realtime_events` in SQLite. Every process reads the rows other processes wrote about four times a second (`Hub.poll_once`, the `realtime` background loop) and delivers them to its own streams. A "state" event is not copied, because it is large and per listener: the reading process rebuilds it from `playback_state` and `queue_state`. Rows older than two minutes are deleted. So a listener's devices, and the members of a Jam, see each other even when their streams land in different gunicorn workers.
+- Each open SSE stream holds one server thread, so size threads for expected concurrent listeners.
+- Per-user locks are per process; two commands for the same listener arriving at the same moment in two processes can still race (the later save wins). Jam changes use a database write transaction, so they can't.
+- Restarting drops all streams; clients reconnect and state is restored from the database.
+
+## Jam (listen together)
+`jam.py`. A Jam is a row in `jam_rooms` (queue, index, position at a server time, play flag, host, who may control) and its members in `jam_members` (one Jam per listener, up to 12). Every change runs in `BEGIN IMMEDIATE`, then is copied ("fanned out") into each member's own player state and sent as their usual `state` event, so the website and the app play the Jam with their normal device-sync code; members keep their own devices and volume. `player_state.command` hands a member's play, pause, seek, skip and queue commands to `jam.handle_command`: transport needs the host or `control=everyone`; anyone may add songs, and a guest's "play" becomes "add to the Jam's queue". Song ends: each member's playing device reports `ended`, which counts only when the Jam's clock is within 4 s of the end, so the Jam moves on once; `jam.tick` (every 2 s, in every process, safe because of the transaction) moves on when nobody reports, and closes Jams nobody has been online in for 6 hours. A member's device whose reported position is more than 2 s off gets the Jam's state again and seeks back. A `jam` event tells members who is in it. Shuffle, repeat and Autoplay are off inside a Jam. Join attempts are rate limited (20 per 10 minutes).
+
+## Waveform seek bar
+`waveform.py`: on the first request for a song, ffmpeg decodes the stored file to 2 kHz mono 16-bit sound in memory (`-f s16le -`), cut into 80 slices; each slice's RMS loudness, compressed with a 0.7 power, becomes a number 0 to 100 in `track_waveforms` (with the file id, so a replaced file gets a new waveform). One ffmpeg at a time per process. `GET /api/tracks/<id>/waveform` returns the bars or 404 without ffmpeg.
 
 ## Activity, stats and Wrapped
 Notable actions append to `activity_log`; plays also write `play_history` (ms played, completed, device, timestamp). Stats and Wrapped are queries over `play_history`; there are no external analytics.

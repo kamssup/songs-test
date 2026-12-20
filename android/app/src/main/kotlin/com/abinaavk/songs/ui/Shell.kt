@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
@@ -170,6 +171,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var drawerOpen by mutableStateOf(false)
     /** A sheet to open over the full player: lyrics, queue, devices or sleep. */
     var playerSheet by mutableStateOf<String?>(null)
+    /** The Jam sheet (listen together), opened from the player, the profile menu or an invite link. */
+    var jamOpen by mutableStateOf(false)
     /** The song whose details ("View credits") are showing. */
     var creditsTrack by mutableStateOf<Track?>(null)
     /** Likes changed since the lists last loaded (on this phone or another device), so hearts update at once. */
@@ -420,6 +423,8 @@ private fun MainScaffold(activity: MainActivity) {
             ) {
                 NowPlaying(app)
             }
+            JamSheet(app)
+            JamJoinPrompt(app)
             TrackMenuSheet(app)
             PlaylistPicker(app)
             CreditsDialog(app)
@@ -434,6 +439,7 @@ private fun MainScaffold(activity: MainActivity) {
 private fun ProfileDrawer(app: AppUi) {
     val e = LocalEcho.current
     val user by app.graph.user.collectAsState()
+    val ui by app.graph.player.ui.collectAsState()
     fun go(route: String) { app.drawerOpen = false; app.go(route) }
     ModalDrawerSheet(drawerContainerColor = e.panel, drawerContentColor = e.text, modifier = Modifier.width(310.dp)) {
         Spacer(Modifier.statusBarsPadding().height(12.dp))
@@ -455,6 +461,10 @@ private fun ProfileDrawer(app: AppUi) {
         DrawerItem(Icons.Rounded.BarChart, "Listening stats") { go("stats") }
         DrawerItem(Icons.Rounded.History, "Recents") { go("recent") }
         DrawerItem(Icons.Rounded.DownloadForOffline, "Downloads") { go("downloads") }
+        DrawerItem(Icons.Rounded.Groups, ui.jam?.let { "Jam · ${it.code}" } ?: "Jam: listen together", Modifier.testTag("drawer-jam")) {
+            app.drawerOpen = false
+            app.jamOpen = true
+        }
         DrawerItem(Icons.Rounded.Settings, "Settings and privacy", Modifier.testTag("drawer-settings")) { go("settings") }
         Spacer(Modifier.weight(1f))
         Text("Songs ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = e.muted,
@@ -575,7 +585,15 @@ private fun MiniPlayer(app: AppUi) {
             Column(Modifier.weight(1f)) {
                 Text(t.title, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (other) Row(verticalAlignment = Alignment.CenterVertically) {
+                val jam = ui.jam
+                if (jam != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("mini-jam")) {
+                    Icon(Icons.Rounded.Groups, null, tint = e.teal, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Jam · ${jam.code}", color = e.teal, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    val rest = if (other) ui.activeDevice?.name ?: "Another device" else artistLine(t)
+                    if (rest.isNotEmpty()) Text(" • $rest", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else if (other) Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Devices, null, tint = e.teal, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
