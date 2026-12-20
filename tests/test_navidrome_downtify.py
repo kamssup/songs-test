@@ -242,8 +242,9 @@ def test_songs_stops_trying_after_crashes_at_start(tmp_path, monkeypatch):
 
 # --------------------------------------------------------------------------- Navidrome library
 @needs_ffmpeg
-def test_library_mirror_follows_published_songs(admin_client, app, db, tmp_path):
+def test_library_mirror_follows_published_songs(admin_client, app, db, tmp_path, monkeypatch):
     gs = app.extensions["gs"]
+    monkeypatch.setattr(navidrome, "KEEP_FREE", 0)
     a = _upload(admin_client, _mp3(tmp_path / "a.mp3", "Tesher - Jalebi Baby (Official Video)"), "a.mp3")
     b = _upload(admin_client, _mp3(tmp_path / "b.mp3", "Draft Song", "Someone", 500), "b.mp3", confirmed=False)
     gs.jobs.run_all()
@@ -253,11 +254,13 @@ def test_library_mirror_follows_published_songs(admin_client, app, db, tmp_path)
     link = top / "Tesher" / "Jalebi Baby" / f"Jalebi Baby [{a['track_id']}].mp3"
     assert link.is_file()
     stored = gs.cfg.data / db.one("SELECT path FROM track_files WHERE track_id=?", (a["track_id"],))["path"]
-    assert os.stat(link).st_ino == os.stat(stored).st_ino          # a hard link: no extra space
     import mutagen
-    tags = mutagen.File(str(stored), easy=True)
+    # the file's own tags differ from Songs' names, so Navidrome gets its own tagged copy; the stored file that Songs
+    # streams (and phones cache) is not touched
+    assert os.stat(link).st_ino != os.stat(stored).st_ino
+    tags = mutagen.File(str(link), easy=True)
     assert tags["title"] == ["Jalebi Baby"] and tags["artist"] == ["Tesher"] and tags["album"] == ["Jalebi Baby"]
-    assert db.one("SELECT size FROM track_files WHERE track_id=?", (a["track_id"],))["size"] == stored.stat().st_size
+    assert mutagen.File(str(stored), easy=True)["title"] == ["Tesher - Jalebi Baby (Official Video)"]
     # nothing changed: nothing to do
     assert navidrome.sync_library(gs)["changed"] == 0
     # a new name in Songs reaches the file and the folder

@@ -267,7 +267,6 @@ def install_downtify(c, report=None) -> Path:
             gui.mkdir()
             (gui / "index.html").write_text("<!doctype html><title>Downtify</title><p>Downtify runs inside Songs. "
                                             "Add songs from Songs: Admin, Add songs.</p>")
-            (work / ".installed").write_text(DOWNTIFY["commit"])
             if base.exists():
                 shutil.rmtree(base)
             # The venv records its own path, so it has to be made where it stays: move, then repair if needed.
@@ -278,6 +277,10 @@ def install_downtify(c, report=None) -> Path:
                 _run([str(uv), "pip", "install", "--quiet", "--python", str(base / "venv" / "bin" / "python"),
                       "-r", str(base / "src" / "requirements.txt")], env, cwd=base, timeout=1800,
                      what="Installing Downtify's packages")
+                if not _venv_ok(base):
+                    raise InstallError("Downtify's Python packages did not install properly. Songs tries again later.")
+            # Marked installed only now that it runs, so a failed install is tried again rather than kept.
+            (base / ".installed").write_text(DOWNTIFY["commit"])
             # the venv holds its own copies (hard links) of the packages, so the download cache is no longer needed
             shutil.rmtree(root(c) / "uv-cache", ignore_errors=True)
             log.info("Downtify %s installed at %s", DOWNTIFY["version"], base)

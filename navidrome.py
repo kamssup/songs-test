@@ -4,8 +4,9 @@ Songs runs Navidrome as a helper process on 127.0.0.1 and serves it at /navidrom
 speak the Subsonic API (Symfonium, Feishin, Tempo, DSub, ...) can play the Songs library. Songs stays in charge:
 
 - Library: every published song gets a hard link in Navidrome's music folder (Artist/Album/NN Title [id].ext, plus a
-  cover.jpg per folder). The song's names from Songs are written into the stored file's tags, because Navidrome reads
-  tags, not Songs' database. Hard links share the stored file, so the library takes no extra space.
+  cover.jpg per folder). Navidrome reads tags, not Songs' database, so a song whose file tags differ from its names in
+  Songs gets a tagged copy of its own there instead of a link. The stored file itself is never changed, because Songs
+  streams it and phones keep it in their cache. Hard links share the stored file, so most songs take no extra space.
 - Accounts: Songs makes Navidrome's admin account itself and a Navidrome account per Songs user who asks for one
   (Account > Other music apps). Accounts of users who are disabled or removed in Songs are removed from Navidrome.
 - Web: Navidrome trusts Songs (127.0.0.1) to say who is signed in, so its web player opens already signed in.
@@ -293,12 +294,54 @@ def _desired(d, c) -> dict[int, dict]:
     return out
 
 
-def write_tags(path: Path, tags: dict) -> bool:
-    """Write Songs' names into an audio file. Works on a copy that replaces the original only once it reads back."""
+def _easy(tags: dict) -> dict:
+    """Songs' names as mutagen's easy tag names, empty ones left out."""
+    easy = {"title": tags.get("title"), "artist": tags.get("artists") or tags.get("artist"),
+            "album": tags.get("album"), "albumartist": tags.get("albumartist"),
+            "tracknumber": str(tags["tracknumber"]) if tags.get("tracknumber") else None,
+            "discnumber": str(tags["discnumber"]) if tags.get("discnumber") else None,
+            "date": str(tags["date"]) if tags.get("date") else None, "genre": tags.get("genre"),
+            "composer": tags.get("composer"), "isrc": tags.get("isrc")}
+    return {k: (v if isinstance(v, list) else [str(v)]) for k, v in easy.items() if v not in (None, "", [])}
+
+
+# What Navidrome shows a song by; the other tags (genre, composer, ...) don't need a separate copy on their own.
+_MATCH_KEYS = ("title", "artist", "album", "albumartist", "tracknumber", "discnumber")
+
+
+def tags_match(path: Path, tags: dict) -> bool:
+    """True when the file already carries Songs' names, so Navidrome can share the stored file as it is."""
     import mutagen
-    tmp = path.with_name(path.name + ".tagging")
     try:
-        shutil.copy2(path, tmp)
+        f = mutagen.File(str(path), easy=True)
+    except Exception:
+        return False
+    if f is None or f.tags is None:
+        return False
+    want = _easy(tags)
+    for k in _MATCH_KEYS:
+        if k not in want:
+            continue
+        try:
+            have = [str(x).strip() for x in (f.get(k) or [])]
+        except Exception:
+            return False
+        exp = [str(x).strip() for x in want[k]]
+        if k in ("tracknumber", "discnumber"):
+            have, exp = [x.split("/")[0].lstrip("0") for x in have], [x.split("/")[0].lstrip("0") for x in exp]
+        if have != exp:
+            return False
+    return True
+
+
+def write_tags(src: Path, tags: dict, dest: Path) -> bool:
+    """Make Navidrome's own copy of a song at dest with Songs' names in its tags. The stored file (src), which Songs
+    streams and phones keep in their cache, is never changed."""
+    import mutagen
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".tagging")
+    try:
+        shutil.copyfile(src, tmp)
         f = mutagen.File(str(tmp), easy=True)
         if f is None:
             return False
@@ -307,29 +350,33 @@ def write_tags(path: Path, tags: dict) -> bool:
                 f.add_tags()
             except Exception:
                 return False
-        easy = {"title": tags.get("title"), "artist": tags.get("artists") or tags.get("artist"),
-                "album": tags.get("album"), "albumartist": tags.get("albumartist"),
-                "tracknumber": str(tags["tracknumber"]) if tags.get("tracknumber") else None,
-                "discnumber": str(tags["discnumber"]) if tags.get("discnumber") else None,
-                "date": str(tags["date"]) if tags.get("date") else None, "genre": tags.get("genre"),
-                "composer": tags.get("composer"), "isrc": tags.get("isrc")}
-        for k, v in easy.items():
-            if v in (None, "", []):
-                continue
+        for k, v in _easy(tags).items():
             try:
-                f[k] = v if isinstance(v, list) else [str(v)]
+                f[k] = v
             except (KeyError, ValueError, TypeError):
                 pass   # this format has no such tag
         f.save()
         if mutagen.File(str(tmp)) is None:
             return False
-        os.replace(tmp, path)
+        os.replace(tmp, dest)
         return True
     except Exception as e:
-        log.warning("could not write tags to %s: %s", path.name, e)
+        log.warning("could not write tags for %s: %s", dest.name, e)
         return False
     finally:
         tmp.unlink(missing_ok=True)
+
+
+# Navidrome's own tagged copies take space, so Songs leaves this much free and shares the stored file beyond it.
+KEEP_FREE = 1024 ** 3
+
+
+def _room_for(src: Path, folder: Path) -> bool:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        return shutil.disk_usage(folder).free - src.stat().st_size > KEEP_FREE
+    except OSError:
+        return False
 
 
 def _link(src: Path, dest: Path):
@@ -387,7 +434,7 @@ def sync_library(gs) -> dict:
     want = _desired(d, c)
     have = {r["track_id"]: dict(r) for r in d.q("SELECT * FROM navidrome_links")}
     tag = write_tags_on(d)
-    res = {"linked": 0, "removed": 0, "tagged": 0, "errors": 0, "total": len(want)}
+    res = {"linked": 0, "removed": 0, "tagged": 0, "untagged": 0, "errors": 0, "total": len(want)}
     for tid, w in want.items():
         h = have.get(tid)
         dest = top / w["link"]
@@ -397,15 +444,20 @@ def sync_library(gs) -> dict:
             if not w["src"].exists():
                 res["errors"] += 1
                 continue
-            if tag and (not h or h.get("tags_fingerprint") != w["tags_fp"]):
-                if write_tags(w["src"], w["tags"]):
-                    res["tagged"] += 1
-                    d.x("UPDATE track_files SET size=? WHERE track_id=? AND path=?", (w["src"].stat().st_size, tid, w["rel_src"]))
             if h and h["path"] != str(w["link"]):
                 old = top / h["path"]
                 old.unlink(missing_ok=True)
                 _prune_empty(top, old.parent)
-            _link(w["src"], dest)
+            # Most files already carry the right names and are shared by a hard link (no extra space). Only a song
+            # whose names in Songs differ from its file's tags gets a tagged copy of its own in Navidrome's folder.
+            if tag and not tags_match(w["src"], w["tags"]):
+                if _room_for(w["src"], dest.parent) and write_tags(w["src"], w["tags"], dest):
+                    res["tagged"] += 1
+                else:
+                    res["untagged"] += 1
+                    _link(w["src"], dest)
+            else:
+                _link(w["src"], dest)
             _cover(c, d, w["cover"], dest.parent)
             d.x("""INSERT INTO navidrome_links(track_id,path,file_path,fingerprint,tags_fingerprint,synced_at) VALUES (?,?,?,?,?,?)
                    ON CONFLICT(track_id) DO UPDATE SET path=excluded.path, file_path=excluded.file_path,
@@ -434,12 +486,14 @@ def sync_library(gs) -> dict:
 
 
 # --------------------------------------------------------------------------- accounts
-def _username_for(d, user) -> str:
+def _username_for(d, user, taken=()) -> str:
+    """A Navidrome name for a Songs user: the start of their email, with a number added when that name is used by
+    another Songs user or already exists in Navidrome (taken: names in lower case)."""
     base = re.sub(r"[^a-z0-9._-]+", "", (user["email"] or "").split("@")[0].lower())[:24] or f"user{user['id']}"
     if base == ADMIN_USER:
         base = "user-" + base
     name, n = base, 1
-    while d.one("SELECT 1 FROM navidrome_users WHERE username=? AND user_id!=?", (name, user["id"])):
+    while name.lower() in taken or d.one("SELECT 1 FROM navidrome_users WHERE username=? AND user_id!=?", (name, user["id"])):
         n += 1
         name = f"{base}{n}"
     return name
@@ -470,13 +524,11 @@ def set_app_password(gs, client: Client, user) -> dict:
         d.x("UPDATE navidrome_users SET password_set_at=? WHERE user_id=?", (now(), user["id"]))
         username = row["username"]
     else:
-        username = _username_for(d, user)
-        existing = {u["userName"].lower(): u for u in client.users()}
-        if username.lower() in existing:
-            nd_id = existing[username.lower()]["id"]
-            client.set_password(nd_id, username, name, pw)
-        else:
-            nd_id = client.create_user(username, name, pw)
+        # An account that already exists in Navidrome was not made by Songs for this user (someone made it in
+        # Navidrome itself), so Songs never takes it over: it picks a name nobody has.
+        taken = {str(u.get("userName") or "").lower() for u in client.users()}
+        username = _username_for(d, user, taken)
+        nd_id = client.create_user(username, name, pw)
         d.x("INSERT INTO navidrome_users(user_id,nd_id,username,created_at,password_set_at) VALUES (?,?,?,?,?)",
             (user["id"], nd_id, username, now(), now()))
     return {"username": username, "password": pw}
