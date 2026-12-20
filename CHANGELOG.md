@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed (Dec 20, the server builds the website)
+- **The built website is no longer kept in git.** `dist/` is gone from the repository and ignored. Songs builds the website itself from `frontend/` whenever the sources change (checked at start and every 30 s, by a hash of the sources), in the helpers process under its own lock, so several gunicorn workers build it once. It uses the server's Node 20+ if there is one; otherwise it downloads Node 24.24.0 (22.21.1 on 32-bit ARM) once into the data folder and checks it against a pinned SHA-256. A new build goes live only when it finishes, so a failed build keeps the last good one; the newest two builds are kept in `<data>/site/builds/`. Admin, Dashboard has a Website card with the state, the Node used, the build log and a Rebuild button (`GET /api/admin/site`, `POST /api/admin/site/rebuild`). Until the first build finishes the site shows a short page that refreshes itself. `python sitebuild.py` builds in the foreground. Why: every two changes that touched the website clashed in git, and a merged built copy never matched the merged sources.
+
 ### Fixed (Dec 20, several server processes)
 - **Downloads no longer stop when a gunicorn worker ends.** Navidrome and Downtify now run under one small helpers process (`python -m helpers_main`) that the first worker starts in its own session. A worker that exits, times out or is recycled leaves it running, so a download carries on; it stops with the Songs service. Every worker shows the same status, log and queue on the Admin pages, and Restart, sync and set-up work from any worker. Nothing changes in the service file. `GSONGS_HELPERS_INLINE=1` keeps the old way.
 - A worker that starts no longer puts other workers' running upload jobs back in the queue; only jobs with no sign of life for 3 minutes are requeued.

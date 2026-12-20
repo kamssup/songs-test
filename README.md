@@ -38,7 +38,7 @@ A small, self-hosted music server and web player for music you have the right to
 
 ## Quick start
 
-Requirements: Python 3.10+. ffmpeg and ffprobe are optional (only for conversion, video files and URL import). Node 20+ only if you want to rebuild the frontend.
+Requirements: Python 3.10+. ffmpeg and ffprobe are optional (only for conversion, video files and URL import). Songs builds its website itself: it uses the server's Node 20+ if there is one, and otherwise downloads a pinned Node into its data folder once.
 
 ```bash
 git clone https://github.com/abinaavk/songs.git songs && cd songs
@@ -51,7 +51,7 @@ The installer prints `Songs is ready: http://127.0.0.1:8004` only after `/api/he
 .venv/bin/python auth.py create-admin you@example.com   # prompts for a password (min 10 chars)
 ```
 
-Options: `--port N`, `--data PATH`, `--no-start`. The server binds to 127.0.0.1 only; put a reverse proxy or tunnel in front for remote access (see `deploy/` and INSTALL.md). If the frontend `dist/` folder is missing run `npm ci && npm run build`.
+Options: `--port N`, `--data PATH`, `--no-start`. The server binds to 127.0.0.1 only; put a reverse proxy or tunnel in front for remote access (see `deploy/` and INSTALL.md). The first start after an update builds the website in the background (a minute or two); until then the site shows a short "getting ready" page.
 
 ## Configuration
 
@@ -201,7 +201,6 @@ Restore: stop the service, put `gaia.db` at `data/gaia.db` (delete any stale `ga
 ```bash
 git pull
 python install.py --no-start     # new dependencies, migrations
-npm ci && npm run build          # only if the frontend changed
 sudo systemctl restart songs
 ```
 

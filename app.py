@@ -128,7 +128,13 @@ def _install_hooks(app: Flask):
         return resp
 
 
-def _install_frontend(app: Flask, dist: Path):
+GETTING_READY = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="5"><title>Songs</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;
+background:#100E1F;color:#F3F0FF;font:16px system-ui,sans-serif;text-align:center}p{color:#A9A3C7;margin:.4em 0 0}</style></head>
+<body><main><h1>Songs is getting its website ready</h1><p>This takes a minute or two after an update. The page refreshes by itself.</p></main></body></html>"""
+
+
+def _install_frontend(app: Flask, dist_for):
     @app.get("/api/health")
     def health():
         d = core.db()
@@ -141,6 +147,9 @@ def _install_frontend(app: Flask, dist: Path):
 
     @app.get("/sw.js")
     def sw():
+        dist = dist_for()
+        if dist is None:
+            raise ApiError(404, "not_found", "No service worker.")
         f = dist / "sw.js"
         if not f.is_file():
             raise ApiError(404, "not_found", "No service worker.")
@@ -154,8 +163,14 @@ def _install_frontend(app: Flask, dist: Path):
     def spa(path):
         if path.startswith("api/") or path == "api":
             raise ApiError(404, "not_found", "No such endpoint.")
-        index = dist / "index.html"
-        if not index.is_file():
+        dist = dist_for()
+        if dist is None and not os.environ.get("GSONGS_DIST"):
+            resp = make_response(GETTING_READY, 503)
+            resp.headers["Cache-Control"] = "no-store"
+            resp.headers["Retry-After"] = "5"
+            return resp
+        index = dist / "index.html" if dist else None
+        if index is None or not index.is_file():
             resp = make_response("Songs frontend is not built. Run: npm install && npm run build", 503)
             resp.mimetype = "text/plain"
             return resp
@@ -251,10 +266,10 @@ def create_app(config=None) -> Flask:
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-    dist = Path(os.environ.get("GSONGS_DIST") or core.ROOT / "dist")
+    import sitebuild
     _install_hooks(app)
     _register_blueprints(app)
-    _install_frontend(app, dist)
+    _install_frontend(app, lambda: sitebuild.live_dist(c))
     _install_handlers(app)
 
     if c.workers > 0:

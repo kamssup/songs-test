@@ -282,6 +282,26 @@ def recheck_apply():
     return jsonify(removed=res["removed"], skipped=res["skipped"])
 
 
+@bp.get("/api/admin/site")
+@admin_required
+def site_status():
+    """How the website build stands: state, the Node used, whether the live copy matches the sources, and the log."""
+    import sitebuild
+    return jsonify({**sitebuild.status(cfg()), "enabled": bool(sitebuild.enabled(cfg()) and cfg().addons)})
+
+
+@bp.post("/api/admin/site/rebuild")
+@admin_required
+def site_rebuild():
+    """Build the website again now, even if its sources have not changed."""
+    import sitebuild
+    if not (sitebuild.enabled(cfg()) and cfg().addons):
+        raise ApiError(409, "site_build_off", "This Songs process does not build the website itself.")
+    sitebuild.request_rebuild(cfg())
+    _audit("site.rebuild")
+    return jsonify(ok=True)
+
+
 @bp.get("/api/admin/tidy-names")
 @admin_required
 def tidy_preview():

@@ -3,7 +3,7 @@
 ## 1. Prerequisites
 - Python 3.10 or newer (`python3-venv` on Debian/Ubuntu).
 - Optional: ffmpeg and ffprobe on `PATH` (or `GSONGS_FFMPEG` / `GSONGS_FFPROBE`). Songs are stored and played as uploaded without them. Install them only to convert uploads on a stronger server, or to import video files or URLs: `sudo apt install ffmpeg`, `brew install ffmpeg`, or `winget install Gyan.FFmpeg`.
-- Node 20+ only to build the frontend (`npm ci && npm run build` creates `dist/`).
+- Node is not needed: Songs builds its website itself when the sources change, with the server's Node 20+ if it has one, or with a pinned Node it downloads once into `<data>/bundled/` (checked against a pinned SHA-256). Admin, Dashboard, Website shows the build and its log. `GSONGS_SITE_BUILD=0` turns this off; `GSONGS_DIST=/path` serves a folder you built yourself. For development, `npm ci && npm run build` writes `dist/`, which Songs serves when it has no build of its own.
 - Disk: the library, the transcode cache (default 2 GB) and temporary upload space.
 
 ## 2. Installer

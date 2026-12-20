@@ -9,6 +9,8 @@ gunicorn master, or the single Songs process) ends. Every web process reads its 
 logs from the helpers' log files and the song queue from the database, so all of them show the same thing; asks such
 as Restart or Sync go to it as files in bundled/requests/.
 
+The same process also builds the website when its sources change (sitebuild.py).
+
 Admin > Settings turns each part on or off while Songs runs; GSONGS_NAVIDROME=0 or GSONGS_DOWNTIFY=0 turns one off
 for good. Nothing here blocks Songs from starting: installs run in the background and the Admin pages show progress.
 """
@@ -149,8 +151,7 @@ class Addons:
             return 1
         self.leader = True
         log.info("Songs helpers process runs Navidrome and Downtify (pid %s)", os.getpid())
-        for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop), ("requests", self._requests_loop),
-                         ("status", self._status_loop)):
+        for name, fn in self._loops():
             t = threading.Thread(target=self._guard, args=(name, fn), name=f"gs-addon-{name}", daemon=True)
             t.start()
             self._threads.append(t)
@@ -161,6 +162,14 @@ class Addons:
         self.stop()
         self.write_status()
         return 0
+
+    def _loops(self):
+        loops = [("navidrome", self._nd_loop), ("downtify", self._dt_loop), ("requests", self._requests_loop),
+                 ("status", self._status_loop)]
+        import sitebuild
+        if sitebuild.enabled(self.gs.cfg):
+            loops.append(("site", lambda: sitebuild.loop(self.gs.cfg, self.stop_flag)))
+        return loops
 
     def _requests_loop(self):
         while not self.stop_flag.wait(1):
@@ -221,8 +230,7 @@ class Addons:
             if got:
                 self.leader = True
                 log.info("this Songs process runs Navidrome and Downtify (pid %s)", os.getpid())
-                for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop),
-                                 ("requests", self._requests_loop), ("status", self._status_loop)):
+                for name, fn in self._loops():
                     t = threading.Thread(target=self._guard, args=(name, fn), name=f"gs-addon-{name}", daemon=True)
                     t.start()
                     self._threads.append(t)

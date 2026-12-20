@@ -5,6 +5,7 @@ import Icon from '../../components/Icon';
 import { useApi } from '../../lib/hooks';
 import { bytes, ago } from '../../lib/fmt';
 import { PageTitle, Stat, fmtVal, humanKey } from './common';
+import SiteBuild from './SiteBuild';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -56,6 +57,7 @@ export default function Dashboard() {
                 {d.disk && <Stat label="Free disk space" value={bytes(d.disk.free_bytes)} />}
                 <Stat label="Processing now" value={fmtVal((j.queued || 0) + (j.running || 0))} />
               </div>
+              <SiteBuild />
               {Array.isArray(d.recent_audit) && d.recent_audit.length > 0 && (
                 <section className="card" style={{ marginTop: 16 }} aria-label="Recent admin actions">
                   <div className="row"><h3 style={{ margin: 0 }}>Recent admin actions</h3><span className="spacer" /><Link to="/admin/audit" className="btn btn-sm">Audit log</Link></div>
