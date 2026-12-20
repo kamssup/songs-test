@@ -180,8 +180,9 @@ class LiveServerTest {
         val album = runBlocking { a.album(a.albums().items.first { it.track_count >= 3 }.id) }
         onMain { sync.playContext(PlayContext("album", album.album.id.toString(), album.album.title), 0, album.tracks) }
         waitFor("first song loads") { engine.track?.id == album.tracks[0].id && engine.playing }
-        assertTrue(sync.ui.value.isActive)
-        assertEquals(album.tracks.size, sync.ui.value.state!!.queue.size)
+        // the song starts on the phone at once; the server's answer follows and makes this phone the active one
+        waitFor("server answers") { sync.ui.value.isActive && sync.ui.value.state?.queue?.size == album.tracks.size }
+        assertEquals(album.tracks[0].id, onMain { engine.track?.id })
 
         // Gapless move to the next song: the server must follow the device, not jump back.
         onMain { engine.finishSong() }
@@ -245,6 +246,7 @@ class LiveServerTest {
         val tracks = runBlocking { host.tracks(limit = 4).items }
         onMain { sync.playTracks(tracks, 0) }
         waitFor("host plays") { engine.track?.id == tracks[0].id }
+        waitFor("the server has the song") { sync.ui.value.isActive && sync.ui.value.state?.track?.id == tracks[0].id }
 
         val started = onMain { sync.startJam() }
         assertTrue(started.active && started.you_are_host)

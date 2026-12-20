@@ -641,7 +641,15 @@ class PlayerSync(
     fun play() { if (!livePlaying) togglePlay() }
     fun pause() { if (livePlaying) togglePlay() }
 
-    fun next() { scope.launch { cmd("next") } }
+    fun next() {
+        // When this phone plays, start the next song here at once; the server is told and catches up.
+        val u = if (isActive && !ps.local && ps.jam == null && ps.state?.repeat != "one") peek() else null
+        if (u != null) {
+            startHere(u.track, ps.deviceId)
+            patchState { it.copy(queue_index = u.index, track = u.track, position_ms = 0, server_ts = nowServerSec(), is_playing = true) }
+        }
+        scope.launch { cmd("next") }
+    }
 
     fun prev() {
         if (isActive && engine.position() > 3000) { seekTo(0); return }
