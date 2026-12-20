@@ -83,6 +83,20 @@ export default function Settings() {
               <p className="muted small" style={{ margin: '4px 0 10px' }}>Only empty details are filled in. A tag or name you typed is never changed.</p>
               <button type="button" className="btn" onClick={() => setTidyOpen(true)} data-testid="tidy-open">Tidy names of songs already here…</button>
             </section>
+            <section className="card" data-testid="settings-parts">
+              <h3>Other apps and adding songs</h3>
+              <p className="muted" style={{ marginTop: 0 }}>Songs runs these itself. They start and stop with Songs; there is nothing else to install or run.</p>
+              <Check label="Navidrome: let apps like Symfonium, Feishin and Tempo play the library" checked={v.navidrome_enabled !== false}
+                onChange={(x) => set({ navidrome_enabled: x })} testid="settings-navidrome" />
+              {v.navidrome_enabled !== false && (
+                <div className="adm-sub">
+                  <Check label="Write song names from Songs into the files, so other apps show the same names" checked={v.navidrome_write_tags !== false}
+                    onChange={(x) => set({ navidrome_write_tags: x })} />
+                </div>
+              )}
+              <Check label="Downtify: find songs by name or link in Admin, Add songs" checked={v.downtify_enabled !== false}
+                onChange={(x) => set({ downtify_enabled: x })} testid="settings-downtify" />
+            </section>
             <section className="card">
               <h3>Playback</h3>
               <Field label="Longest queue (songs)" hint="10 to 100000">

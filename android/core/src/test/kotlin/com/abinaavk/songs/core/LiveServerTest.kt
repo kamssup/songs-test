@@ -116,6 +116,15 @@ class LiveServerTest {
         home.shelves.firstOrNull { it.kind == "mixes" }?.cards()?.firstOrNull()?.let { assertTrue(a.mix(it.id).isNotEmpty()) }
     }
 
+    @Test fun otherAppsWhileNavidromeIsOff() = runBlocking<Unit> {
+        val a = signedIn("user@example.com")
+        val o = a.otherApps()
+        assertTrue(o.url.endsWith("/navidrome"), o.url)
+        assertEquals(false, o.ready)
+        assertNull(o.username)
+        assertFailsWith<ApiException> { a.newOtherAppsPassword() }.also { assertEquals(503, it.status) }
+    }
+
     @Test fun likesPlaylistsAndSettings() = runBlocking<Unit> {
         val a = signedIn("likes@example.com")
         val t = a.tracks(limit = 3).items

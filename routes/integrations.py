@@ -319,3 +319,36 @@ def admin_downtify_restart():
     a.dt_kick.set()
     _audit("downtify.restart")
     return jsonify(ok=True), 202
+
+
+# Covers in search results come from the music services' image servers. Songs' pages only load images from Songs, so
+# the admin page asks for them here. Only these image hosts, only images, at most 5 MB.
+COVER_HOSTS = ("i.scdn.co", "mosaic.scdn.co", "image-cdn-ak.spotifycdn.com", "image-cdn-fa.spotifycdn.com",
+               "lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com",
+               "e-cdns-images.dzcdn.net", "cdn-images.dzcdn.net", "cdns-images.dzcdn.net", "i1.sndcdn.com")
+
+
+@bp.get("/api/admin/downtify/cover")
+@admin_required
+def admin_downtify_cover():
+    import requests
+    from urllib.parse import urlsplit
+    url = request.args.get("url", "")
+    u = urlsplit(url)
+    if u.scheme != "https" or (u.hostname or "").lower() not in COVER_HOSTS or u.port not in (None, 443):
+        raise ApiError(404, "not_found", "Not a cover from a known music service.")
+    try:
+        r = requests.get(url, timeout=10, stream=True, allow_redirects=False, headers={"User-Agent": "Songs"})
+    except requests.RequestException:
+        raise ApiError(502, "cover_unavailable", "The cover could not be loaded.")
+    ct = r.headers.get("Content-Type", "")
+    if r.status_code != 200 or not ct.startswith("image/"):
+        r.close()
+        raise ApiError(404, "not_found", "No cover there.")
+    data = r.raw.read(5 * 1024 * 1024 + 1, decode_content=True)
+    r.close()
+    if len(data) > 5 * 1024 * 1024:
+        raise ApiError(413, "too_large", "Cover too large.")
+    resp = Response(data, mimetype=ct.split(";")[0])
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    return resp

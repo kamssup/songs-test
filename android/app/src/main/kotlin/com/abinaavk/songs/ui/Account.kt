@@ -1,6 +1,8 @@
 package com.abinaavk.songs.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.StatFs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Brightness6
@@ -94,6 +102,7 @@ import coil.imageLoader
 import com.abinaavk.songs.BuildConfig
 import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.core.Fmt
+import com.abinaavk.songs.core.OtherAppsPassword
 import com.abinaavk.songs.core.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -214,6 +223,7 @@ val SETTINGS_SECTIONS = mapOf(
     "data" to "Data saving and offline",
     "quality" to "Media quality",
     "device" to "This phone",
+    "apps" to "Other music apps",
     "about" to "About",
 )
 
@@ -256,6 +266,7 @@ fun SettingsScreen() {
         NavRow(Icons.Rounded.Download, "Data saving and offline", "Data saver, offline mode, storage") { app.go("settings/data") }
         NavRow(Icons.Rounded.GraphicEq, "Media quality", "Streaming and download quality") { app.go("settings/quality") }
         NavRow(Icons.Rounded.Devices, "This phone", ui.deviceName.ifBlank { "Name on other devices" }) { app.go("settings/device") }
+        NavRow(Icons.Rounded.Apps, "Other music apps", "Play your library in Symfonium, Feishin and more") { app.go("settings/apps") }
         NavRow(Icons.Rounded.Info, "About", "Version ${BuildConfig.VERSION_NAME}, updates") { app.go("settings/about") }
         Spacer(Modifier.height(28.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -284,6 +295,7 @@ fun SettingsSection(section: String) {
         "data" -> DataSettings()
         "quality" -> QualitySettings()
         "device" -> DeviceSettings()
+        "apps" -> OtherAppsSettings()
         "about" -> AboutSettings()
         else -> SettingsScreen()
     }
@@ -476,6 +488,82 @@ private fun DeviceSettings() {
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
     }
+}
+
+// Apps that speak Subsonic reach the library through Navidrome, which runs inside Songs. They sign in with a password
+// made here, never with the Songs password.
+@Composable
+private fun OtherAppsSettings() {
+    val app = LocalApp.current
+    val graph = app.graph
+    val e = LocalEcho.current
+    val ctx = LocalContext.current
+    val info = rememberLoad("other-apps") { graph.api.otherApps() }
+    var shown by remember { mutableStateOf<OtherAppsPassword?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var turningOff by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun copy(label: String, text: String) {
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+        graph.toast("Copied")
+    }
+    Page {
+        Note("Play your Songs library in apps that work with Subsonic or Navidrome servers, like Symfonium, Feishin, Tempo or DSub. Use these details in the app.")
+        when (val st = info.state) {
+            is Load.Ok -> {
+                val o = st.value
+                if (!o.available) {
+                    SettingRow(Icons.Rounded.Info, "Turned off", "Other music apps are turned off on this server.")
+                } else {
+                    Group("Sign in with")
+                    SettingRow(Icons.Rounded.Dns, "Server", o.url, onClick = { copy("Server", o.url) }) {
+                        Icon(Icons.Rounded.ContentCopy, "Copy server", tint = e.muted, modifier = Modifier.size(20.dp))
+                    }
+                    SettingRow(Icons.Rounded.Person, "Username", shown?.username ?: o.username ?: "Made when you get a password")
+                    shown?.let { p ->
+                        SettingRow(Icons.Rounded.Key, "Password", p.password, onClick = { copy("Password", p.password) }) {
+                            Icon(Icons.Rounded.ContentCopy, "Copy password", tint = e.muted, modifier = Modifier.size(20.dp))
+                        }
+                        Note("This password is shown only now. It works only in other music apps, not for signing in to Songs.")
+                    }
+                    if (!o.ready) Note("Songs is still starting this part. Try again in a minute.")
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                busy = true
+                                scope.launch {
+                                    try { shown = graph.api.newOtherAppsPassword(); info.reload() } catch (ex: ApiException) { graph.toast(ex.message) }
+                                    busy = false
+                                }
+                            },
+                            enabled = o.ready && !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk),
+                            modifier = Modifier.testTag("other-apps-password"),
+                        ) { Text(if (o.username != null) "Get a new password" else "Get a password", fontWeight = FontWeight.Bold) }
+                        if (o.username != null) OutlinedButton(onClick = { turningOff = true }, enabled = o.ready && !busy) { Text("Turn off", color = e.text) }
+                    }
+                    if (o.ready && o.username != null) SettingRow(Icons.Rounded.OpenInNew, "Navidrome web player", "Opens in your browser",
+                        onClick = { app.openWeb("navidrome/") })
+                }
+            }
+            is Load.Err -> SettingRow(Icons.Rounded.Info, "Couldn't load", st.message)
+            Load.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
+        }
+    }
+    if (turningOff) AlertDialog(
+        onDismissRequest = { turningOff = false },
+        title = { Text("Turn off other apps?") },
+        text = { Text("Apps signed in with your password stop working. You can get a new password later.") },
+        confirmButton = {
+            TextButton(onClick = {
+                turningOff = false
+                scope.launch {
+                    try { graph.api.turnOffOtherApps(); shown = null; info.reload(); graph.toast("Turned off") } catch (ex: ApiException) { graph.toast(ex.message) }
+                }
+            }) { Text("Turn off") }
+        },
+        dismissButton = { TextButton(onClick = { turningOff = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

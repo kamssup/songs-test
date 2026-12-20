@@ -355,5 +355,13 @@ data class Submission(
 @Serializable
 data class Session(val id: Long = 0, val device_name: String? = null, val last_seen: Double = 0.0, val current: Boolean = false)
 
+/** Sign-in details for other music apps (Navidrome inside Songs). */
+@Serializable
+data class OtherApps(val available: Boolean = false, val ready: Boolean = false, val state: String = "off", val url: String = "",
+                     val username: String? = null, val password_set_at: Double? = null)
+
+@Serializable
+data class OtherAppsPassword(val url: String = "", val username: String = "", val password: String = "")
+
 @Serializable
 data class ApiErrorBody(val error: String? = null, val message: String? = null, val received: Long? = null)

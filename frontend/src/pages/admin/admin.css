@@ -108,3 +108,21 @@
   .tidy-list label { grid-template-columns: auto minmax(0, 1fr); }
   .tidy-new { grid-column: 2; }
 }
+
+/* Add songs (Downtify) and Navidrome */
+.adm-log { max-height: 280px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; background: var(--elev); padding: 8px; border-radius: 6px; }
+.card.warn { border-color: var(--warn); }
+.dt-find { align-items: flex-end; gap: 12px; }
+.dt-find .dt-q { flex: 1 1 320px; margin: 0; }
+.dt-results { margin-top: 12px; }
+.dt-head { gap: 12px; margin-bottom: 12px; }
+.dt-albums { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.dt-albums .btn { display: inline-flex; align-items: center; gap: 6px; }
+.dt-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.dt-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--line); min-width: 0; }
+.dt-row input[type=checkbox] { width: 18px; height: 18px; flex: none; }
+.dt-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.dt-st { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 90px; }
+.dt-st .progress { width: 90px; }
+.dt-cover { border-radius: 4px; object-fit: cover; flex: none; background: var(--elev2); }
+.dt-cover-empty { display: inline-block; }

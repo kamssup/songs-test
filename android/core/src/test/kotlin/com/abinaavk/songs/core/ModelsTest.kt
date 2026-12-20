@@ -19,6 +19,15 @@ class ModelsTest {
         assertEquals(Compat.Status.SERVER_TOO_OLD, Compat.check(c, 1))
     }
 
+    @Test fun otherApps() {
+        val o = SongsJson.decodeFromString(OtherApps.serializer(),
+            """{"available":true,"ready":true,"state":"running","url":"https://songs.abinaavk.com/navidrome","username":"abi","password_set_at":1797747500.2}""")
+        assertTrue(o.ready)
+        assertEquals("abi", o.username)
+        val p = SongsJson.decodeFromString(OtherAppsPassword.serializer(), """{"url":"u","username":"abi","password":"abcd-efgh-jkmn-pqrs"}""")
+        assertEquals("abcd-efgh-jkmn-pqrs", p.password)
+    }
+
     @Test fun me() {
         val u = SongsJson.decodeFromString(MeResponse.serializer(), fx("me.json")).user
         assertNotNull(u)
