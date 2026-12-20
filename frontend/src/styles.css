@@ -911,3 +911,27 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .about-list dt { color: var(--muted); }
 .about-list dd { margin: 0; font-weight: 600; }
 .about-new { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
+
+/* ---------- song-list pages: one action row, and a bar that takes the title on scroll (1.7) ---------- */
+.list-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 14px; }
+.list-play { width: 56px; height: 56px; border-radius: 50%; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 22px color-mix(in oklab, var(--coral) 35%, transparent); margin-right: 6px; flex: none; transition: transform var(--t) var(--ease); }
+.list-play:hover { transform: scale(1.04); }
+.list-play:active { transform: scale(.96); }
+.list-play.small { width: 36px; height: 36px; margin: 0; box-shadow: none; }
+.icon-btn.big { width: 48px; height: 48px; color: var(--text); }
+.icon-btn.on { color: var(--mustard); background: color-mix(in oklab, var(--mustard) 14%, transparent); }
+.list-acts .dl-btn.compact { margin: 0 4px; }
+.coll-bar { position: sticky; top: var(--sticky-top); z-index: 30; height: 56px; margin-bottom: -56px; display: flex; align-items: center; gap: 12px; padding: 0 clamp(16px, 3vw, 40px);
+  font-weight: 700; font-size: 18px; color: var(--text); pointer-events: none; opacity: 0; transform: translateY(-6px);
+  background: color-mix(in oklab, var(--hdr, var(--mustard)) 30%, var(--bg)); transition: opacity .18s ease, transform .18s ease; border-radius: 0 0 14px 14px; }
+.coll-bar.on { opacity: 1; transform: none; pointer-events: auto; }
+.liked-cover { position: relative; }
+.liked-badge { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, #7c5cff, #ff5e7e); box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }
+.page-hdr .feat-art { width: clamp(120px, 13vw, 176px); }
+@media (max-width: 759px) {
+  .coll-bar { padding: 0 16px; padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); margin-bottom: calc(-52px - env(safe-area-inset-top)); border-radius: 0; font-size: 16px; }
+  .list-acts { gap: 2px; margin: 2px 0 10px; }
+  .list-play { width: 52px; height: 52px; }
+}

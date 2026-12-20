@@ -1,17 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useApi, useDocTitle } from '../lib/hooks';
+import { useApi, useDocTitle, getAllPages } from '../lib/hooks';
 import { usePagedTracks, asList } from '../lib/paged';
 import { Async, SkeletonShelf, Empty, ErrorState } from '../components/States';
-import { MediaCard, MediaRow } from '../components/Cards';
+import { MediaCard, MediaRow, PageHeader, Mosaic } from '../components/Cards';
+import { useListTools, ListActions, ListFind } from '../components/ListTools';
+import SelectList from '../components/SelectList';
+import DownloadButton from '../components/DownloadButton';
 import Tabs from '../components/Tabs';
 import TrackTable from '../components/TrackTable';
-import { playContext, playTracks, shuffleContext } from '../player/sync';
+import { playContext, playTracks, shuffleContext, addToQueue } from '../player/sync';
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { go } from '../lib/nav';
 import Icon from '../components/Icon';
 import { useStore } from '../lib/store';
 import { netStore } from '../lib/stores';
+import { get } from '../lib/api';
 import { useDownloads } from '../lib/offline';
 import { plural } from '../lib/fmt';
 
@@ -29,14 +33,15 @@ function OfflineSongs() {
 }
 
 /** Every song, A to Z. Offline, songs that aren't downloaded are grayed out (they can't play without a connection);
- *  with no list loaded yet and no connection, the downloaded songs show instead. */
-export function Songs() {
+ *  with no list loaded yet and no connection, the downloaded songs show instead. `sort` and `q` come from the page. */
+export function Songs({ sort: outer, q = '' } = {}) {
   const online = useStore(netStore, (s) => s.online);
-  const [sort, setSort] = useState({ key: 'title', order: 'asc' });
-  const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order });
-  const onSort = (key) => setSort((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
+  const [own, setOwn] = useState({ key: 'title', order: 'asc' });
+  const sort = outer || own;
+  const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order, ...(q ? { q } : {}) });
+  const onSort = outer ? undefined : (key) => setOwn((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
   const onPlayIndex = (i) => {
-    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs', undefined, p.getTrack(i));
+    if (sort.key === 'title' && sort.order === 'asc' && !q) return playContext('library', 'all', i, 'All songs', undefined, p.getTrack(i));
     const list = []; let start = 0;
     for (let j = Math.max(0, i - 50); j < i + 450; j++) { const t = p.getTrack(j); if (!t) { if (j > i) break; continue; } if (j === i) start = list.length; list.push(t); }
     return playTracks(list, start);
@@ -49,34 +54,55 @@ export function Songs() {
       {!online && p.total > 0 && (
         <p className="muted lib-note" data-testid="library-offline-note">You're offline. Songs that aren't downloaded are grayed out until the connection is back.</p>
       )}
+      {q && p.total === 0 && <p className="muted">No songs match "{q}".</p>}
       <TrackTable total={p.total ?? 0} getTrack={p.getTrack} onRange={p.onRange} columns={['num', 'title', 'artist', 'album', 'year', 'duration']}
-        sort={sort} onSort={onSort} onPlayIndex={onPlayIndex} showCover
-        emptyMessage={p.total === 0 ? <Empty icon="album" title="No songs yet">Published songs will show up here.</Empty> : null} />
+        sort={onSort ? sort : undefined} onSort={onSort} onPlayIndex={onPlayIndex} showCover
+        emptyMessage={p.total === 0 && !q ? <Empty icon="album" title="No songs yet">Published songs will show up here.</Empty> : null} />
     </>
   );
 }
 
-/** All songs: one playlist that always holds every published song. */
+const ALL_SORTS = { default: ['title', 'asc'], reverse: ['title', 'desc'], artist: ['artist', 'asc'], album: ['album', 'asc'], added: ['added', 'desc'], duration: ['duration', 'asc'] };
+
+/** All songs: one playlist that always holds every published song, laid out like every other playlist. */
 export function SongsPage() {
   useDocTitle('All songs');
-  const count = useApi('/api/tracks?limit=1');
+  const count = useApi('/api/tracks?limit=12&sort=added&order=desc');
   const n = count.data?.total;
+  const covers = (count.data?.items || []).map((t) => t.cover_id);
+  const tools = useListTools();
+  const [q, setQ] = useState('');
+  useEffect(() => { const t = setTimeout(() => setQ(tools.q), tools.q ? 300 : 0); return () => clearTimeout(t); }, [tools.q]);
+  const [key, order] = ALL_SORTS[tools.sort] || ALL_SORTS.default;
+  const plain = tools.sort === 'default' && !q;
+  const loadAll = () => getAllPages('/api/tracks?sort=title&order=asc').then((r) => r.items);
+  // Play plays the list as shown: every song A to Z, or the first 500 in the chosen order or matching the find text.
+  const playShown = () => (plain ? playContext('library', 'all', 0, 'All songs')
+    : get(`/api/tracks?sort=${key}&order=${order}&limit=500${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => r.items?.length && playTracks(r.items, 0)).catch(() => {}));
+  const [picking, setPicking] = useState(null);
+  useEffect(() => {
+    if (!tools.selecting) { setPicking(null); return undefined; }
+    let live = true;
+    getAllPages(`/api/tracks?sort=${key}&order=${order}${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => { if (live) setPicking(r.items); }).catch(() => {});
+    return () => { live = false; };
+  }, [tools.selecting, key, order, q]);
   return (
-    <div className="page">
-      <div className="songs-head">
-        <div>
-          <h1 className="h-page">All songs</h1>
-          <p className="muted" data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${n} ${n === 1 ? 'song' : 'songs'}, A to Z. New uploads join on their own.`}</p>
-        </div>
-        {n > 0 && (
-          <div className="songs-acts">
-            <button className="pill" onClick={() => playContext('library', 'all', 0, 'All songs')} data-testid="all-songs-play"><Icon name="play" size={18} /> Play</button>
-            <button className="pill ghost" onClick={() => shuffleContext('library', 'all', 'All songs')} data-testid="all-songs-shuffle"><Icon name="shuffle" size={18} /> Shuffle</button>
-          </div>
-        )}
+    <>
+      <PageHeader kind="Library" title="All songs" color="#14c79a" onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
+        meta={<span data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${plural(n, 'song')}. New uploads join on their own.`}</span>}
+        cover={<Mosaic ids={covers} label="All songs" />} />
+      <div className="page">
+        <ListActions onPlay={playShown} canPlay={n > 0} tools={tools} shuffleId="all-songs-shuffle"
+          onShuffle={() => shuffleContext('library', 'all', 'All songs')}
+          sortOptions={[['default', 'Title'], ['reverse', 'Title, Z to A'], ['artist', 'Artist'], ['album', 'Album'], ['added', 'Recently added'], ['duration', 'Length']]}
+          download={n > 0 ? <DownloadButton dlKey="library:all" label="All songs" tracks={[]} loadAll={loadAll} compact /> : null} />
+        <ListFind tools={tools} hint="Find in all songs" />
+        {tools.selecting ? (!picking ? <SkeletonShelf /> : <SelectList tracks={picking} onDone={tools.endSelect} actions={[
+          { label: 'Add to playlist', icon: 'plus', onClick: (ts) => openDialog('addToPlaylist', { tracks: ts }) },
+          { label: 'Add to queue', icon: 'list', onClick: (ts) => addToQueue(ts) },
+        ]} />) : <Songs sort={{ key, order }} q={q} />}
       </div>
-      <Songs />
-    </div>
+    </>
   );
 }
 
