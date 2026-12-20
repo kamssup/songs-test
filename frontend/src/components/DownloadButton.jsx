@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { authStore, toast, toastError } from '../lib/stores';
-import { cancelCollection, downloadCollection, offlineSupported, removeTracks, savedState, useDownloadJobs, useDownloads } from '../lib/offline';
+import { cancelCollection, downloadCollection, offlineSupported, removeTracks, savedState, useDownloadJobs, useDownloads, autoDownloadOn, autoKeyPath, setAutoDownload, subscribeAuto } from '../lib/offline';
 import { openMenu } from './ContextMenu';
 
 /** Can this person save song files (ZIP / single file)? Admins always can; listeners when the server allows it. */
@@ -35,16 +35,22 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
     return all;
   };
   const running = job && job.state === 'running';
+  // Liked Songs and playlists can keep their new songs downloaded (like the Android app's download switch).
+  const autoable = offlineSupported() && !!autoKeyPath(dlKey);
+  const autoOn = useSyncExternalStore(subscribeAuto, () => autoDownloadOn(dlKey), () => false);
   const start = async () => {
     if (!offlineSupported()) return;
+    if (autoable && !autoOn) setAutoDownload(dlKey, label, true);
     const r = await downloadCollection(dlKey, label, load);
     if (r.cancelled) toast('Download cancelled');
     else if (r.error) toastError(r.error);
-    else toast(`${label} is ready offline`, 'success');
+    else toast(autoable ? `${label} is ready offline. Songs added later download by themselves.` : `${label} is ready offline`, 'success');
   };
   const menu = (e) => openMenu(e, [
     ...(offlineSupported() && st.state !== 'all' ? [{ label: st.state === 'some' ? 'Download the rest' : 'Download for offline', icon: 'download', onClick: start }] : []),
-    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: async () => { try { await removeTracks(await load()); toast('Downloads removed'); } catch (e) { toastError(e); } } }] : []),
+    ...(autoable ? [{ label: autoOn ? 'Stop downloading new songs' : 'Download new songs automatically', icon: autoOn ? 'close' : 'refresh',
+      onClick: () => { setAutoDownload(dlKey, label, !autoOn); toast(autoOn ? 'New songs will no longer download by themselves' : 'New songs will download by themselves'); } }] : []),
+    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: async () => { try { if (autoable) setAutoDownload(dlKey, label, false); await removeTracks(await load()); toast('Downloads removed'); } catch (e) { toastError(e); } } }] : []),
     ...(zip && canSave ? [{ hr: true }, { label: 'Save files to this device (ZIP)', icon: 'save', onClick: () => { saveFile(zip); toast('Preparing the ZIP. Your browser will save it.'); } }] : []),
   ], { anchor: true });
 
@@ -60,7 +66,7 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
   if (st.state === 'all') {
     return (
       <button className={`dl-btn done ${compact ? 'compact' : ''}`} onClick={menu} aria-haspopup="menu" data-testid="download-collection" aria-label="Downloaded. Download options">
-        <Icon name="check" size={16} /><span className="dl-txt">Downloaded</span>
+        <Icon name="check" size={16} /><span className="dl-txt">{autoOn ? 'Downloaded · auto' : 'Downloaded'}</span>
       </button>
     );
   }

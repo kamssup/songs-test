@@ -124,9 +124,17 @@ function reconcile(old, s) {
 }
 
 // ---------------------------------------------------------------- history
+/** A private session (Settings > Privacy) ends by itself six hours after it starts. */
+export const PRIVATE_MS = 6 * 60 * 60 * 1000;
+export function privateUntil() { try { return Number(localStorage.getItem('gs.privateUntil') || 0); } catch { return 0; } }
+export function privateSession() { return privateUntil() > Date.now(); }
+export function setPrivateSession(on) {
+  try { localStorage.setItem('gs.privateUntil', on ? String(Date.now() + PRIVATE_MS) : '0'); } catch { /* storage off */ }
+}
 const logged = new Set();
 function logPlay(track, ms, completed) {
   if (!track || !(completed || ms >= 30000 || ms >= (track.duration_ms || 1e9) * 0.5)) return;
+  if (privateSession()) return; // a private session keeps plays out of stats and history
   const key = `${track.id}:${Math.floor(Date.now() / 20000)}`;
   if (logged.has(key)) return;
   logged.add(key);

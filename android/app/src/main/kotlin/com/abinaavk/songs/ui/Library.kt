@@ -1,5 +1,23 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -262,8 +280,10 @@ fun DownloadsScreen() {
     val done = saved.values.filter { it.done }.sortedByDescending { it.updatedAt }
     val pending = saved.values.filter { it.pending }
     val failed = saved.values.filter { it.failed }
-    val tracks = done.map { it.track }
+    var sort by rememberSaveable { mutableStateOf("default") }
+    val tracks = sortTracks(done.map { it.track }, sort)
     var confirmAll by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { app.graph.downloads.refreshDetails() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -298,8 +318,11 @@ fun DownloadsScreen() {
                 })
             }
         }
-        if (done.isNotEmpty()) item { SectionTitle("On this phone") }
-        itemsIndexed(tracks, key = { _, t -> "d" + t.id }) { i, t -> TrackRow(t, onClick = { app.sync?.playTracks(tracks, i) }) }
+        if (done.isNotEmpty()) item {
+            SectionTitle("On this phone")
+            if (done.size > 1) SortRow(sort, "Recently downloaded", { sort = it })
+        }
+        itemsIndexed(tracks, key = { _, t -> "d" + t.id }) { i, t -> TrackRow(t, onClick = { app.sync?.playTracks(tracks, i) }, modifier = Modifier.animateItem()) }
         if (saved.isEmpty()) item { EmptyState(Icons.Rounded.Download, "Nothing downloaded yet", "Open a song's menu, or an album or playlist, and pick Download.") }
     }
     if (confirmAll) AlertDialog(
@@ -324,10 +347,14 @@ fun CollectionHeader(
     actions: (@Composable () -> Unit)? = null,
     tint: Color? = null,
     coverId: Long? = null,
+    /** "liked" or "playlist:<id>": the download button then turns auto-download on and off for this playlist. */
+    autoKey: String? = null,
 ) {
     val app = LocalApp.current
     val e = LocalEcho.current
     val savedState = app.graph.downloads.songs.collectAsState()
+    val autoSet by app.graph.downloads.auto.collectAsState()
+    val autoOn = autoKey != null && autoKey in autoSet
     val allSaved by remember(tracks) { derivedStateOf { tracks.isNotEmpty() && tracks.all { savedState.value[it.id]?.done == true } } }
     val base = rememberCoverColor(coverId, tint ?: hashColor(title))
     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(base, e.bg, 0.35f), e.bg)))) {
@@ -341,7 +368,19 @@ fun CollectionHeader(
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (tracks.isNotEmpty()) PlayShuffle(onPlay, onShuffle, extra = {
-            IconButton(onClick = {
+            if (autoKey != null) IconButton(onClick = {
+                if (autoOn) {
+                    app.graph.downloads.setAuto(autoKey, false)
+                    app.graph.downloads.remove(tracks.map { it.id })
+                    app.graph.toast("Downloads removed. Auto-download is off.")
+                } else {
+                    app.graph.downloads.setAuto(autoKey, true, tracks)
+                    app.graph.toast("Downloading. Songs you add later download by themselves.")
+                }
+            }, modifier = Modifier.testTag("auto-download")) {
+                Icon(if (autoOn) Icons.Rounded.DownloadForOffline else Icons.Rounded.Download, if (autoOn) "Turn off auto-download" else "Download and keep in sync",
+                    tint = if (autoOn) e.accent else e.muted, modifier = Modifier.size(28.dp))
+            } else IconButton(onClick = {
                 if (allSaved) app.graph.downloads.remove(tracks.map { it.id }) else app.graph.downloads.download(tracks)
             }) {
                 Icon(if (allSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download, if (allSaved) "Remove downloads" else "Download all",
@@ -349,6 +388,122 @@ fun CollectionHeader(
             }
             actions?.invoke()
         })
+    }
+}
+
+// ---------------------------------------------------------------------- sorting
+/** How a list of songs is sorted; "default" is the list's own order (a playlist's custom order, say). */
+fun sortTracks(list: List<Track>, key: String): List<Track> = when (key) {
+    "title" -> list.sortedBy { it.title.lowercase() }
+    "artist" -> list.sortedWith(compareBy<Track> { artistLine(it).lowercase().ifBlank { "\uFFFF" } }.thenBy { it.title.lowercase() })
+    "album" -> list.sortedWith(compareBy<Track> { it.album?.title?.lowercase() ?: "\uFFFF" }.thenBy { it.disc_no ?: 0 }.thenBy { it.track_no ?: 0 })
+    "duration" -> list.sortedBy { it.duration_ms }
+    "reverse" -> list.reversed()
+    else -> list
+}
+
+/** The sort button above a song list. [defaultLabel] names the list's own order. */
+@Composable
+fun SortRow(key: String, defaultLabel: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
+    val e = LocalEcho.current
+    var open by remember { mutableStateOf(false) }
+    val options = listOf("default" to defaultLabel, "reverse" to "$defaultLabel, reversed", "title" to "Title", "artist" to "Artist", "album" to "Album", "duration" to "Length")
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Row(
+                Modifier.clip(CircleShape).clickable { open = true }.padding(horizontal = 10.dp, vertical = 8.dp).testTag("sort"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Sort, null, tint = e.text, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(options.firstOrNull { it.first == key }?.second ?: defaultLabel, style = MaterialTheme.typography.labelLarge, color = e.text)
+            }
+            DropdownMenu(open, onDismissRequest = { open = false }, containerColor = e.panel) {
+                for ((k, label) in options) DropdownMenuItem(
+                    text = { Text(label, color = if (k == key) e.mustard else e.text) },
+                    trailingIcon = { if (k == key) Icon(Icons.Rounded.Check, null, tint = e.mustard) },
+                    onClick = { open = false; onChange(k) },
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        extra?.invoke()
+    }
+}
+
+/** Plays a sorted list: the server's context when it's the list's own order, otherwise the songs as shown. */
+private fun playSorted(app: AppUi, ctx: PlayContext, sorted: List<Track>, all: List<Track>, sort: String, index: Int) {
+    if (sort == "default") app.sync?.playContext(ctx, index, all) else app.sync?.playTracks(sorted, index)
+}
+
+// ---------------------------------------------------------------------- reordering
+/**
+ * Drag songs by their handle to reorder the playlist. Each drop is saved on the server straight away
+ * (as "put this entry before that one"), so leaving halfway keeps what was moved.
+ */
+@Composable
+private fun OrderEditor(app: AppUi, playlistId: Long, tracks: List<Track>, onDone: () -> Unit) {
+    val e = LocalEcho.current
+    val list = remember(tracks) { mutableStateListOf<Track>().apply { addAll(tracks.filter { it.entry_id != null }) } }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(LocalDensity.current) { 64.dp.toPx() }
+    BackHandler(onBack = onDone)
+    fun save(entry: String) {
+        val i = list.indexOfFirst { it.entry_id == entry }
+        if (i < 0) return
+        val before = list.getOrNull(i + 1)?.entry_id
+        val after = if (before == null) list.getOrNull(i - 1)?.entry_id else null
+        if (before == null && after == null) return
+        app.graph.scope.launch {
+            try { app.graph.api.movePlaylistEntry(playlistId, entry, before, after) } catch (ex: ApiException) { app.graph.toast(ex.message) }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Drag songs by the handle to change the order", style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDone, modifier = Modifier.testTag("order-done")) { Text("Done", color = e.mustard, fontWeight = FontWeight.Bold) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            itemsIndexed(list, key = { _, t -> t.entry_id!! }) { _, t ->
+                val entry = t.entry_id!!
+                val dragging = dragKey == entry
+                Row(
+                    Modifier
+                        .then(if (dragging) Modifier else Modifier.animateItem())
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragY else 0f; shadowElevation = if (dragging) 16f else 0f }
+                        .fillMaxWidth().height(64.dp)
+                        .background(if (dragging) e.elev2 else e.bg)
+                        .padding(start = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 4.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val line = artistLine(t)
+                        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        Modifier.size(56.dp).testTag("handle-$entry").pointerInput(entry) {
+                            detectDragGestures(
+                                onDragStart = { dragKey = entry; dragY = 0f },
+                                onDragEnd = { dragKey = null; dragY = 0f; save(entry) },
+                                onDragCancel = { dragKey = null; dragY = 0f },
+                            ) { change, amount ->
+                                change.consume()
+                                dragY += amount.y
+                                var i = list.indexOfFirst { it.entry_id == entry }
+                                while (dragY > rowPx / 2 && i < list.size - 1) { list.add(i + 1, list.removeAt(i)); i++; dragY -= rowPx }
+                                while (dragY < -rowPx / 2 && i > 0) { list.add(i - 1, list.removeAt(i)); i--; dragY += rowPx }
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.DragHandle, "Drag to move ${t.title}", tint = e.muted) }
+                }
+            }
+        }
     }
 }
 
@@ -415,16 +570,22 @@ fun PlaylistScreen(id: Long) {
     val l = rememberLoad("playlist", id) { app.graph.api.playlist(id) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var ordering by remember { mutableStateOf(false) }
+    var sort by rememberSaveable(id) { mutableStateOf("default") }
     LoadBox(l) { d ->
         val p = d.playlist
         val tracks = d.tracks
+        val shown = remember(tracks, sort) { sortTracks(tracks, sort) }
         val ctx = PlayContext("playlist", id.toString(), p.name)
+        val canEdit = p.mine && !p.is_smart
+        if (ordering) { OrderEditor(app, id, tracks) { ordering = false; app.graph.libraryChanged() }; return@LoadBox }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader(p.name, summary(tracks, p.owner_name?.takeIf { !p.mine }), tracks,
                     { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
                     { MosaicCover(tracks.mapNotNull { it.cover_id }.distinct().take(4).let { c -> if (p.cover_id != null) listOf(p.cover_id!!) else c }, "pl$id", it, corner = 6.dp, label = p.name) },
                     kicker = if (p.is_smart) "Smart playlist" else "Playlist",
+                    autoKey = "playlist:$id",
                     actions = {
                         if (p.mine) {
                             IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename playlist") }
@@ -432,17 +593,22 @@ fun PlaylistScreen(id: Long) {
                         }
                     })
                 if (!p.description.isNullOrBlank()) Text(p.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted, modifier = Modifier.padding(horizontal = 16.dp))
+                if (tracks.size > 1) SortRow(sort, "Custom order", { sort = it }, extra = {
+                    if (canEdit) TextButton(onClick = { sort = "default"; ordering = true }, modifier = Modifier.testTag("edit-order")) {
+                        Icon(Icons.Rounded.SwapVert, null, tint = LocalEcho.current.text, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Change order", color = LocalEcho.current.text)
+                    }
+                })
             }
             if (tracks.isEmpty()) item { EmptyState(Icons.Rounded.LibraryMusic, "This playlist is empty", "Add songs from any song's menu.") }
-            itemsIndexed(tracks, key = { i, t -> "e${t.entry_id ?: i}" }) { i, t ->
-                val extras = if (p.mine && !p.is_smart && t.entry_id != null) listOf(MenuExtra("Remove from this playlist", Icons.Rounded.RemoveCircleOutline) {
+            itemsIndexed(shown, key = { i, t -> "e${t.entry_id ?: i}" }) { i, t ->
+                val extras = if (canEdit && t.entry_id != null) listOf(MenuExtra("Remove from this playlist", Icons.Rounded.RemoveCircleOutline) {
                     app.graph.scope.launch {
                         try { app.graph.api.removeFromPlaylist(id, t.entry_id!!); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) }
                     }
                 }) else emptyList()
-                TrackRow(t, onClick = { app.sync?.playContext(ctx, i, tracks) }, trailing = {
-                    IconButton(onClick = { app.trackMenu(t, extras) }) { Icon(Icons.Rounded.MoreVert, "More for ${t.title}") }
-                })
+                TrackRow(t, onClick = { playSorted(app, ctx, shown, tracks, sort, i) }, menuExtras = extras, modifier = Modifier.animateItem())
             }
         }
         if (renaming) {
@@ -477,16 +643,23 @@ fun PlaylistScreen(id: Long) {
 fun LikedScreen() {
     val app = LocalApp.current
     val l = rememberLoad("liked") { app.graph.api.likes().items }
-    val e = LocalEcho.current
-    LoadBox(l) { tracks ->
+    var sort by rememberSaveable { mutableStateOf("default") }
+    LoadBox(l) { all ->
+        // Songs unliked on this phone leave the list at once.
+        val tracks = all.filter { app.liked(it) }
+        val shown = remember(tracks, sort) { sortTracks(tracks, sort) }
         val ctx = PlayContext("likes", "liked", "Liked Songs")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader("Liked Songs", summary(tracks), tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
-                    { IconTile(Icons.Rounded.Favorite, listOf(Color(0xFF5B3FD9), Color(0xFFB7A6F5)), it, corner = 6.dp) }, kicker = "Playlist", tint = Color(0xFF5B3FD9))
+                    { IconTile(Icons.Rounded.Favorite, listOf(Color(0xFF5B3FD9), Color(0xFFB7A6F5)), it, corner = 6.dp) }, kicker = "Playlist", tint = Color(0xFF5B3FD9),
+                    autoKey = "liked")
+                if (tracks.size > 1) SortRow(sort, "Recently added", { sort = it })
             }
             if (tracks.isEmpty()) item { EmptyState(Icons.Rounded.FavoriteBorder, "No liked songs yet", "Tap the heart on any song to save it here.") }
-            itemsIndexed(tracks, key = { i, t -> "l$i-${t.id}" }) { i, t -> TrackRow(t, onClick = { app.sync?.playContext(ctx, i, tracks) }) }
+            itemsIndexed(shown, key = { _, t -> "l${t.id}" }) { i, t ->
+                TrackRow(t, onClick = { playSorted(app, ctx, shown, tracks, sort, i) }, modifier = Modifier.animateItem())
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ import { Confirm } from '../components/Modal';
 import { installStore, installMode, installSteps } from '../lib/install';
 import { startInstall, InstallSteps, ApkButton, useAndroidApp } from '../shell/InstallDialog';
 import './pages.css';
+import { privateSession, privateUntil, setPrivateSession } from '../player/sync';
 
 const CAPS = [[256, '256 MB'], [512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [5120, '5 GB'], [10240, '10 GB']];
 const QUALITIES = [['auto', 'Auto (saves data on mobile networks)'], ['original', 'Original (lossless / source)'], ['high', 'High'], ['normal', 'Normal'], ['low', 'Low (saves data)']];
@@ -128,6 +129,20 @@ function AndroidRow() {
   );
 }
 
+function PrivacySection() {
+  const [, force] = useState(0);
+  const on = privateSession();
+  const left = Math.max(0, privateUntil() - Date.now());
+  const hours = Math.floor(left / 3600000), mins = Math.round((left % 3600000) / 60000);
+  return (
+    <Section id="privacy" title="Privacy">
+      <Toggle id="set-private" label="Private session" testid="settings-private"
+        hint={on ? `On for ${hours ? `${hours} h ` : ''}${mins} min more. Plays on this browser aren't added to your stats.` : "Plays on this browser aren't added to your stats. Ends by itself after 6 hours."}
+        checked={on} onChange={(v) => { setPrivateSession(v); force((n) => n + 1); }} />
+    </Section>
+  );
+}
+
 function DataSection() {
   const file = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -230,6 +245,7 @@ export default function Settings() {
       </Section>
 
       <Offline s={s} />
+      <PrivacySection />
       <DataSection />
 
       <Section id="keys" title="Keyboard shortcuts">

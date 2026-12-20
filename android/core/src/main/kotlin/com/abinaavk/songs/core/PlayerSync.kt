@@ -109,6 +109,8 @@ class PlayerSync(
     private val defaultDeviceName: String,
     private val deviceType: String,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** False during a private session: plays from this device aren't sent to the server's history. */
+    private val recordPlays: () -> Boolean = { true },
 ) : EngineEvents {
     private val _ui = MutableStateFlow(SyncUi())
     val ui: StateFlow<SyncUi> = _ui.asStateFlow()
@@ -484,6 +486,7 @@ class PlayerSync(
     // ------------------------------------------------------------------ history and reports
     private fun logPlay(track: Track, ms: Long, completed: Boolean) {
         if (!SyncMath.countsAsPlay(track, ms, completed)) return
+        if (!recordPlays()) return
         val key = "${track.id}:${clock() / 20000}"
         if (!logged.add(key)) return
         if (logged.size > 500) logged.clear()

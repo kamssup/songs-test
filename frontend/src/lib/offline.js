@@ -262,3 +262,45 @@ export function downloadCollection(key, label, load, quality) {
 }
 export function cancelCollection(key) { running[key]?.abort(); }
 export async function removeTracks(tracks) { for (const t of tracks) if (t && meta[t.id]) await removeDownload(t.id); }
+
+// ---------------------------------------------------------------- auto-download
+// Liked Songs ("likes") and playlists ("playlist:<id>") can keep their new songs downloaded by themselves.
+const AUTO_LS = 'gs.autoDownload';
+function readAuto() { try { return JSON.parse(localStorage.getItem(AUTO_LS) || '{}') || {}; } catch { return {}; } }
+let auto = readAuto();
+const autoSubs = new Set();
+export function autoDownloadOn(key) { return !!auto[key]; }
+export function subscribeAuto(fn) { autoSubs.add(fn); return () => autoSubs.delete(fn); }
+export function autoKeyPath(key) {
+  if (key === 'likes') return '/api/likes';
+  if (key && key.startsWith('playlist:')) return `/api/playlists/${key.slice(9)}`;
+  return null;
+}
+/** Turns auto-download on or off for [key]; [label] names it while it downloads. */
+export function setAutoDownload(key, label, on) {
+  auto = { ...auto };
+  if (on) auto[key] = label || key; else delete auto[key];
+  try { localStorage.setItem(AUTO_LS, JSON.stringify(auto)); } catch { /* storage off */ }
+  autoSubs.forEach((f) => f());
+}
+/** Downloads songs added to auto-download playlists since they were last checked. [fetchJson] gets a URL's JSON. */
+export async function syncAutoDownloads(fetchJson) {
+  if (!hasCaches() || typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  let started = 0;
+  for (const [key, label] of Object.entries(auto)) {
+    const path = autoKeyPath(key);
+    if (!path || running[key]) continue;
+    try {
+      const out = [];
+      for (let off = 0; off < 20000; off += 500) {
+        const r = await fetchJson(`${path}${path.includes('?') ? '&' : '?'}offset=${off}&limit=500`);
+        const items = Array.isArray(r) ? r : r.items || r.tracks || [];
+        out.push(...items);
+        if (items.length < 500 || key.startsWith('playlist:')) break;
+      }
+      const missing = out.filter((t) => t && t.id && !meta[t.id]);
+      if (missing.length) { started += missing.length; downloadCollection(key, label, async () => missing); }
+    } catch { /* try again next time */ }
+  }
+  return started;
+}

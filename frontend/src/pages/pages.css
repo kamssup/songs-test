@@ -96,3 +96,7 @@
   .set-row > .switch { margin-left: auto; }
   .set-row:has(> .switch) > .set-label { flex-basis: auto; }
 }
+
+/* "Sort by" above a song list */
+.sort-select { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.sort-select .select { min-height: 34px; padding: 4px 10px; font-size: 14px; }

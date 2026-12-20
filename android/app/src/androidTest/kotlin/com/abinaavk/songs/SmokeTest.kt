@@ -169,8 +169,13 @@ class SmokeTest {
 
         // Devices sheet and the song menu
         compose.onNode(hasContentDescription("Devices") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Play on"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("Connect"), 10_000)
         shot("05-devices")
+        device.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithTag("queue-btn").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Next up"), 10_000)
+        shot("05b-queue")
         device.pressBack()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Close player").performClick()
@@ -203,20 +208,41 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasText("Aurora Drift"), 10_000)
         shot("09-downloads")
 
-        // An album page and Settings
-        compose.onNodeWithTag("tab-home").performClick()
-        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
-        compose.onNodeWithTag("home-list").performScrollToIndex(0)
-        compose.waitUntilAtLeastOneExists(hasText("Liked Songs"), 20_000)
+        // One tap on the heart beside a song likes it
+        compose.onAllNodesWithContentDescription("Like Aurora Drift").onFirst().performClick()
+        waitFor("liked on the server", 15_000) { runBlocking { graph.api.likes() }.items.any { it.title == "Aurora Drift" } }
+
+        // Library > Liked Songs, then the Library tab goes back to Library itself
+        compose.onNodeWithTag("tab-library").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("pill-Playlists"), 20_000)
+        compose.onNodeWithTag("pill-Playlists").performClick()
         compose.onAllNodesWithText("Liked Songs").onFirst().performClick()
         compose.waitUntilAtLeastOneExists(hasText("Playlist", substring = true), 10_000)
+        compose.waitUntilAtLeastOneExists(hasText("Aurora Drift"), 10_000)
         shot("10-liked")
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("tab-library").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
+
+        // The profile drawer, Settings and two of its pages
         compose.onNodeWithTag("avatar").performClick()
-        compose.onNodeWithText("Settings").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Streaming quality"), 10_000)
-        shot("11-settings")
+        compose.waitUntilAtLeastOneExists(hasTestTag("drawer-settings"), 10_000)
+        shot("11-drawer")
+        compose.onNodeWithTag("drawer-settings").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Data saving and offline"), 10_000)
+        shot("12-settings")
+        compose.onNodeWithText("Playback").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Fade between songs"), 10_000)
+        shot("13-playback")
         compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Data saving and offline"), 10_000)
+        compose.onNodeWithText("Data saving and offline").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Storage"), 10_000)
+        Thread.sleep(800)
+        shot("14-storage")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
 
         // Leave the app: music keeps playing, with a media session for the lock screen and Bluetooth
         device.pressHome()
