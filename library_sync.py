@@ -72,6 +72,16 @@ def after_request(resp):
             hub.broadcast("library", payload)
         else:
             hub.publish(user["id"], "library", payload)
+            # a change to a collaborative playlist reaches its owner and everyone who joined it
+            m = re.match(r"^/api/(?:v1/)?playlists/(\d+)(/|$)", request.path) if kind == "playlists" else None
+            if m:
+                pid = int(m.group(1))
+                others = {r["user_id"] for r in gs.db.q("SELECT user_id FROM playlist_members WHERE playlist_id=?", (pid,))}
+                own = gs.db.one("SELECT user_id FROM playlists WHERE id=? AND collaborative=1", (pid,))
+                if own:
+                    others.add(own["user_id"])
+                    for u in others - {user["id"]}:
+                        hub.publish(u, "library", payload)
     except Exception:   # sync is a convenience: never fail the request for it
         pass
     return resp

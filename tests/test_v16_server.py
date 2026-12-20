@@ -65,3 +65,43 @@ def test_covers_are_kept_for_good(app, seeded, user_client):
         pytest.skip("the test library has no cover art")
     r = user_client.get(f"/api/covers/{t['cover_id']}?size=300")
     assert r.status_code == 200 and "immutable" in r.headers["Cache-Control"]
+
+
+def test_collaborative_playlist(app, seeded):
+    from conftest import new_client
+    owner = new_client(app, "owner@example.com")
+    friend = new_client(app, "friend@example.com")
+    stranger = new_client(app, "stranger@example.com")
+    pid = owner.post("/api/playlists", json={"name": "Road trip", "track_ids": [seeded.a]}).get_json()["id"]
+    # private and not collaborative: others can't see or change it
+    assert friend.get(f"/api/playlists/{pid}").status_code == 404
+    assert friend.post(f"/api/playlists/{pid}/tracks", json={"track_ids": [seeded.b]}).status_code == 404
+    assert owner.post(f"/api/playlists/{pid}/invite").status_code == 409
+
+    p = owner.patch(f"/api/playlists/{pid}", json={"collaborative": True}).get_json()
+    code = p["invite_code"]
+    assert p["collaborative"] and code and p["member_count"] == 0
+    assert friend.post("/api/playlists/join", json={"code": "NOPE"}).status_code == 404
+    j = friend.post("/api/playlists/join", json={"code": code.lower()}).get_json()
+    assert j["member"] and not j["mine"] and j["can_edit_songs"] and j["owner_name"]
+    assert pid in [x["id"] for x in friend.get("/api/playlists").get_json()]
+
+    # the friend adds, moves and removes songs; renaming, sharing and deleting stay the owner's
+    assert friend.post(f"/api/playlists/{pid}/tracks", json={"track_ids": [seeded.b, seeded.c]}).status_code == 201
+    tracks = owner.get(f"/api/playlists/{pid}").get_json()["tracks"]
+    assert [t["id"] for t in tracks] == [seeded.a, seeded.b, seeded.c]
+    assert friend.patch(f"/api/playlists/{pid}/tracks/{tracks[2]['entry_id']}", json={"to_index": 0}).status_code == 200
+    assert friend.delete(f"/api/playlists/{pid}/tracks/{tracks[0]['entry_id']}").status_code == 200
+    assert friend.patch(f"/api/playlists/{pid}", json={"name": "Mine now"}).status_code == 404
+    assert friend.delete(f"/api/playlists/{pid}").status_code == 404
+    assert stranger.post(f"/api/playlists/{pid}/tracks", json={"track_ids": [seeded.a]}).status_code == 404
+
+    # a new link stops the old one; turning collaboration off shuts members out; leaving works
+    new = owner.post(f"/api/playlists/{pid}/invite").get_json()["invite_code"]
+    assert new != code and stranger.post("/api/playlists/join", json={"code": code}).status_code == 404
+    owner.patch(f"/api/playlists/{pid}", json={"collaborative": False})
+    assert friend.get(f"/api/playlists/{pid}").status_code == 404
+    owner.patch(f"/api/playlists/{pid}", json={"collaborative": True})
+    assert friend.get(f"/api/playlists/{pid}").status_code == 200
+    assert friend.post(f"/api/playlists/{pid}/leave").status_code == 200
+    assert friend.get(f"/api/playlists/{pid}").status_code == 404

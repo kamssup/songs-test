@@ -138,9 +138,23 @@ def smart_track_ids(d, uid, rules, admin=False, limit=None, seed=None) -> list[i
 
 
 # --------------------------------------------------------------------------- access + serialisation
-def _get_pl(d, pid, uid, write=False):
+def is_member(d, p, uid) -> bool:
+    """Whether uid joined this collaborative playlist (the owner is not a member)."""
+    return bool(p["collaborative"]) and bool(d.one("SELECT 1 FROM playlist_members WHERE playlist_id=? AND user_id=?", (p["id"], uid)))
+
+
+def _get_pl(d, pid, uid, write=False, songs=False):
+    """The playlist, if uid may see it (write=False) or change it (write=True). songs=True: a change to its songs,
+    which people who joined a collaborative playlist may make too; renaming, sharing and deleting stay the owner's."""
     p = d.one("SELECT * FROM playlists WHERE id=?", (pid,))
-    if not p or (p["user_id"] != uid and (write or not p["is_public"])):
+    if not p:
+        raise ApiError(404, "not_found", "Playlist not found.")
+    if p["user_id"] == uid:
+        return p
+    member = is_member(d, p, uid)
+    if write and not (songs and member):
+        raise ApiError(404, "not_found", "Playlist not found.")
+    if not write and not (p["is_public"] or member):
         raise ApiError(404, "not_found", "Playlist not found.")
     return p
 
@@ -175,7 +189,18 @@ def _pl_out(d, p, admin, uid):
         c = d.one(f"SELECT t.cover_id FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=? AND {visible_sql(admin)} "
                   "AND t.cover_id IS NOT NULL ORDER BY pt.position LIMIT 1", (p["id"],)) if p["cover_id"] is None else None
         cov = c["cover_id"] if c else None
-    return {"id": p["id"], "name": p["name"], "title": p["name"], "description": p["description"],
+    mine = p["user_id"] == uid
+    collab = bool(p["collaborative"])
+    member = collab and not mine and is_member(d, p, uid)
+    extra = {}
+    if collab:
+        owner = d.one("SELECT display_name, email FROM users WHERE id=?", (p["user_id"],))
+        extra = {"member_count": d.one("SELECT COUNT(*) c FROM playlist_members WHERE playlist_id=?", (p["id"],))["c"],
+                 "owner_name": (owner["display_name"] or owner["email"].split("@")[0]) if owner else None}
+        if mine or member:
+            extra["invite_code"] = p["invite_code"]
+    return {**extra, "id": p["id"], "name": p["name"], "title": p["name"], "description": p["description"],
+            "collaborative": collab, "member": member, "can_edit_songs": (mine or member) and not rules,
             "cover_id": p["cover_id"] if p["cover_id"] is not None else cov, "rules": rules, "is_smart": bool(rules),
             "is_public": bool(p["is_public"]), "public": bool(p["is_public"]), "owner_id": p["user_id"], "mine": p["user_id"] == uid,
             "track_count": n, "duration_ms": dur, "created_at": p["created_at"], "updated_at": p["updated_at"]}
@@ -195,8 +220,58 @@ def _touch(d, pid):
 @login_required
 def list_playlists():
     d, uid, admin = db(), _uid(), is_admin()
-    rows = d.q("SELECT * FROM playlists WHERE user_id=? ORDER BY updated_at DESC, id DESC", (uid,))
+    # your own playlists, and the collaborative ones you joined
+    rows = d.q("SELECT * FROM playlists WHERE user_id=? OR (collaborative=1 AND id IN (SELECT playlist_id FROM playlist_members WHERE user_id=?)) "
+               "ORDER BY updated_at DESC, id DESC", (uid, uid))
     return jsonify([_pl_out(d, p, admin, uid) for p in rows])
+
+
+def _new_code(d) -> str:
+    import secrets
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    while True:
+        code = "".join(secrets.choice(alphabet) for _ in range(10))
+        if not d.one("SELECT 1 FROM playlists WHERE invite_code=?", (code,)):
+            return code
+
+
+@bp.post("/api/playlists/<int:pid>/invite")
+@login_required
+def new_invite(pid):
+    """A new invite link for a collaborative playlist (the old one stops working). Owner only."""
+    d, uid = db(), _uid()
+    p = _get_pl(d, pid, uid, write=True)
+    if not p["collaborative"]:
+        raise ApiError(409, "not_collaborative", "Make the playlist collaborative first.")
+    with d.tx():
+        d.x("UPDATE playlists SET invite_code=? WHERE id=?", (_new_code(d), pid))
+        p = d.one("SELECT * FROM playlists WHERE id=?", (pid,))
+    return jsonify(_pl_out(d, p, is_admin(), uid))
+
+
+@bp.post("/api/playlists/join")
+@login_required
+def join():
+    """Join a collaborative playlist from its invite link's code."""
+    d, uid = db(), _uid()
+    code = core.clean_str(body().get("code"), 40).strip().upper()
+    p = d.one("SELECT * FROM playlists WHERE invite_code=? AND collaborative=1", (code,)) if code else None
+    if not p:
+        raise ApiError(404, "not_found", "That invite link doesn't work any more. Ask for a new one.")
+    if p["user_id"] != uid:
+        with d.tx():
+            d.x("INSERT OR IGNORE INTO playlist_members(playlist_id,user_id,joined_at) VALUES (?,?,?)", (p["id"], uid, now()))
+            core.log_activity(d, uid, "playlist_join", {"playlist_id": p["id"], "name": p["name"]})
+    return jsonify(_pl_out(d, p, is_admin(), uid))
+
+
+@bp.post("/api/playlists/<int:pid>/leave")
+@login_required
+def leave(pid):
+    d, uid = db(), _uid()
+    if d.x("DELETE FROM playlist_members WHERE playlist_id=? AND user_id=?", (pid, uid)).rowcount != 1:
+        raise ApiError(404, "not_found", "You're not in that playlist.")
+    return jsonify(ok=True)
 
 
 def _name(b, required=True):
@@ -254,6 +329,15 @@ def patch(pid):
     d, uid, b = db(), _uid(), body()
     p = _get_pl(d, pid, uid, write=True)
     sets, args = [], []
+    if "collaborative" in b:
+        on = bool(b.get("collaborative"))
+        if on and p["rules"]:
+            raise ApiError(409, "smart_playlist", "Smart playlists fill themselves, so they can't be collaborative.")
+        sets.append("collaborative=?")
+        args.append(int(on))
+        if on and not p["invite_code"]:
+            sets.append("invite_code=?")
+            args.append(_new_code(d))
     if "name" in b:
         sets.append("name=?")
         args.append(_name(b))
@@ -374,7 +458,7 @@ def _insert(d, pid, uid, track_ids, index):
         raise ApiError(409, "limit", "Playlist is full.")
     t = now()
     for tid, pos in zip(ids, _slot(d, pid, index=index, n=len(ids))):
-        d.x("INSERT INTO playlist_tracks(playlist_id,track_id,position,added_at) VALUES (?,?,?,?)", (pid, tid, pos, t))
+        d.x("INSERT INTO playlist_tracks(playlist_id,track_id,position,added_at,added_by) VALUES (?,?,?,?,?)", (pid, tid, pos, t, uid))
     return len(ids)
 
 
@@ -382,7 +466,7 @@ def _insert(d, pid, uid, track_ids, index):
 @login_required
 def add_tracks(pid):
     d, uid, b = db(), _uid(), body()
-    p = _get_pl(d, pid, uid, write=True)
+    p = _get_pl(d, pid, uid, write=True, songs=True)
     if p["rules"]:
         raise ApiError(409, "smart_playlist", "Smart playlists fill themselves; edit the rules instead.")
     with d.tx():
@@ -397,7 +481,7 @@ def add_tracks(pid):
 @login_required
 def remove_track(pid, eid):
     d, uid = db(), _uid()
-    p = _get_pl(d, pid, uid, write=True)
+    p = _get_pl(d, pid, uid, write=True, songs=True)
     with d.tx():
         if d.x("DELETE FROM playlist_tracks WHERE id=? AND playlist_id=?", (eid, pid)).rowcount != 1:
             raise ApiError(404, "not_found", "Entry not found.")
@@ -410,7 +494,7 @@ def remove_track(pid, eid):
 @login_required
 def move_track(pid, eid):
     d, uid, b = db(), _uid(), body()
-    p = _get_pl(d, pid, uid, write=True)
+    p = _get_pl(d, pid, uid, write=True, songs=True)
     if not d.one("SELECT 1 FROM playlist_tracks WHERE id=? AND playlist_id=?", (eid, pid)):
         raise ApiError(404, "not_found", "Entry not found.")
     bid, aid, idx = core.to_int(b.get("before_id")), core.to_int(b.get("after_id")), core.to_int(b.get("to_index"))
