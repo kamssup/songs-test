@@ -111,6 +111,17 @@ class AppGraph(val app: SongsApp) {
         _messages.tryEmit(text)
     }
 
+    /** The other device's volume after a press of the phone's volume keys, for the on-screen pill. */
+    data class RemoteVolume(val device: String, val volume: Int, val at: Long = System.nanoTime())
+    val remoteVolume = MutableStateFlow<RemoteVolume?>(null)
+
+    /** The volume keys turn the playing device up or down when it's another device. True when they did. */
+    fun remoteVolumeKey(up: Boolean): Boolean {
+        val (d, v) = player.sync?.nudgeRemoteVolume(if (up) 6 else -6) ?: return false
+        remoteVolume.value = RemoteVolume(d.name, v)
+        return true
+    }
+
     /** Bumped when likes or playlists change, so open screens reload. */
     val libraryVersion = MutableStateFlow(0)
     fun libraryChanged() { libraryVersion.value++ }

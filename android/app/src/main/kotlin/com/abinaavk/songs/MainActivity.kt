@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -67,6 +68,18 @@ class MainActivity : ComponentActivity() {
             SongsTheme(settings.theme) { SongsRoot(this) }
         }
         handle(intent)
+    }
+
+    /** While another device plays, the volume keys turn that device up or down instead of this phone. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (graph.player.sync?.remoteDevice() != null) {
+                if (event.action == KeyEvent.ACTION_DOWN) graph.remoteVolumeKey(code == KeyEvent.KEYCODE_VOLUME_UP)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {

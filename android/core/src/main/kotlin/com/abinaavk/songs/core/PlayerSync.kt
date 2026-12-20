@@ -707,7 +707,29 @@ class PlayerSync(
             set { it.copy(devices = devices) }
             if (tgt == ps.deviceId && isActive) applyVolume(vol)
         }
-        scope.launch { cmd("volume", buildJsonObject { put("value", vol); put("target_device_id", tgt) }) }
+        // Volume keys pressed quickly send one change, with the last value.
+        volumeJob?.cancel()
+        volumeJob = scope.launch {
+            delay(120)
+            cmd("volume", buildJsonObject { put("value", vol); put("target_device_id", tgt) })
+        }
+    }
+    private var volumeJob: Job? = null
+
+    /** The device playing, when it isn't this phone and is connected: the hardware volume keys turn it up or down. */
+    fun remoteDevice(): Device? {
+        val s = ps.state ?: return null
+        if (ps.local || s.active_device_id == null || s.active_device_id == ps.deviceId) return null
+        return s.devices.firstOrNull { it.id == s.active_device_id && it.online }
+    }
+
+    /** Turns the playing device up or down by [delta] (out of 100). Returns that device and its new volume, or null
+     *  when this phone is the one playing. */
+    fun nudgeRemoteVolume(delta: Int): Pair<Device, Int>? {
+        val d = remoteDevice() ?: return null
+        val v = ((d.volume ?: ps.state?.volume ?: 60) + delta).coerceIn(0, 100)
+        setVolume(v, d.id)
+        return d to v
     }
 
     fun deviceVolume(): Int {

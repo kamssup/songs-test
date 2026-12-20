@@ -732,6 +732,18 @@ private fun DeviceRow(app: AppUi, d: Device, onRename: () -> Unit, onClose: () -
         if (me) IconButton(onClick = onRename) { Icon(Icons.Rounded.Edit, "Rename this phone", tint = e.muted) }
         else if (active) Icon(Icons.Rounded.Check, "Playing here", tint = e.mustard)
     }
+    // Each connected device has its own volume, set from here like on the website.
+    if (!me && d.online) {
+        var vol by remember(d.id, d.volume) { mutableStateOf((d.volume ?: 60).toFloat()) }
+        Row(Modifier.padding(start = 64.dp, end = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = e.muted, modifier = Modifier.size(18.dp))
+            Slider(
+                vol, { vol = it; sync.setVolume(it.toInt(), d.id) }, valueRange = 0f..100f,
+                modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "Volume for ${d.name}" },
+                colors = SliderDefaults.colors(thumbColor = e.text, activeTrackColor = if (active) e.mustard else e.text, inactiveTrackColor = e.line),
+            )
+        }
+    }
 }
 
 private fun deviceIcon(type: String): ImageVector = when (type) {

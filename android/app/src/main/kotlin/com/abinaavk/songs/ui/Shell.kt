@@ -60,6 +60,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.DownloadForOffline
@@ -444,6 +447,7 @@ private fun MainScaffold(activity: MainActivity) {
             PlaylistPicker(app)
             CreditsDialog(app)
             UpdatePermission(app)
+            RemoteVolumePill(app)
         }
         }
     }
@@ -862,4 +866,40 @@ private fun Afterglow(app: AppUi) {
                 center = androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.08f), radius = size.width * 0.8f))
         },
     )
+}
+
+
+/** Shows the other device's volume for a moment while the phone's volume keys turn it up or down. */
+@Composable
+private fun RemoteVolumePill(app: AppUi) {
+    val e = LocalEcho.current
+    val rv by app.graph.remoteVolume.collectAsState()
+    var shown by remember { mutableStateOf<AppGraph.RemoteVolume?>(null) }
+    LaunchedEffect(rv) {
+        val v = rv ?: return@LaunchedEffect
+        shown = v
+        delay(1500)
+        if (shown == v) shown = null
+    }
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp), contentAlignment = Alignment.TopCenter) {
+        AnimatedVisibility(shown != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(200))) {
+            val v = shown ?: rv ?: return@AnimatedVisibility
+            Row(
+                Modifier.clip(RoundedCornerShape(24.dp)).background(e.elev2).padding(horizontal = 16.dp, vertical = 10.dp).widthIn(min = 220.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (v.volume == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, null, tint = e.teal, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(v.device, color = e.text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.width(160.dp).height(4.dp).clip(CircleShape).background(e.line)) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(v.volume / 100f).background(e.teal))
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("${v.volume}", color = e.muted, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
 }
