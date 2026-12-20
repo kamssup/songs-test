@@ -1,17 +1,19 @@
 // Optional, user-initiated offline downloads via the Cache API. The service worker never caches /api.
 import { useSyncExternalStore } from 'react';
 import { streamUrl, coverUrl, resolveQuality } from './api';
-import { settingsStore, authStore, accountKey } from './stores';
+import { settingsStore, authStore, accountKey, legacyOwner } from './stores';
 
 // Each account on this browser has its own downloads: its own list and its own cache, so another account signed in
 // here later sees and plays none of them, and they're all there again when the first account signs back in.
-// Downloads made before 1.7 (one shared list) belong to the first account that signs in after the update.
-const LEGACY_OWNER = 'gs.offline.legacyOwner';
+// Downloads made before 1.7 (one shared list) belong to the account that was signed in when the update first opened
+// (stores.legacyOwner). With nobody signed in then, they belong to nobody: no account sees them, and Downloads offers
+// to remove them.
 let account = accountKey();
+// Raised on every account change and every Clear All: work started before it (a song still downloading, a list of
+// new songs being fetched) is dropped instead of saved, so it can't land in the next account or undo a clear.
+let generation = 0;
 function cacheName() {
-  let owner = null;
-  try { owner = localStorage.getItem(LEGACY_OWNER); } catch { /* storage off */ }
-  return owner === account ? 'gs-offline-v1' : `gs-offline-v1-${account}`;
+  return legacyOwner() === account ? 'gs-offline-v1' : `gs-offline-v1-${account}`;
 }
 let CACHE = cacheName();
 const metaKey = () => `gs.offline.meta.${account}`;
@@ -20,15 +22,12 @@ const coverKey = (id) => `/offline/cover/${id}`;
 
 const hasCaches = () => typeof caches !== 'undefined' && !!caches;
 
-/** Moves the pre-1.7 shared list and auto-downloads to the first signed-in account. */
+/** Moves the pre-1.7 shared list and auto-downloads to the account they belonged to, when it signs in. */
 function adoptLegacy() {
-  if (account === 'anon') return;
+  if (account === 'anon' || legacyOwner() !== account) return;
   try {
-    if (localStorage.getItem(LEGACY_OWNER)) return;
     const old = localStorage.getItem('gs.offline.meta');
     const oldAuto = localStorage.getItem('gs.autoDownload');
-    if (old == null && oldAuto == null) return;
-    localStorage.setItem(LEGACY_OWNER, account);
     if (old != null && localStorage.getItem(metaKey()) == null) localStorage.setItem(metaKey(), old);
     if (oldAuto != null && localStorage.getItem(`gs.autoDownload.${account}`) == null) localStorage.setItem(`gs.autoDownload.${account}`, oldAuto);
     localStorage.removeItem('gs.offline.meta');
@@ -37,6 +36,19 @@ function adoptLegacy() {
   } catch { /* storage off */ }
 }
 adoptLegacy();
+
+/** How many songs were downloaded before the update by someone this browser can't name. */
+export function unclaimedOldDownloads() {
+  if (legacyOwner() !== 'unknown') return 0;
+  try { return Object.keys(JSON.parse(localStorage.getItem('gs.offline.meta') || '{}') || {}).length; } catch { return 0; }
+}
+/** Removes those songs and their list. */
+export async function removeUnclaimedOldDownloads() {
+  if (legacyOwner() !== 'unknown') return;
+  try { localStorage.removeItem('gs.offline.meta'); localStorage.removeItem('gs.autoDownload'); } catch { /* storage off */ }
+  if (hasCaches()) { try { await caches.delete('gs-offline-v1'); } catch { /* ignore */ } }
+  subs.forEach((f) => f());
+}
 
 function readMeta() {
   try { const v = JSON.parse(localStorage.getItem(metaKey()) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
@@ -95,12 +107,17 @@ let saving = 0;
 export const downloadsBusy = () => saving > 0;
 export function downloadTrack(track, quality, options = {}) {
   saving += 1;
-  const p = mutate(() => saveTrack(track, quality, options));
+  const ticket = { gen: generation, account };
+  const p = mutate(() => saveTrack(track, quality, { ...options, ticket }));
   p.then(() => { saving -= 1; }, () => { saving -= 1; });
   return p;
 }
-async function saveTrack(track, quality, { signal } = {}) {
+async function saveTrack(track, quality, { signal, ticket = { gen: generation, account } } = {}) {
+  // Asked for by an account that has since signed out, or before a Clear All: drop it, at every step.
+  const stale = () => ticket.gen !== generation || ticket.account !== account;
+  const dropIfStale = () => { if (stale()) throw new DOMException('Account changed', 'AbortError'); };
   if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');
+  dropIfStale();
   if (!hasCaches()) throw new Error('Offline storage is not available in this browser.');
   const want = quality || settingsStore.get().quality || 'high';
   const q = resolveQuality(want);
@@ -112,6 +129,7 @@ async function saveTrack(track, quality, { signal } = {}) {
     if (e && e.name === 'AbortError') throw e;
     throw new Error("Can't download while offline.");
   }
+  if (stale()) { try { await res.body?.cancel(); } catch { /* ignore */ } dropIfStale(); }
   if (!res.ok) throw new Error(`Could not download "${track.title}".`);
   const type = res.headers.get('content-type') || 'audio/mpeg';
   const declared = Number(res.headers.get('content-length')) || 0;
@@ -136,7 +154,10 @@ async function saveTrack(track, quality, { signal } = {}) {
     } catch { /* cover is optional */ }
   }
   revoke(track.id);
-  if (cacheAtStart !== CACHE) throw new DOMException('Account changed', 'AbortError');   // another account signed in meanwhile
+  if (cacheAtStart !== CACHE || stale()) {   // another account signed in, or everything was cleared, meanwhile
+    try { await c.delete(key(track.id)); } catch { /* ignore */ }
+    throw new DOMException('Account changed', 'AbortError');
+  }
   meta = { ...meta, [track.id]: { id: track.id, track, bytes: size, quality: q, ts: Date.now() } };
   commit();
   return meta[track.id];
@@ -182,6 +203,7 @@ async function deleteDownload(id) {
 
 /** Removes every download of this account, and turns automatic downloads off so the songs don't come back. */
 export function clearAll() {
+  generation += 1;
   Object.values(running).forEach((job) => job.abort());
   if (Object.keys(auto).length) {
     auto = {};
@@ -263,6 +285,7 @@ const running = {};
 export function downloadCollection(key, label, load, quality) {
   if (running[key]) return running[key].promise;
   const ac = new AbortController();
+  const gen0 = generation;
   const run = (async () => {
     setJob(key, { key, label, done: 0, total: 0, failed: 0, state: 'running', error: null });
     let list;
@@ -272,11 +295,12 @@ export function downloadCollection(key, label, load, quality) {
       setTimeout(() => { if (jobs[key] === failedJob) setJob(key, null); }, 6000);
       return { done: 0, failed: 0, cancelled: false, error: e };
     }
+    if (gen0 !== generation) { setJob(key, null); return { done: 0, failed: 0, cancelled: true, error: null }; }
     const todo = list.filter((t) => !meta[t.id]);
     setJob(key, { total: list.length, done: list.length - todo.length });
     let failed = 0, error = null;
     for (const t of todo) {
-      if (ac.signal.aborted) break;
+      if (ac.signal.aborted || gen0 !== generation) break;
       try {
         await downloadTrack(t, quality, { signal: ac.signal });
         setJob(key, { done: (jobs[key]?.done || 0) + 1, failed });
@@ -324,6 +348,7 @@ export function setAutoDownload(key, label, on) {
 export async function syncAutoDownloads(fetchJson) {
   if (!hasCaches() || typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
   let started = 0;
+  const gen = generation, who = account;
   for (const [key, label] of Object.entries(auto)) {
     const path = autoKeyPath(key);
     if (!path || running[key]) continue;
@@ -335,6 +360,8 @@ export async function syncAutoDownloads(fetchJson) {
         out.push(...items);
         if (items.length < 500 || key.startsWith('playlist:')) break;
       }
+      // cleared, turned off or signed out while the list loaded: nothing to start
+      if (gen !== generation || who !== account || !auto[key]) continue;
       const missing = out.filter((t) => t && t.id && !meta[t.id]);
       if (missing.length) { started += missing.length; downloadCollection(key, label, async () => missing); }
     } catch { /* try again next time */ }
@@ -347,6 +374,7 @@ export async function syncAutoDownloads(fetchJson) {
 function switchAccount() {
   const next = accountKey();
   if (next === account) return;
+  generation += 1;
   Object.values(running).forEach((job) => job.abort());
   [...urlCache.keys()].forEach((id) => revoke(id, { force: true }));
   account = next;

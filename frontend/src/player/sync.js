@@ -3,7 +3,7 @@ import { createStore } from '../lib/store';
 import { get, post, patch, put } from '../lib/api';
 import { handleLibraryEvent } from '../lib/livesync';
 import { applyJam, loadJam, jamStore } from '../lib/jam';
-import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
+import { settingsStore, toast, toastError, announce, setOnline, getPrivateUntil, setPrivateUntil } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
 import { peekNextIndex } from './queue';
@@ -154,11 +154,11 @@ export function shouldSeek(old, s, local, want, buffering) {
 // ---------------------------------------------------------------- history
 /** A private session (Settings > Privacy) ends by itself six hours after it starts. */
 export const PRIVATE_MS = 6 * 60 * 60 * 1000;
-export function privateUntil() { try { return Number(localStorage.getItem('gs.privateUntil') || 0); } catch { return 0; } }
+export function privateUntil() { return getPrivateUntil(); }
 export function privateSession() { return privateUntil() > Date.now(); }
 export function setPrivateSession(on) {
   const until = on ? Date.now() + PRIVATE_MS : 0;
-  try { localStorage.setItem('gs.privateUntil', String(until)); } catch { /* storage off */ }
+  setPrivateUntil(until);
   // Shared with the phone app, which keeps plays private too.
   put('/api/settings', { privateUntil: until }).catch(() => {});
 }
