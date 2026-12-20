@@ -26,6 +26,7 @@ export function startBackToClose(win = window) {
   const anyOpen = () => !!topOverlay(uiStore.get(), wide());
   const pushGuard = () => { try { win.history.pushState({ ...(win.history.state || {}), songsGuard: true }, '', win.location.href); } catch { /* ignore */ } };
   let closingByBack = false;
+  let selfBack = false;   // a Back we started ourselves (taking our entry off), not one the person pressed
   let wasOpen = anyOpen();
   if (wasOpen) pushGuard();
 
@@ -35,12 +36,20 @@ export function startBackToClose(win = window) {
     if (!open && wasOpen && !closingByBack) {
       // Closed with a button: take our entry back off, unless the close came with a move to another page.
       const href = win.location.href;
-      setTimeout(() => { if (!anyOpen() && isGuard(win.history.state) && win.location.href === href) win.history.back(); }, 50);
+      setTimeout(() => { if (!anyOpen() && isGuard(win.history.state) && win.location.href === href) { selfBack = true; win.history.back(); } }, 50);
     }
     wasOpen = open;
   });
 
   win.addEventListener('popstate', () => {
+    if (selfBack) {
+      // Our own Back arrives after a moment; something opened meanwhile (the player tapped right after a menu
+      // closed) must stay open, with its entry back on top.
+      selfBack = false;
+      if (anyOpen() && !isGuard(win.history.state)) pushGuard();
+      wasOpen = anyOpen();
+      return;
+    }
     const patch = topOverlay(uiStore.get(), wide());
     if (patch) {
       closingByBack = true;
