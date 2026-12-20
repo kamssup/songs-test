@@ -1032,7 +1032,12 @@ def _setting_checks():
             _bad("registration must be invite, approval, open, closed or null.")
         return v
 
-    return {"registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
+    def years(v):
+        if not isinstance(v, list) or len(v) > 50 or any(not isinstance(y, int) or isinstance(y, bool) or not 2000 <= y <= 3000 for y in v):
+            _bad("wrapped_years must be a list of years.")
+        return sorted(set(v), reverse=True)
+
+    return {"wrapped_years": years, "registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
             "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,
             "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean,
             "navidrome_enabled": boolean, "navidrome_write_tags": boolean, "downtify_enabled": boolean}

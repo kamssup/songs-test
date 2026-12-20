@@ -25,7 +25,21 @@ def config():
     from routes.app_android import config_extra
     return jsonify(registration=core.registration_mode(d, c), google=c.google_enabled, setup_needed=(n == 0),
                    transcoding=core.transcoding(core.gs()), downloads=bool(core.get_setting(d, "allow_downloads")),
+                   wrapped_years=core.wrapped_years(d),
                    **config_extra())
+
+
+@bp.get("/api/version")
+def version():
+    """What Settings, About and the Admin dashboard show: one Songs version for the server, the website and the app."""
+    import sitebuild
+    from routes.app_android import latest_release
+    rel = core.RELEASE
+    cur = sitebuild.current(cfg())
+    app = latest_release()
+    return jsonify(version=core.VERSION, date=rel.get("date"), whats_new=list(rel.get("whats_new") or [])[:20],
+                   site_built_at=cur.get("at"),
+                   android=({"version_name": app["version_name"], "version_code": app["version_code"]} if app else None))
 
 
 @bp.get("/api/me")

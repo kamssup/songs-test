@@ -174,7 +174,7 @@ def test_like_unlike_idempotent_and_listing(seeded, user_client):
     assert like_events.count("like") == 2 and like_events.count("unlike") == 1
 
 
-def test_history_play_count_and_stats(seeded, user_client):
+def test_history_play_count_and_stats(app, seeded, user_client):
     c = user_client
     assert c.post("/api/history", json={"track_id": seeded.a, "ms_played": 2000, "completed": True}).status_code == 201
     c.post("/api/history", json={"track_id": seeded.a, "ms_played": 1000})
@@ -186,6 +186,8 @@ def test_history_play_count_and_stats(seeded, user_client):
     assert st["plays"] == 3 and st["total_ms"] == 3500 and st["top_tracks"][0]["title"] == "Alpha Dawn"
     assert st["top_artists"][0]["name"] == "Aurora Band" and st["top_genres"][0]["name"] == "Ambient" and len(st["by_day"]) == 1
     assert c.get("/api/stats?range=bogus").status_code == 422
+    import core as _core
+    _core.set_setting(app.extensions["gs"].db, "wrapped_years", [_wrapped_year()])
     w = c.get("/api/wrapped").get_json()
     assert w["plays"] == 3 and w["first_song"] and w["longest_streak"]["days"] == 1
     assert c.get("/api/wrapped?year=1800").status_code == 422
@@ -257,3 +259,8 @@ def test_queue_window_keeps_the_chosen_song_in_a_long_list():
     w, i = ps.queue_window(ids, 4999, 2000)
     assert w[-1] == 4999 and w[i] == 4999
     assert ps.queue_window([1, 2, 3], 1, 2000) == ([1, 2, 3], 1)
+
+
+def _wrapped_year():
+    import datetime
+    return datetime.datetime.now(datetime.timezone.utc).year

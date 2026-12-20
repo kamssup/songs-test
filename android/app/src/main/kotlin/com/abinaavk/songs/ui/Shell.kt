@@ -118,6 +118,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -572,7 +573,10 @@ private fun MiniPlayer(app: AppUi) {
     val t = s.track ?: return
     val sync = app.sync ?: return
     val other = s.active_device_id != null && s.active_device_id != ui.deviceId
-    val base = rememberCoverColor(t.cover_id, hashColor((t.album?.id ?: t.id).toString()))
+    val base = rememberCoverColor(t.cover_id, parseColor(t.color) ?: hashColor((t.album?.id ?: t.id).toString()))
+    // the player's large cover loads while the mini player shows, so opening the player shows it at once
+    val mctx = LocalContext.current
+    LaunchedEffect(t.cover_id) { prefetchCovers(mctx, listOf(t.cover_id), 800) }
     val bg = Brush.horizontalGradient(listOf(lerp(base, Color.Black, 0.28f), lerp(base, Color.Black, 0.55f)))
     Column(
         Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = base, spotColor = base)
@@ -580,7 +584,7 @@ private fun MiniPlayer(app: AppUi) {
             .clickable { app.playerOpen = true }.testTag("mini-player"),
     ) {
         Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 8.dp)
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 8.dp, color = t.color)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
@@ -644,7 +648,7 @@ private fun TrackMenuSheet(app: AppUi) {
     fun inPlayer(name: String) { app.playerOpen = true; app.playerSheet = name }
     ModalBottomSheet(onDismissRequest = { app.menuTrack = null }, sheetState = sheet, containerColor = e.panel) {
         Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 120, corner = 8.dp)
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 120, corner = 8.dp, color = t.color)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(t.title, style = MaterialTheme.typography.titleMedium, color = e.text, maxLines = 2, overflow = TextOverflow.Ellipsis)

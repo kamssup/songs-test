@@ -2,7 +2,7 @@
 import { createStore } from '../lib/store';
 import { get, post, patch, put } from '../lib/api';
 import { handleLibraryEvent } from '../lib/livesync';
-import { applyJam, loadJam } from '../lib/jam';
+import { applyJam, loadJam, jamStore } from '../lib/jam';
 import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
@@ -96,10 +96,20 @@ export function applyState(raw, { local = false } = {}) {
   } else if (old.is_playing !== st.is_playing) updateMediaSession(st.track, st.is_playing);
 }
 
+// A song tapped on this device starts at once, before the server answers (see startHere). Until the server's
+// state shows that song, older states (sent before the tap) must not stop it or switch back.
+let pending = null;
+const PENDING_MS = 8000;
+
 function reconcile(old, s) {
   const eng = getEngine();
   const me = ps().deviceId;
   if (!me) return;
+  if (pending) {
+    if (s.track && s.track.id === pending.id && s.active_device_id === me) pending = null;
+    else if (Date.now() - pending.at < PENDING_MS) return;
+    else pending = null;
+  }
   if (s.active_device_id !== me) {
     if (eng.track) { eng.stop(); }
     return;
@@ -160,6 +170,7 @@ export async function cmd(name, args = {}, offlineArgs = args) {
     return r;
   } catch (e) {
     if (generation !== sessionGeneration) return null;
+    pending = null;
     if (e && e.status === 0) { enterLocal(); return localCmd(name, offlineArgs); }
     toastError(e);
     resync();
@@ -443,11 +454,23 @@ export function playTarget() {
   return me;
 }
 
+/** Starts the tapped song on this device straight away, while the server is told. Skipped when another device
+ *  plays, in a Jam (the server decides there) and when the song is not known yet. */
+function startHere(track, target) {
+  const me = ps().deviceId;
+  if (!track || track.id == null || !me || target !== me || jamStore.get().active) return;
+  const eng = getEngine();
+  if (eng.track && eng.track.id !== track.id) logPlay(eng.track, eng.getPosition(), false);
+  pending = { id: track.id, at: Date.now() };
+  eng.load(track, { position: 0, autoplay: true });
+}
+
 export function playTracks(tracks, index = 0, context = null) {
   if (!tracks || !tracks.length) return;
   remember(tracks);
   if (ps().local) return localCmd('play', { track_ids: tracks.map((t) => t.id), index, context });
   const target = playTarget();
+  startHere(tracks[index], target);
   const base = { target_device_id: target };
   if (context && context.id != null && context.type) return cmd('play', { ...base, context: { type: context.type, id: context.id }, index }, { track_ids: tracks.map((t) => t.id), index, context });
   const lo = Math.max(0, index - 50), hi = Math.min(tracks.length, index + 450);
@@ -457,7 +480,9 @@ export function playTracks(tracks, index = 0, context = null) {
 export function playContext(type, id, index = 0, title, tracks) {
   if (tracks && tracks.length) remember(tracks);
   if (ps().local) return localCmd('play', { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
-  return cmd('play', { target_device_id: playTarget(), context: { type, id, title }, index }, { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
+  const target = playTarget();
+  startHere(tracks && tracks[index], target);
+  return cmd('play', { target_device_id: target, context: { type, id, title }, index }, { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
 }
 /** Shuffle a list of tracks (used for "Shuffle" buttons): turns shuffle on and starts at a random song. */
 export async function shuffleTracks(tracks, context = null) {

@@ -479,7 +479,7 @@ private fun OrderEditor(app: AppUi, playlistId: Long, tracks: List<Track>, onDon
                         .padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 8.dp)
+                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 8.dp, color = t.color)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(t.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -517,6 +517,7 @@ fun AlbumScreen(id: Long) {
     val l = rememberLoad("album", id) { app.graph.api.album(id) }
     LoadBox(l) { d ->
         val tracks = d.tracks
+        PrefetchCovers(tracks)
         val ctx = PlayContext("album", id.toString(), d.album.title)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -576,6 +577,7 @@ fun PlaylistScreen(id: Long) {
     LoadBox(l) { d ->
         val p = d.playlist
         val tracks = d.tracks
+        PrefetchCovers(tracks)
         val shown = remember(tracks, sort) { sortTracks(tracks, sort) }
         val ctx = PlayContext("playlist", id.toString(), p.name)
         val canEdit = p.mine && !p.is_smart
@@ -649,6 +651,7 @@ fun LikedScreen() {
     LoadBox(l) { all ->
         // Songs unliked on this phone leave the list at once.
         val tracks = all.filter { app.liked(it) }
+        PrefetchCovers(tracks)
         val shown = remember(tracks, sort) { sortTracks(tracks, sort) }
         val ctx = PlayContext("likes", "liked", "Liked Songs")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -687,6 +690,7 @@ fun GenreScreen(name: String) {
     LoadBox(l) { d ->
         val ctx = PlayContext("genre", name, d.name.ifBlank { name })
         val tracks = d.items
+        PrefetchCovers(tracks)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader(d.name.ifBlank { name }, summary(tracks), tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
@@ -703,6 +707,7 @@ fun MixScreen(id: String) {
     val l = rememberLoad("mix", id) { app.graph.api.mix(id) }
     val title = id.substringAfter(':').let { if (id.startsWith("decade:")) "${it}s Mix" else "$it Mix" }
     LoadBox(l) { tracks ->
+        PrefetchCovers(tracks)
         val ctx = PlayContext("mix", id, title)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {

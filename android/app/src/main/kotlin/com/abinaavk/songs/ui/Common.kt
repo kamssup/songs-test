@@ -179,15 +179,46 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
  * tinted tile with a note instead of a blank box. Uses the light AsyncImage, which keeps long lists smooth.
  */
 @Composable
-fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 8.dp, label: String? = null) {
+fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 8.dp, label: String? = null,
+          color: String? = null) {
     val ctx = LocalContext.current
     val graph = ctx.graph
-    val request = remember(coverId, size) {
-        graph.api.coverUrl(coverId, size)?.let { ImageRequest.Builder(ctx).data(it).size(size).crossfade(120).build() }
+    val px = coverPx(size)
+    val request = remember(coverId, px) {
+        graph.api.coverUrl(coverId, px)?.let { coverRequest(ctx, it, px) }
     }
     Box(modifier.clip(RoundedCornerShape(corner)), contentAlignment = Alignment.Center) {
-        GeneratedArt(key, label, Modifier.fillMaxSize())
-        if (request != null) AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (request == null) GeneratedArt(key, label, Modifier.fillMaxSize())
+        else {
+            // while a cover arrives, its own main colour stands in (sent with the song), so nothing flashes
+            val bg = remember(color, key) { parseColor(color)?.let { lerp(it, Color.Black, 0.15f) } ?: lerp(hashColor(key), Color.Black, 0.35f) }
+            Box(Modifier.fillMaxSize().background(bg))
+            AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** Covers come in two sizes only (small for lists and grids, large for the player), so a cover shown on one screen
+ *  is already in memory and on disk for the next. */
+fun coverPx(size: Int): Int = if (size <= 300) 300 else 800
+
+private fun coverRequest(ctx: android.content.Context, url: String, px: Int) =
+    ImageRequest.Builder(ctx).data(url).size(px).memoryCacheKey(url).diskCacheKey(url).crossfade(100).build()
+
+/** Loads a song list's covers ahead (once per list), so they show as soon as their rows scroll into view. */
+@Composable
+fun PrefetchCovers(tracks: List<Track>) {
+    val ctx = LocalContext.current
+    LaunchedEffect(tracks) { prefetchCovers(ctx, tracks.map { it.cover_id }) }
+}
+
+/** Fetches covers ahead into the memory and disk caches, so a list's covers are ready as it scrolls into view. */
+fun prefetchCovers(ctx: android.content.Context, ids: List<Long?>, size: Int = 300, max: Int = 60) {
+    val api = ctx.graph.api
+    val loader = ctx.imageLoader
+    ids.asSequence().filterNotNull().distinct().take(max).forEach { id ->
+        val px = coverPx(size)
+        api.coverUrl(id, px)?.let { loader.enqueue(coverRequest(ctx, it, px)) }
     }
 }
 
@@ -257,7 +288,7 @@ fun rememberCoverColor(coverId: Long?, fallback: Color): Color {
     var found by remember(coverId) { mutableStateOf(coverId?.let { CoverColors.cache.get(it) }?.let { Color(it) }) }
     LaunchedEffect(coverId) {
         if (coverId == null || found != null) return@LaunchedEffect
-        val url = graph.api.coverUrl(coverId, 96) ?: return@LaunchedEffect
+        val url = graph.api.coverUrl(coverId, 300) ?: return@LaunchedEffect   // the list size: usually on disk already
         val result = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(64).allowHardware(false).build()) }.getOrNull()
         val bmp = (result?.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
         val argb = withContext(Dispatchers.Default) {
@@ -358,7 +389,7 @@ fun TrackRow(
         }
         if (showCover) {
             Box {
-                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 8.dp)
+                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 8.dp, color = track.color)
                 if (current && number == null) Box(Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                     Icon(if (playing) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }

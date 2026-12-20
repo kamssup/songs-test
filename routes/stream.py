@@ -1,6 +1,8 @@
 """Audio streaming (Range/ETag/quality tiers) and cover images."""
 from __future__ import annotations
 
+import time
+
 from flask import Blueprint, g, request, send_file
 
 import core
@@ -57,7 +59,27 @@ def stream(tid):
     return serve_track(tid, is_admin(), request.args.get("quality", "high"), request.args.get("format"))
 
 
+# Whether a user may see an image barely changes, but a screen of covers asks dozens of times at once; remembering
+# the answer for a short while keeps those requests to one file read each.
+_ALLOWED_TTL = 120.0
+_allowed_cache: dict[tuple, tuple[float, bool]] = {}
+
+
 def image_allowed(d, r, uid, admin) -> bool:
+    key = (getattr(d, "path", ""), r["id"], uid, bool(admin))
+    hit = _allowed_cache.get(key)
+    t = time.monotonic()
+    if hit and t - hit[0] < _ALLOWED_TTL:
+        return hit[1]
+    ok = _image_allowed(d, r, uid, admin)
+    if ok:              # only a yes is remembered, so a cover that becomes visible shows at once
+        if len(_allowed_cache) > 20000:
+            _allowed_cache.clear()
+        _allowed_cache[key] = (t, ok)
+    return ok
+
+
+def _image_allowed(d, r, uid, admin) -> bool:
     if admin or r["owner_id"] == uid:
         return True
     if r["kind"] == "avatar":
@@ -89,5 +111,6 @@ def cover(iid):
     if not f.is_file():
         raise ApiError(404, "not_found", "Image not found.")
     resp = send_file(f, mimetype="image/jpeg", conditional=True, etag=f"{iid}-{size}-{r['sha256'][:12] if r['sha256'] else ''}", max_age=86400)
-    resp.headers["Cache-Control"] = "private, max-age=86400"
+    # An image id never gets new content (a new cover is a new image), so browsers and the app keep it for good.
+    resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
     return resp

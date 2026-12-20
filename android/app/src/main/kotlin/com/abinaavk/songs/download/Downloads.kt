@@ -3,6 +3,7 @@ package com.abinaavk.songs.download
 import android.app.Notification
 import android.net.Uri
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -50,6 +51,10 @@ data class SavedSong(val track: Track, val state: Int, val bytes: Long, val perc
 class Downloads(private val app: SongsApp, private val graph: AppGraph) : OfflineIndex {
     private val db = StandaloneDatabaseProvider(app)
     val cache = SimpleCache(File(app.filesDir, "downloads"), NoOpCacheEvictor(), db)
+
+    /** Songs streamed lately, kept in the app's cache folder (the phone may clear it) up to 300 MB, so a song played
+     *  again, and the next song that was buffered ahead, start at once. Downloads stay in [cache]. */
+    val streamCache = SimpleCache(File(app.cacheDir, "stream"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), db)
 
     val manager: DownloadManager by lazy {
         DownloadManager(app, db, cache, OkHttpDataSource.Factory(graph.http), Executors.newFixedThreadPool(2)).apply {
