@@ -159,8 +159,14 @@ def wrapped():
         return {"track": o, "ts": r["pts"]}
     years = [int(r["y"]) for r in d.q("SELECT DISTINCT strftime('%Y',ts,'unixepoch') y FROM play_history WHERE user_id=? ORDER BY y DESC", (uid,))]
     years = [y for y in years if y in open_years or preview]
+    albums = [{"id": r["id"], "title": r["title"], "artist": r["artist"], "cover_id": r["cover_id"], "plays": r["pc"], "ms": r["pms"] or 0}
+              for r in d.q(f"SELECT al.id, al.title, al.cover_id, ar.name artist, COUNT(*) pc, SUM(p.ms_played) pms {base} AND t.album_id IS NOT NULL "
+                           "GROUP BY al.id ORDER BY pc DESC, pms DESC LIMIT 5".replace("FROM play_history p JOIN tracks t ON t.id=p.track_id",
+                           "FROM play_history p JOIN tracks t ON t.id=p.track_id JOIN albums al ON al.id=t.album_id LEFT JOIN artists ar ON ar.id=al.album_artist_id"), args)]
+    # the songs for "Save as a playlist": the year's 50 most played
+    top_ids = [r["id"] for r in d.q(f"SELECT t.id, COUNT(*) pc, SUM(p.ms_played) pms {base} GROUP BY t.id ORDER BY pc DESC, pms DESC, t.id LIMIT 50", args)]
     return jsonify(year=year, total_ms=tot["ms"], minutes=round(tot["ms"] / 60000), plays=tot["plays"], unique_tracks=tot["uniq"],
-                   top_songs=songs, top_artists=artists, top_genres=genres,
+                   top_songs=songs, top_artists=artists, top_genres=genres, top_albums=albums, top_song_ids=top_ids,
                    busiest_day=({"day": busiest["day"], "ms": busiest["ms"] or 0, "plays": busiest["plays"]} if busiest else None),
                    first_song=song(first), last_song=song(last), longest_streak=_longest_streak(days),
                    by_month=by_month, years=years)

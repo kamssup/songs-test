@@ -901,3 +901,13 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .media-row-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .media-row-text > .ell:first-child { font-size: 15.5px; font-weight: 600; }
 .media-row-text .muted { font-size: 13px; }
+/* Settings: quick switches and About */
+.quick-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 8px 0 16px; }
+.quick-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 14px; background: var(--panel); border: 2px solid var(--line); color: var(--muted); font-weight: 600; font-size: 13.5px; }
+.quick-tile small { font-weight: 500; font-size: 12px; }
+.quick-tile.on { color: var(--text); border-color: var(--mustard); background: color-mix(in oklab, var(--mustard) 14%, var(--panel)); }
+.about-list { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 0; }
+.about-list > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.about-list dt { color: var(--muted); }
+.about-list dd { margin: 0; font-weight: 600; }
+.about-new { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }

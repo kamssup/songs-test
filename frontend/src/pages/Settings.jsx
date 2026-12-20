@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../lib/store';
 import { settingsStore, authStore, updateSettings, applyTheme, ACCENTS, setUi, toast, toastError } from '../lib/stores';
 import { api } from '../lib/api';
+import { useApi } from '../lib/hooks';
+import { dateOnly } from '../lib/fmt';
 import { bytes } from '../lib/fmt';
 import { useDocTitle } from '../lib/hooks';
 import { useDownloads, removeDownload, clearAll, offlineSupported } from '../lib/offline';
@@ -184,6 +186,51 @@ function DataSection() {
   );
 }
 
+/** Three quick switches at the top, for what people change most often. */
+function QuickToggles({ s, set, transcodes }) {
+  const [, force] = useState(0);
+  const priv = privateSession();
+  const tiles = [
+    { id: 'private', label: 'Private session', on: priv, icon: 'shield', flip: () => { setPrivateSession(!priv); force((n) => n + 1); } },
+    { id: 'autoplay', label: 'Autoplay', on: s.autoplay !== false, icon: 'radio', flip: () => set({ autoplay: s.autoplay === false }) },
+  ];
+  if (transcodes) tiles.unshift({ id: 'saver', label: 'Data saver', on: s.quality === 'low', icon: 'offline', flip: () => set({ quality: s.quality === 'low' ? 'auto' : 'low' }) });
+  return (
+    <div className="quick-toggles" role="group" aria-label="Quick settings" data-testid="settings-quick">
+      {tiles.map((t) => (
+        <button key={t.id} className={`quick-tile ${t.on ? 'on' : ''}`} aria-pressed={t.on} onClick={t.flip} data-testid={`quick-${t.id}`}>
+          <Icon name={t.icon} size={22} /><span>{t.label}</span><small>{t.on ? 'On' : 'Off'}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Settings, About: the Songs version (one number for the server, the website and the app) and what's new. */
+function About() {
+  const v = useApi('/api/version');
+  const d = v.data;
+  const site = typeof __SONGS_VERSION__ !== 'undefined' ? __SONGS_VERSION__ : null;   // eslint-disable-line no-undef
+  const built = typeof __SONGS_BUILT_AT__ !== 'undefined' ? __SONGS_BUILT_AT__ : null;  // eslint-disable-line no-undef
+  return (
+    <Section id="about" title="About">
+      <dl className="about-list" data-testid="settings-about">
+        <div><dt>Songs</dt><dd data-testid="about-version">{d ? d.version : site || '…'}</dd></div>
+        {d && d.date && <div><dt>Released</dt><dd>{dateOnly(d.date)}</dd></div>}
+        {built && <div><dt>Website built</dt><dd>{dateOnly(built)}</dd></div>}
+        {d && d.android && <div><dt>Android app</dt><dd>{d.android.version_name} (build {d.android.version_code})</dd></div>}
+      </dl>
+      {d && site && d.version !== site && <p className="muted small">This page is from version {site}. Reload to get {d.version}.</p>}
+      {d && d.whats_new && d.whats_new.length > 0 && (
+        <>
+          <h3 className="h-sec" style={{ fontSize: 16, margin: "14px 0 4px" }}>What's new in {d.version}</h3>
+          <ul className="about-new">{d.whats_new.map((x) => <li key={x}>{x}</li>)}</ul>
+        </>
+      )}
+    </Section>
+  );
+}
+
 export default function Settings() {
   useDocTitle('Settings');
   const s = useStore(settingsStore);
@@ -193,6 +240,7 @@ export default function Settings() {
   return (
     <div className="page settings-page">
       <h1 className="h-page">Settings</h1>
+      <QuickToggles s={s} set={set} transcodes={transcodes} />
 
       <AppSection />
 
@@ -251,6 +299,7 @@ export default function Settings() {
       <Section id="keys" title="Keyboard shortcuts">
         <button className="btn" onClick={() => setUi({ shortcutsOpen: true })} data-testid="settings-shortcuts"><Icon name="key" size={16} /> Show keyboard shortcuts</button>
       </Section>
+      <About />
     </div>
   );
 }

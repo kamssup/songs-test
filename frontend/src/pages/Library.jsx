@@ -36,7 +36,7 @@ export function Songs() {
   const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order });
   const onSort = (key) => setSort((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
   const onPlayIndex = (i) => {
-    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs');
+    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs', undefined, p.getTrack(i));
     const list = []; let start = 0;
     for (let j = Math.max(0, i - 50); j < i + 450; j++) { const t = p.getTrack(j); if (!t) { if (j > i) break; continue; } if (j === i) start = list.length; list.push(t); }
     return playTracks(list, start);

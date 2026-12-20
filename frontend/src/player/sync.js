@@ -477,11 +477,11 @@ export function playTracks(tracks, index = 0, context = null) {
   return cmd('play', { ...base, track_ids: tracks.slice(lo, hi).map((t) => t.id), index: index - lo, context: context || undefined });
 }
 /** Play an album, playlist, artist... by reference. `tracks` (when the page has them) lets it work offline too. */
-export function playContext(type, id, index = 0, title, tracks) {
+export function playContext(type, id, index = 0, title, tracks, first) {
   if (tracks && tracks.length) remember(tracks);
   if (ps().local) return localCmd('play', { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
   const target = playTarget();
-  startHere(tracks && tracks[index], target);
+  startHere(first || (tracks && tracks[index]), target);
   return cmd('play', { target_device_id: target, context: { type, id, title }, index }, { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
 }
 /** Shuffle a list of tracks (used for "Shuffle" buttons): turns shuffle on and starts at a random song. */

@@ -26,6 +26,7 @@ def test_wrapped_is_locked_until_an_admin_opens_the_year(app, seeded, user_clien
     assert user_client.get("/api/auth/config").get_json()["wrapped_years"] == [_year()]
     w = user_client.get("/api/wrapped").get_json()
     assert w["year"] == _year() and w["plays"] == 1 and w["years"] == [_year()]
+    assert w["top_song_ids"] == [seeded.a] and w["top_albums"][0]["title"] == "First Light"
     assert user_client.get(f"/api/wrapped?year={_year() - 1}").status_code == 403
 
     # locked again

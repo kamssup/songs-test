@@ -1,6 +1,10 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useApi, useDocTitle } from '../lib/hooks';
-import { qs } from '../lib/api';
+import { qs, post } from '../lib/api';
+import { useSearchParams } from 'react-router-dom';
+import { useStore } from '../lib/store';
+import { authStore, toast, toastError } from '../lib/stores';
+import { go as nav } from '../lib/nav';
 import { dateOnly, plural } from '../lib/fmt';
 import Cover from '../components/Cover';
 import Icon from '../components/Icon';
@@ -39,8 +43,9 @@ function buildModel(d) {
   const busiest = bd ? (typeof bd === 'string' ? { day: bd } : { day: bd.day || bd.date, minutes: bd.minutes ?? (bd.ms != null ? Math.round(bd.ms / 60000) : null), plays: bd.plays ?? null }) : null;
   const st = pick(d, 'streak', 'longest_streak');
   const streak = st == null ? null : typeof st === 'object' ? (st.days ?? st.length ?? st.count ?? null) : st;
+  const albums = arr(pick(d, 'top_albums')).filter(Boolean);
   return {
-    tracks, artists, genres, minutes: minutes == null ? null : Number(minutes), busiest, streak,
+    tracks, artists, genres, albums, topIds: arr(pick(d, 'top_song_ids')), minutes: minutes == null ? null : Number(minutes), busiest, streak,
     first: normTrack(pick(d, 'first_song', 'first_track')), last: normTrack(pick(d, 'last_song', 'last_track')),
   };
 }
@@ -58,6 +63,7 @@ function cardsFor(m, year) {
   if (m.tracks[0]) { const t = m.tracks[0]; c.push({ key: 'song', label: 'Top song', body: (<><p className="w-kicker">Your number one song</p><Cover id={t.cover_id} color={t.color} size={300} className="w-cover" label={t.title} /><h2>{t.title}</h2><p>{t.artist}{t.plays ? ` · ${plural(t.plays, 'play')}` : ''}</p></>) }); }
   if (m.tracks.length > 1) c.push({ key: 'songs', label: 'Top songs', body: (<><p className="w-kicker">Top songs</p><ol className="w-list">{m.tracks.slice(0, 5).map((t, i) => <li key={i}><span className="w-n">{i + 1}</span><span className="w-t"><b>{t.title}</b><small>{t.artist}</small></span></li>)}</ol></>) });
   if (m.artists[0]) { const a = m.artists[0]; c.push({ key: 'artist', label: 'Top artist', body: (<><p className="w-kicker">Your top artist</p><Cover id={a.image} round size={300} className="w-cover" label={a.name} /><h2>{a.name}</h2>{a.plays ? <p>{plural(a.plays, 'play')}</p> : null}{m.artists.length > 1 && <p className="w-sub">Also: {m.artists.slice(1, 5).map((x) => x.name).join(', ')}</p>}</>) }); }
+  if (m.albums.length) c.push({ key: 'albums', label: 'Top albums', body: (<><p className="w-kicker">Albums on repeat</p><ol className="w-list">{m.albums.slice(0, 5).map((a, i) => <li key={a.id}><span className="w-n">{i + 1}</span><span className="w-t"><b>{a.title}</b><small>{a.artist || ''}</small></span></li>)}</ol></>) });
   if (m.genres.length) c.push({ key: 'genres', label: 'Top genres', body: (<><p className="w-kicker">You lived in these genres</p><ol className="w-list">{m.genres.slice(0, 5).map((g, i) => <li key={i}><span className="w-n">{i + 1}</span><span className="w-t"><b>{g}</b></span></li>)}</ol></>) });
   if (m.busiest && m.busiest.day) c.push({ key: 'day', label: 'Busiest day', body: (<><p className="w-kicker">Your busiest day</p><h2>{dateOnly(m.busiest.day)}</h2>{m.busiest.minutes != null && <p>{plural(m.busiest.minutes, 'minute')} of music</p>}</>) });
   if (m.first || m.last) c.push({ key: 'firstlast', label: 'First and last song', body: (<>
@@ -65,8 +71,40 @@ function cardsFor(m, year) {
     {m.last && <><p className="w-kicker" style={{ marginTop: 16 }}>Last song so far</p><h2 className="w-h-sm">{m.last.title}</h2><p>{m.last.artist}</p></>}
   </>) });
   if (m.streak != null) c.push({ key: 'streak', label: 'Longest streak', body: (<><p className="w-kicker">Longest listening streak</p><div className="big">{m.streak}</div><h2>{m.streak === 1 ? 'day' : 'days'} in a row</h2></>) });
-  c.push({ key: 'outro', label: 'Thanks', body: (<><h2>That is a wrap</h2><p>Thanks for listening with Songs. Here is to more music in {Number(year) + 1}.</p></>) });
+  c.push({ key: 'outro', label: 'Thanks', body: (<><h2>That is a wrap</h2><p>Thanks for listening with Songs. Here is to more music in {Number(year) + 1}.</p><WrapActions m={m} year={year} /></>) });
   return c;
+}
+
+/** The year's summary as text to share, and its top songs saved as a playlist. */
+function WrapActions({ m, year }) {
+  const [saved, setSaved] = useState(null);
+  const summary = [
+    `My ${year} in Songs`,
+    m.minutes != null ? `${m.minutes.toLocaleString()} minutes of music` : null,
+    m.tracks[0] ? `Top song: ${m.tracks[0].title}${m.tracks[0].artist ? ` by ${m.tracks[0].artist}` : ''}` : null,
+    m.artists[0] ? `Top artist: ${m.artists[0].name}` : null,
+    m.genres[0] ? `Top genre: ${m.genres[0]}` : null,
+  ].filter(Boolean).join('\n');
+  const share = async () => {
+    try {
+      if (navigator.share) { await navigator.share({ title: `My ${year} in Songs`, text: summary }); return; }
+      await navigator.clipboard.writeText(summary); toast('Copied your summary');
+    } catch (e) { if (e && e.name !== 'AbortError') toast('Could not share'); }
+  };
+  const save = async () => {
+    try {
+      const p = await post('/api/playlists', { name: `Your top songs ${year}`, track_ids: m.topIds });
+      setSaved(p.id || p.playlist?.id); window.dispatchEvent(new CustomEvent('gs:library'));
+    } catch (e) { toastError(e); }
+  };
+  return (
+    <div className="row wrap" style={{ justifyContent: 'center', gap: 8, marginTop: 16 }}>
+      <button className="btn" onClick={share} data-testid="wrapped-share"><Icon name="share" size={16} /> Share</button>
+      {m.topIds.length > 0 && (saved
+        ? <button className="btn" onClick={() => nav(`/playlist/${saved}`)}>Open the playlist</button>
+        : <button className="btn" onClick={save} data-testid="wrapped-save"><Icon name="plus" size={16} /> Save top songs as a playlist</button>)}
+    </div>
+  );
 }
 
 function Story({ model, year }) {
@@ -126,14 +164,28 @@ function Story({ model, year }) {
 
 export default function Wrapped() {
   useDocTitle('Songs Wrapped');
+  const [sp] = useSearchParams();
+  const isAdmin = useStore(authStore, (a) => a.user?.role === 'admin');
+  const open = useStore(authStore, (a) => a.config?.wrapped_years) || [];
+  // An admin can look at a year before opening it (Admin, Settings, Wrapped); everyone else sees open years only.
+  const preview = isAdmin && sp.get('preview') === '1';
   const now = new Date().getFullYear();
-  const [year, setYear] = useState(now);
-  const years = Array.from({ length: 6 }, (_, i) => now - i);
-  const state = useApi(`/api/wrapped${qs({ year })}`);
+  const years = preview ? Array.from({ length: 6 }, (_, i) => now - i) : open;
+  const [year, setYear] = useState(() => Number(sp.get('year')) || years[0] || now);
+  const state = useApi(years.length ? `/api/wrapped${qs({ year, preview: preview ? 1 : undefined })}` : null);
+  if (!years.length) {
+    return (
+      <div className="page wrapped-page">
+        <h1 className="h-page">Songs Wrapped</h1>
+        <Empty icon="sparkle" title="Wrapped isn't open yet">Your year in music shows here once it's ready.</Empty>
+      </div>
+    );
+  }
   return (
     <div className="page wrapped-page">
       <div className="row wrap">
         <h1 className="h-page">Songs Wrapped</h1>
+        {preview && <span className="badge" data-testid="wrapped-preview">Preview: only admins see this</span>}
         <span className="spacer" />
         <label className="row" style={{ gap: 8 }}>
           <span className="muted">Year</span>
