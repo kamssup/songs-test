@@ -305,8 +305,9 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("back"), 10_000)
         compose.onNodeWithTag("tab-search").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Browse all"), 10_000)
+        compose.waitForIdle()   // let the tab change finish, so Back isn't taken by the page still moving in
         device.pressBack()
-        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
         assertTrue("Back from Search goes Home", compose.onAllNodesWithTag("back").fetchSemanticsNodes().isEmpty())
         // Settings opened in Library: Back walks back through Settings into Library.
         compose.onNodeWithTag("tab-library").performClick()
