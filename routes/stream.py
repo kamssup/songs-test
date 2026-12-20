@@ -19,13 +19,23 @@ def pick_file(gs, tid, quality, fmt=None):
     if fmt == "opus" and quality != "original":
         # the small streaming copies (streamcopy.py); "low" is for poor connections and data saver
         order = ("low", "high") if quality == "low" else ("high", "low")
+        import streamcopy
+        lost = False
         for tier in order:
             r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='stream' AND tier=?", (tid, tier))
             if r and core.data_path(gs.cfg, r["path"]).is_file():
+                if quality != "low" and tier == "low" and lost:
+                    break   # the high copy is gone: make it again rather than settle for the small one
                 return r
-        import streamcopy
+            if r:
+                lost = True
+                streamcopy.forget_lost(gs, tid)   # its file went missing: make that copy again
         if streamcopy.enabled(gs):
             streamcopy.want(gs, tid)
+        if lost:
+            r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='stream' AND tier='low'", (tid,))
+            if r and core.data_path(gs.cfg, r["path"]).is_file():
+                return r
         r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='opus'", (tid,))
         if r:
             return r
