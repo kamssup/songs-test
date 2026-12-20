@@ -130,9 +130,15 @@ def _longest_streak(days: list[str]):
 def wrapped():
     d, uid = db(), _uid()
     vis = visible_sql(is_admin())
-    year = core.to_int(request.args.get("year"), datetime.datetime.fromtimestamp(now(), datetime.timezone.utc).year)
+    open_years = core.wrapped_years(d)
+    year = core.to_int(request.args.get("year"), open_years[0] if open_years else
+                       datetime.datetime.fromtimestamp(now(), datetime.timezone.utc).year)
     if not 1970 <= year <= 3000:
         raise ApiError(422, "bad_value", "Invalid year.")
+    # Wrapped stays hidden until an admin opens it for a year (Admin > Settings). Admins can look first with preview=1.
+    preview = is_admin() and request.args.get("preview") in ("1", "true")
+    if year not in open_years and not preview:
+        raise ApiError(403, "wrapped_locked", "Wrapped for this year isn't open yet.")
     since = datetime.datetime(year, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
     until = datetime.datetime(year + 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
     tot, songs, artists, genres = _top_blocks(d, uid, since, until, vis, 10, 5, 5)
@@ -152,8 +158,15 @@ def wrapped():
         o = tracks_out(d, [r], uid)[0]
         return {"track": o, "ts": r["pts"]}
     years = [int(r["y"]) for r in d.q("SELECT DISTINCT strftime('%Y',ts,'unixepoch') y FROM play_history WHERE user_id=? ORDER BY y DESC", (uid,))]
+    years = [y for y in years if y in open_years or preview]
+    albums = [{"id": r["id"], "title": r["title"], "artist": r["artist"], "cover_id": r["cover_id"], "plays": r["pc"], "ms": r["pms"] or 0}
+              for r in d.q(f"SELECT al.id, al.title, al.cover_id, ar.name artist, COUNT(*) pc, SUM(p.ms_played) pms {base} AND t.album_id IS NOT NULL "
+                           "GROUP BY al.id ORDER BY pc DESC, pms DESC LIMIT 5".replace("FROM play_history p JOIN tracks t ON t.id=p.track_id",
+                           "FROM play_history p JOIN tracks t ON t.id=p.track_id JOIN albums al ON al.id=t.album_id LEFT JOIN artists ar ON ar.id=al.album_artist_id"), args)]
+    # the songs for "Save as a playlist": the year's 50 most played
+    top_ids = [r["id"] for r in d.q(f"SELECT t.id, COUNT(*) pc, SUM(p.ms_played) pms {base} GROUP BY t.id ORDER BY pc DESC, pms DESC, t.id LIMIT 50", args)]
     return jsonify(year=year, total_ms=tot["ms"], minutes=round(tot["ms"] / 60000), plays=tot["plays"], unique_tracks=tot["uniq"],
-                   top_songs=songs, top_artists=artists, top_genres=genres,
+                   top_songs=songs, top_artists=artists, top_genres=genres, top_albums=albums, top_song_ids=top_ids,
                    busiest_day=({"day": busiest["day"], "ms": busiest["ms"] or 0, "plays": busiest["plays"]} if busiest else None),
                    first_song=song(first), last_song=song(last), longest_streak=_longest_streak(days),
                    by_month=by_month, years=years)

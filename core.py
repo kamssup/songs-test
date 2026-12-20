@@ -19,8 +19,19 @@ from pathlib import Path
 
 from flask import current_app, request
 
-VERSION = "1.1.0"
 ROOT = Path(__file__).resolve().parent
+
+
+def _release() -> dict:
+    """release.json: the one place the Songs version lives (server, website and app all read it)."""
+    try:
+        return json.loads((ROOT / "release.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+RELEASE = _release()
+VERSION = str(RELEASE.get("version") or "0.0.0")
 log = logging.getLogger("songs")
 
 _clock = time.time
@@ -338,7 +349,13 @@ DEFAULT_SETTINGS = {
     "navidrome_enabled": True,     # run Navidrome inside Songs so Subsonic apps can play the library (addons.py)
     "navidrome_write_tags": True,  # write Songs' names into stored files so Navidrome shows the same names
     "downtify_enabled": True,      # run Downtify inside Songs for Admin > Add songs
+    "wrapped_years": [],           # years whose Wrapped an admin has opened; Wrapped stays hidden for other years
 }
+
+
+def wrapped_years(d: Database) -> list[int]:
+    v = get_setting(d, "wrapped_years")
+    return sorted({int(y) for y in v if isinstance(y, int) and not isinstance(y, bool)}, reverse=True) if isinstance(v, list) else []
 
 
 def get_settings(d: Database) -> dict:

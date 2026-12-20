@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useApi, useDocTitle } from '../lib/hooks';
 import { usePagedTracks, asList } from '../lib/paged';
 import { Async, SkeletonShelf, Empty, ErrorState } from '../components/States';
-import { MediaCard } from '../components/Cards';
+import { MediaCard, MediaRow } from '../components/Cards';
 import Tabs from '../components/Tabs';
 import TrackTable from '../components/TrackTable';
 import { playContext, playTracks, shuffleContext } from '../player/sync';
@@ -36,7 +36,7 @@ export function Songs() {
   const p = usePagedTracks('/api/tracks', { sort: sort.key, order: sort.order });
   const onSort = (key) => setSort((s) => (s.key === key ? { key, order: s.order === 'asc' ? 'desc' : 'asc' } : { key, order: 'asc' }));
   const onPlayIndex = (i) => {
-    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs');
+    if (sort.key === 'title' && sort.order === 'asc') return playContext('library', 'all', i, 'All songs', undefined, p.getTrack(i));
     const list = []; let start = 0;
     for (let j = Math.max(0, i - 50); j < i + 450; j++) { const t = p.getTrack(j); if (!t) { if (j > i) break; continue; } if (j === i) start = list.length; list.push(t); }
     return playTracks(list, start);
@@ -80,25 +80,51 @@ export function SongsPage() {
   );
 }
 
-function Grid({ state, kind, keys, empty }) {
+/** Library shows items as a grid or a list (remembered on this device), sorted by when they changed or by name. */
+const VIEW_KEY = 'gs.libView';
+const SORT_KEY = 'gs.libSort';
+function useStored(key, initial) {
+  const [v, setV] = useState(() => { try { return localStorage.getItem(key) || initial; } catch { return initial; } });
+  const set = (x) => { setV(x); try { localStorage.setItem(key, x); } catch { /* storage off */ } };
+  return [v, set];
+}
+const byName = (a, b) => String(a.name || a.title || '').localeCompare(String(b.name || b.title || ''), undefined, { sensitivity: 'base' });
+function sortItems(list, sort, kind) {
+  const l = list.slice();
+  if (sort === 'name') return l.sort(byName);
+  if (sort === 'creator' && kind === 'playlists') return l.sort((a, b) => String(a.owner_name || '').localeCompare(String(b.owner_name || '')) || byName(a, b));
+  if (kind === 'playlists') return l.sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+  return l;
+}
+
+function Items({ kind, items, view }) {
+  if (view === 'list') return <ul className="media-rows">{items.map((it) => <MediaRow key={`${it.type || ''}${it.id ?? it.name}`} kind={kind} item={it} />)}</ul>;
+  return <div className="cards">{items.map((it) => <MediaCard key={`${it.type || ''}${it.id ?? it.name}`} kind={kind} item={it} />)}</div>;
+}
+
+function Grid({ state, kind, keys, empty, view, sort }) {
   return (
     <Async state={state} skeleton={<SkeletonShelf />} empty={(d) => (asList(d, ...keys).length ? null : empty)}>
-      {(d) => <div className="cards">{asList(d, ...keys).map((it) => <MediaCard key={it.id ?? it.name} kind={kind} item={it} />)}</div>}
+      {(d) => <Items kind={kind} view={view} items={sortItems(asList(d, ...keys), sort, kind)} />}
     </Async>
   );
 }
 
-function Playlists() {
+function Playlists({ view, sort, filter }) {
   const state = useApi('/api/playlists');
   const downloaded = useDownloads().list.length;
+  const fixed = [
+    { id: 'all', type: 'library', name: 'All songs' },
+    { id: 'liked', type: 'likes', name: 'Liked Songs' },
+    { id: 'downloads', type: 'downloads', name: 'Downloaded', track_count: downloaded },
+  ];
+  let mine = sortItems(asList(state.data, 'playlists'), sort, 'playlists');
+  if (filter === 'yours') mine = mine.filter((p) => p.mine !== false);
+  if (filter === 'shared') mine = mine.filter((p) => p.collaborative || p.mine === false);
   return (
     <>
-      <div className="cards">
-        <MediaCard kind="playlists" item={{ id: 'all', type: 'library', name: 'All songs' }} />
-        <MediaCard kind="playlists" item={{ id: 'liked', type: 'likes', name: 'Liked Songs' }} />
-        <MediaCard kind="playlists" item={{ id: 'downloads', type: 'downloads', name: 'Downloaded', track_count: downloaded }} />
-        {asList(state.data, 'playlists').map((p) => <MediaCard key={p.id} kind="playlists" item={p} />)}
-      </div>
+      <Items kind="playlists" view={view} items={filter === 'all' ? [...fixed, ...mine] : mine} />
+      {filter !== 'all' && !mine.length && state.data && <p className="muted">{filter === 'shared' ? 'Collaborative playlists you make or join show here.' : 'Playlists you make show here.'}</p>}
       {state.error && <ErrorState error={state.error} onRetry={state.reload} />}
     </>
   );
@@ -121,6 +147,10 @@ export default function Library() {
   const online = useStore(netStore, (s) => s.online);
   // Offline, Library opens on the songs this device can play.
   const tab = TABS.some((t) => t[0] === sp.get('tab')) ? sp.get('tab') : (online ? 'playlists' : 'songs');
+  const [view, setView] = useStored(VIEW_KEY, 'grid');
+  const [sort, setSort] = useStored(SORT_KEY, 'recent');
+  const [filter, setFilter] = useState('all');
+  const hasTools = tab === 'playlists' || tab === 'albums' || tab === 'artists';
   const albums = useApi(tab === 'albums' ? '/api/albums?limit=500&sort=title' : null);
   const artists = useApi(tab === 'artists' ? '/api/artists?limit=500' : null);
   const createMenu = (e) => openMenu(e, [
@@ -135,9 +165,31 @@ export default function Library() {
         <button className="btn btn-sm" onClick={createMenu} aria-haspopup="menu"><Icon name="plus" size={16} /> New</button>
       </div>
       <div className="library-tabs" style={{ marginTop: 16 }}><Tabs tabs={TABS} value={tab} onChange={(v) => setSp({ tab: v }, { replace: true })} label="Library sections" /></div>
-      {tab === 'playlists' && <Playlists />}
-      {tab === 'albums' && <Grid state={albums} kind="albums" keys={['albums']} empty={<Empty icon="album" title="No albums yet" />} />}
-      {tab === 'artists' && <Grid state={artists} kind="artists" keys={['artists']} empty={<Empty icon="user" title="No artists yet" />} />}
+      {hasTools && (
+        <div className="lib-tools" data-testid="library-tools">
+          {tab === 'playlists' && (
+            <div className="chips" role="group" aria-label="Show">
+              {[['all', 'All'], ['yours', 'By you'], ['shared', 'Collaborative']].map(([k, l]) => (
+                <button key={k} className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
+              ))}
+            </div>
+          )}
+          <span className="spacer" />
+          <label className="sort-select"><span className="sr-only">Sort by</span>
+            <select className="select" value={sort} onChange={(e) => setSort(e.target.value)} data-testid="library-sort">
+              <option value="recent">{tab === 'playlists' ? 'Recents' : 'Default order'}</option>
+              <option value="name">Alphabetical</option>
+              {tab === 'playlists' && <option value="creator">Creator</option>}
+            </select>
+          </label>
+          <button className="icon-btn" aria-label={view === 'grid' ? 'Show as a list' : 'Show as a grid'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')} data-testid="library-view">
+            <Icon name={view === 'grid' ? 'list' : 'grid'} size={20} />
+          </button>
+        </div>
+      )}
+      {tab === 'playlists' && <Playlists view={view} sort={sort} filter={filter} />}
+      {tab === 'albums' && <Grid state={albums} kind="albums" keys={['albums']} view={view} sort={sort} empty={<Empty icon="album" title="No albums yet" />} />}
+      {tab === 'artists' && <Grid state={artists} kind="artists" keys={['artists']} view={view} sort={sort} empty={<Empty icon="user" title="No artists yet" />} />}
       {tab === 'genres' && <Genres />}
       {tab === 'songs' && <Songs />}
     </div>

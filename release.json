@@ -1,0 +1,13 @@
+{
+  "version": "1.6.0",
+  "date": "2026-12-20",
+  "whats_new": [
+    "Covers load at once and stay saved, with a colour placeholder while a new one arrives.",
+    "A fuller song menu: share, song radio, start a Jam, go to queue, album and artist.",
+    "Sleep timer in the player.",
+    "Find, sort and select many songs in a playlist.",
+    "Library in a grid or a list, sorted the way you like.",
+    "Settings in clear sections, with quick switches and an About page.",
+    "Wrapped, your year in music, when the admin opens it."
+  ]
+}

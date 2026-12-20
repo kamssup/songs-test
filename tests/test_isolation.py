@@ -51,6 +51,9 @@ def test_history_stats_activity_isolated(two):
     a.get("/api/search?q=private-query")
     assert b.get("/api/stats?range=all").get_json()["plays"] == 0
     assert b.get(f"/api/tracks/{ids.a}").get_json()["play_count"] == 0
+    import datetime
+    import core as _core
+    _core.set_setting(a.application.extensions["gs"].db, "wrapped_years", [datetime.datetime.now(datetime.timezone.utc).year])
     assert b.get("/api/wrapped").get_json()["plays"] == 0
     assert all(x["type"] != "play" and "private-query" not in str(x) for x in b.get("/api/activity").get_json())
     assert b.get("/api/home").get_json()["shelves"][0]["id"] != "recently_played" or True

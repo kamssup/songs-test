@@ -6,9 +6,9 @@ import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
 import { playerStore, next, prev } from '../player/sync';
 import { hashColor } from '../lib/fmt';
-import { openMenu, trackMenuItems } from './ContextMenu';
+import { openMenu, openMenuAt, trackMenuItems } from './ContextMenu';
 import Lyrics from './Lyrics';
-import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton } from './PlayerParts';
+import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton, sleepItems } from './PlayerParts';
 import { useMedia } from '../lib/hooks';
 import { useSwipe } from '../lib/swipe';
 import JamButton from './JamButton';
@@ -59,7 +59,7 @@ export default function NowPlaying() {
       <div className="np-top" {...(phone ? headSwipe : {})}>
         <button className="icon-btn" onClick={close} aria-label="Close now playing"><Icon name="chevdown" size={26} /></button>
         <div className="np-from"><small>Playing from</small><b className="ell">{from}</b><JamPill onOpen={() => openJam()} /></div>
-        <button className="icon-btn" aria-label={`More options for ${t.title}`} aria-haspopup="menu" onClick={(e) => openMenu(e, trackMenuItems(t), { anchor: true, alignRight: true })}><Icon name="more" size={24} /></button>
+        <button className="icon-btn" aria-label={`More options for ${t.title}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(e, trackMenuItems(t, { sleep: () => setTimeout(() => openMenuAt(r.right - 240, r.bottom, sleepItems()), 0) }), { anchor: true, alignRight: true }); }}><Icon name="more" size={24} /></button>
       </div>
       <div className="np-body">
         <div className="np-art" {...(phone ? artSwipe : {})}>

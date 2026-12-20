@@ -20,8 +20,48 @@ export default function Dialogs() {
     case 'playlistEdit': return <PlaylistEdit {...P} />;
     case 'importM3U': return <ImportM3U {...P} />;
     case 'jam': return <JamDialog {...P} />;
+    case 'collaborate': return <Collaborate {...P} />;
     default: return null;
   }
+}
+
+/** Collaborative playlist: the owner turns it on and shares the link; people who open the link can add songs. */
+function Collaborate({ playlist, onSaved }) {
+  const [p, setP] = useState(playlist);
+  const [busy, setBusy] = useState(false);
+  const owner = p.mine !== false;
+  const link = p.invite_code ? `${window.location.origin}/playlist/join/${p.invite_code}` : '';
+  const run = async (fn) => { setBusy(true); try { const r = await fn(); if (r) setP((x) => ({ ...x, ...r })); onSaved && onSaved(); } catch (e) { toastError(e); } finally { setBusy(false); } };
+  const share = async () => {
+    try {
+      if (navigator.share) { await navigator.share({ title: p.name, text: `Add songs to "${p.name}" with me`, url: link }); return; }
+      await navigator.clipboard.writeText(link); toast('Link copied');
+    } catch (e) { if (e && e.name !== 'AbortError') toast('Could not share the link'); }
+  };
+  return (
+    <Modal title={p.collaborative ? 'Invite people' : 'Make it collaborative'} onClose={closeDialog}>
+      {!p.collaborative ? (
+        <>
+          <p>People you invite can add, remove and reorder songs in "{p.name}". Only you can rename, share or delete it.</p>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={closeDialog}>Not now</button>
+            <button className="btn btn-primary" disabled={busy} onClick={() => run(() => patch(`/api/playlists/${p.id}`, { collaborative: true }))} data-testid="collab-on">Make collaborative</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>Send this link to anyone with an account here. When they open it, they can add songs to "{p.name}".</p>
+          <div className="field"><input className="input" readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Invite link" data-testid="collab-link" /></div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn btn-primary" onClick={share}><Icon name="share" size={16} /> Share link</button>
+            {owner && <button className="btn" disabled={busy} onClick={() => run(() => post(`/api/playlists/${p.id}/invite`))}>Make a new link</button>}
+            {owner && <button className="btn" disabled={busy} onClick={() => run(() => patch(`/api/playlists/${p.id}`, { collaborative: false }))}>Stop collaborating</button>}
+          </div>
+          {owner && <p className="muted small" style={{ marginTop: 12 }}>A new link stops the old one from working. Stopping keeps everyone's songs in the playlist.</p>}
+        </>
+      )}
+    </Modal>
+  );
 }
 
 function AddToPlaylist({ tracks }) {
