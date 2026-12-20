@@ -1,1 +1,1 @@
-A fresh new look with faster screens, a cover-coloured player, a cleaner song menu and Settings, sign-in with Google, and a tidier list of devices.
+Songs now always uses songs.abinaavk.com. If your phone still had the old address saved, you'll be asked to sign in once.

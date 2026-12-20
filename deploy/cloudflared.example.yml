@@ -3,7 +3,7 @@ tunnel: TUNNEL_ID
 credentials-file: /etc/cloudflared/TUNNEL_ID.json
 
 ingress:
-  - hostname: songs.gaiasentinel.online
+  - hostname: songs.abinaavk.com
     service: http://127.0.0.1:8004
     originRequest:
       connectTimeout: 10s
@@ -11,7 +11,7 @@ ingress:
   - service: http_status:404
 
 # Then set in /etc/gaia-songs.env:
-#   GSONGS_BASE_URL=https://songs.gaiasentinel.online
+#   GSONGS_BASE_URL=https://songs.abinaavk.com
 #   GSONGS_SECURE_COOKIE=1
 #   GSONGS_TRUST_PROXY=1
 # Note: Cloudflare caps a single proxied upload request at 100 MB on free plans;

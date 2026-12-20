@@ -5,7 +5,7 @@ Google sign-in is optional and hidden until both `GSONGS_GOOGLE_CLIENT_ID` and `
 Redirect URI to register (must match exactly):
 
 ```
-https://songs.gaiasentinel.online/api/auth/google/callback
+https://songs.abinaavk.com/api/auth/google/callback
 ```
 For another domain, use `<GSONGS_BASE_URL>/api/auth/google/callback`. Set `GSONGS_BASE_URL` so the app builds the same URI.
 
