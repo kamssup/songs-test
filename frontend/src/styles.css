@@ -947,3 +947,4 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .boot { height: 100dvh; display: grid; place-items: center; background: var(--bg); }
 .boot img { opacity: .9; animation: boot-in .4s ease both; }
 @keyframes boot-in { from { opacity: 0; transform: scale(.92); } }
+.link { color: var(--accent-fg); font-weight: 600; text-decoration: underline; padding: 0; min-height: 0; }
