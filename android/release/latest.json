@@ -1,8 +1,8 @@
 {
-  "version_code": 10,
-  "version_name": "1.7.0",
+  "version_code": 11,
+  "version_name": "1.7.1",
   "min_version_code": 1,
-  "sha256": "c301a399c80ab28da07f942bc518f3d9639a56f20d6f22472dfc6e8e3bca9678",
+  "sha256": "9c6d5a50cdb3c3c104f833e9563938b02c0738e9a78902f5e094c80843b3553c",
   "size": 3097262,
-  "notes": "\u2022 Pages open at once from what was saved last time, and work without a connection.\n\u2022 Songs you played lately and your playlists stay on the phone, and play offline.\n\u2022 Smaller audio that adjusts to your connection, so songs start faster on mobile data.\n\u2022 Control the volume of another device from here, also with your phone's volume buttons.\n\u2022 New playlist, album and Liked Songs pages with one row of actions.\n\u2022 Profile pictures: upload, crop and remove, shown everywhere.\n\u2022 Lyrics follow the song smoothly."
+  "notes": "\u2022 Shuffle has three modes: Off, Shuffle and Smart Shuffle, which adds songs you may like. It also works in a Jam.\n\u2022 Shuffle spreads out artists and albums and never repeats a song.\n\u2022 The queue is in sections, with drag to move, swipe to remove and Clear queue.\n\u2022 Liked songs show a red heart.\n\u2022 A soft dot pattern behind every screen.\n\u2022 Downloads from before 1.7 stay with the account they belong to."
 }
