@@ -47,40 +47,76 @@ function Credits({ track }) {
   );
 }
 
+/** One song in the queue: cover, title and artists; tap to play it, drag the handle to move it, swipe or × to remove. */
+function QueueRow({ e, i, idx, playing, drag, setDrag, over, setOver, saved, onDropAt }) {
+  const [dx, setDx] = useState(0);
+  const start = React.useRef(null);
+  const now = i === idx;
+  const jump = async () => { if (now) { togglePlay(); return; } if (i !== idx + 1) await moveInQueue(e.qid, idx + 1); cmd('next'); };
+  // swipe left on a touch screen to remove
+  const down = (ev) => { if (!now && ev.pointerType === 'touch') start.current = { x: ev.clientX, y: ev.clientY }; };
+  const move = (ev) => { const st = start.current; if (!st) return; const x = ev.clientX - st.x; if (Math.abs(ev.clientY - st.y) > 24) { start.current = null; setDx(0); return; } setDx(Math.min(0, x)); };
+  const up = () => { if (!start.current) return; start.current = null; if (dx < -90) removeFromQueue(e.qid); setDx(0); };
+  return (
+    <li className={`qrow ${now ? 'on' : ''} ${over === e.qid ? 'drop-before' : ''}`} data-source={e.source}
+      style={dx ? { transform: `translateX(${dx}px)`, opacity: 1 + dx / 240 } : undefined}
+      draggable={!now} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      onDragStart={(ev) => { setDrag(e.qid); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', e.track.title); }}
+      onDragOver={(ev) => { if (drag != null && !now) { ev.preventDefault(); setOver(e.qid); } }}
+      onDragEnd={() => { setDrag(null); setOver(null); }}
+      onDrop={(ev) => { ev.preventDefault(); onDropAt(i); }}
+      onContextMenu={(ev) => openMenu(ev, trackMenuItems(e.track))}>
+      <button className="qmain" onClick={jump} aria-label={now ? `${playing ? 'Pause' : 'Play'} ${e.track.title}` : `Play ${e.track.title} now`} data-testid={now ? 'queue-now' : 'queue-play'}>
+        <span className="qcover"><Cover id={e.track.cover_id} color={e.track.color} size={96} label={e.track.title} />{now && <span className="qeq"><Equalizer playing={playing} /></span>}</span>
+        <span className="ep-t">
+          <b className="ell t">{e.track.title}</b>
+          <small className="ell">{e.source === 'smart' && <span className="qtag" title="Suggested by Smart Shuffle"><Icon name="shuffle-smart" size={12} /> Suggested · </span>}{names(e.track)}{saved ? ' · Saved' : ''}</small>
+        </span>
+      </button>
+      {!now && <>
+        <span className="qhandle" aria-hidden="true" title="Drag to move"><Icon name="drag" size={18} /></span>
+        <button className="icon-btn sm" aria-label={`Move ${e.track.title} up`} onClick={() => moveInQueue(e.qid, Math.max(idx + 1, i - 1))} disabled={i <= idx + 1}><Icon name="chevup" size={16} /></button>
+        <button className="icon-btn sm" aria-label={`Remove ${e.track.title} from queue`} onClick={() => removeFromQueue(e.qid)} data-testid="queue-remove"><Icon name="close" size={16} /></button>
+      </>}
+    </li>
+  );
+}
+
+/** The queue, in three parts: Now playing, Next in queue (songs someone added) and Next from the album or playlist. */
 function UpNext({ s }) {
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);
   const { isDownloaded } = useDownloads();
   const q = s?.queue || [];
   const idx = s?.queue_index ?? -1;
-  const upcoming = q.map((e, i) => ({ e, i })).filter((x) => x.i > idx);
-  const jump = async (e, i) => { if (i !== idx + 1) await moveInQueue(e.qid, idx + 1); cmd('next'); };
+  const playing = !!s?.is_playing;
+  const rows = q.map((e, i) => ({ e, i }));
+  const current = rows.find((x) => x.i === idx);
+  const added = rows.filter((x) => x.i > idx && x.e.source === 'queue');
+  const fromList = rows.filter((x) => x.i > idx && x.e.source !== 'queue' && x.e.source !== 'autoplay');
+  const auto = rows.filter((x) => x.i > idx && x.e.source === 'autoplay');
+  const ctxTitle = s?.context?.title;
+  const onDropAt = (i) => { if (drag != null) { const from = q.findIndex((e) => e.qid === drag); if (from >= 0 && from !== i) moveInQueue(drag, Math.max(idx + 1, i)); } setDrag(null); setOver(null); };
+  const row = ({ e, i }) => <QueueRow key={e.qid} e={e} i={i} idx={idx} playing={playing} drag={drag} setDrag={setDrag} over={over} setOver={setOver} saved={isDownloaded(e.track.id)} onDropAt={onDropAt} />;
   return (
-    <>
-      <div className="ep-head">
-        <h3>Up next <small>{upcoming.length ? `${upcoming.length} ${upcoming.length === 1 ? 'song' : 'songs'}` : ''}</small></h3>
-        {upcoming.length > 0 && <button className="btn btn-sm btn-ghost" onClick={clearQueue} data-testid="queue-clear">Clear</button>}
-      </div>
-      {upcoming.length === 0 && <p className="muted ep-empty">Nothing queued. Use “Play next” or “Add to queue” from any song’s menu.</p>}
-      <ol className="elist" data-testid="queue-list">
-        {upcoming.map(({ e, i }) => (
-          <li key={e.qid} className={`ep ${over === e.qid ? 'drop-before' : ''}`} draggable
-            onDragStart={(ev) => { setDrag(e.qid); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', e.track.title); }}
-            onDragOver={(ev) => { if (drag != null) { ev.preventDefault(); setOver(e.qid); } }}
-            onDragEnd={() => { setDrag(null); setOver(null); }}
-            onDrop={(ev) => { ev.preventDefault(); if (drag != null && drag !== e.qid) moveInQueue(drag, i); setDrag(null); setOver(null); }}
-            onContextMenu={(ev) => openMenu(ev, trackMenuItems(e.track))}>
-            <button className="pb" onClick={() => jump(e, i)} aria-label={`Play ${e.track.title}`}><Icon name="play" size={15} /></button>
-            <div className="ep-t">
-              <b className="ell t">{e.track.title}</b>
-              <small className="ell">{names(e.track)} · {dur(e.track.duration_ms)}{e.source === 'queue' ? ' · Queued' : e.source === 'autoplay' ? ' · Autoplay' : ''}{isDownloaded(e.track.id) ? ' · Saved' : ''}</small>
-            </div>
-            <button className="icon-btn sm" aria-label={`Move ${e.track.title} up`} onClick={() => moveInQueue(e.qid, Math.max(idx + 1, i - 1))} disabled={i <= idx + 1}><Icon name="chevup" size={16} /></button>
-            <button className="icon-btn sm" aria-label={`Remove ${e.track.title} from queue`} onClick={() => removeFromQueue(e.qid)} data-testid="queue-remove"><Icon name="close" size={16} /></button>
-          </li>
-        ))}
-      </ol>
-    </>
+    <div className="queue" data-testid="queue-list">
+      {current && <section className="qsec"><h3>Now playing</h3><ol className="qlist">{row(current)}</ol></section>}
+      {added.length > 0 && (
+        <section className="qsec" aria-label="Next in queue">
+          <div className="qsec-h"><h3>Next in queue</h3><button className="btn btn-sm btn-ghost" onClick={() => clearQueue(true)} data-testid="queue-clear">Clear queue</button></div>
+          <ol className="qlist">{added.map(row)}</ol>
+        </section>
+      )}
+      {fromList.length > 0 && (
+        <section className="qsec" aria-label="Next from the list">
+          <div className="qsec-h"><h3 className="ell">{ctxTitle ? <>Next from: <span>{ctxTitle}</span></> : 'Next up'}</h3>
+            {!added.length && <button className="btn btn-sm btn-ghost" onClick={() => clearQueue(false)} data-testid="queue-clear">Clear</button>}</div>
+          <ol className="qlist">{fromList.map(row)}</ol>
+        </section>
+      )}
+      {auto.length > 0 && <section className="qsec" aria-label="Autoplay"><div className="qsec-h"><h3>Autoplay: songs like these</h3></div><ol className="qlist">{auto.map(row)}</ol></section>}
+      {!added.length && !fromList.length && !auto.length && <p className="muted ep-empty">Nothing queued. Use “Play next” or “Add to queue” from any song’s menu.</p>}
+    </div>
   );
 }
 

@@ -58,3 +58,14 @@ def test_modes_on_the_player(app):
     # older apps send true/false
     assert _cmd(c, dev, "shuffle", value=True)["shuffle_mode"] == "on"
     assert _cmd(c, dev, "shuffle", value=False)["shuffle_mode"] == "off"
+
+
+def test_clear_queue_keeps_the_list(app):
+    add_user(app, "clr@example.com")
+    c = new_client(app, "clr@example.com")
+    ids = [seed_track(app, f"C{i}", "Band", "Al") for i in range(5)]
+    dev = _device(c)
+    _cmd(c, dev, "play", track_ids=ids[:3], index=0)
+    _cmd(c, dev, "queue_add", track_ids=ids[3:])
+    s = _cmd(c, dev, "queue_clear", added_only=True)
+    assert [x["track"]["id"] for x in s["queue"]] == ids[:3]

@@ -862,6 +862,10 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         if cur_qid is not None:
             st["idx"] = next(i for i, x in enumerate(st["queue"]) if x["qid"] == cur_qid)
         return
+    if cmd == "queue_clear" and a.get("added_only"):
+        # "Clear queue": only the songs someone added; the album or playlist carries on after them
+        st["queue"] = st["queue"][:st["idx"] + 1] + [it for it in st["queue"][st["idx"] + 1:] if it.get("source") != "queue"]
+        return
     if cmd == "queue_clear":
         cur = current_item(st)
         st["queue"] = [cur] if cur else []

@@ -300,13 +300,15 @@ function localCmd(name, a = {}) {
       return setLocal({ volume: v, devices: (s.devices || []).map((d) => ({ ...d, volume: v })) });
     }
     case 'shuffle': {
-      // like the server: turning shuffle on mixes the songs after the current one
-      if (a.value && !s.shuffle && q.length > 2) {
+      // like the server: turning shuffle on mixes the songs after the current one (offline there are no suggestions,
+      // so Smart Shuffle shuffles the downloaded songs)
+      const mode = a.mode || (a.value ? 'on' : 'off');
+      if (mode !== 'off' && !s.shuffle && q.length > 2) {
         const tail = q.slice(idx + 1);
         for (let i = tail.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tail[i], tail[j]] = [tail[j], tail[i]]; }
-        return setLocal({ shuffle: true, queue: [...q.slice(0, idx + 1), ...tail] });
+        return setLocal({ shuffle: true, shuffle_mode: mode, queue: [...q.slice(0, idx + 1), ...tail] });
       }
-      return setLocal({ shuffle: !!a.value });
+      return setLocal({ shuffle: mode !== 'off', shuffle_mode: mode });
     }
     case 'repeat': return setLocal({ repeat: a.value || 'off' });
     case 'queue_add': {
@@ -327,7 +329,9 @@ function localCmd(name, a = {}) {
       const cur = q[idx]?.qid;
       return setLocal({ queue: n, queue_index: Math.max(0, n.findIndex((e) => e.qid === cur)) });
     }
-    case 'queue_clear': return setLocal({ queue: q[idx] ? [q[idx]] : [], queue_index: q[idx] ? 0 : -1 });
+    case 'queue_clear':
+      if (a.added_only) return setLocal({ queue: [...q.slice(0, idx + 1), ...q.slice(idx + 1).filter((e) => e.source !== 'queue')] });
+      return setLocal({ queue: q[idx] ? [q[idx]] : [], queue_index: q[idx] ? 0 : -1 });
     case 'transfer': toast("You're offline: playback stays on this device."); return null;
     default: return null;
   }
@@ -445,14 +449,37 @@ export function deviceVolume() {
   const d = (s.devices || []).find((x) => x.id === s.active_device_id) || (s.devices || []).find((x) => x.id === ps().deviceId);
   return d && d.volume != null ? d.volume : s.volume ?? 60;
 }
-export function toggleShuffle() { const v = !ps().state?.shuffle; if (!ps().local) patchState({ shuffle: v }); return cmd('shuffle', { value: v }); }
+/** The shuffle mode: "off", "on" or "smart" (Smart Shuffle mixes in songs that fit, marked in the queue). */
+export function shuffleMode(s = ps().state) {
+  if (!s) return 'off';
+  if (s.shuffle_mode) return s.shuffle_mode;
+  return s.shuffle ? 'on' : 'off';
+}
+const SHUFFLE_NEXT = { off: 'on', on: 'smart', smart: 'off' };
+export const SHUFFLE_LABEL = { off: 'Shuffle off', on: 'Shuffle on', smart: 'Smart Shuffle on' };
+/** The shuffle button: Off, then Shuffle, then Smart Shuffle, then Off again. */
+export function cycleShuffle() {
+  const mode = SHUFFLE_NEXT[shuffleMode()];
+  if (!ps().local) patchState({ shuffle: mode !== 'off', shuffle_mode: mode });
+  announce(SHUFFLE_LABEL[mode]);
+  toast(mode === 'smart' ? 'Smart Shuffle on: songs that fit are mixed in, marked in the queue' : SHUFFLE_LABEL[mode], 'info', 2500);
+  return cmd('shuffle', { mode, value: mode !== 'off' });
+}
+export const toggleShuffle = cycleShuffle;
 export function cycleRepeat() {
   const cur = ps().state?.repeat || 'off';
   const v = cur === 'off' ? 'all' : cur === 'all' ? 'one' : 'off';
   patchState({ repeat: v });
   return cmd('repeat', { value: v });
 }
-export function removeFromQueue(qid) { return cmd('queue_remove', { qid }); }
+export function removeFromQueue(qid) {
+  const s = ps().state;
+  if (s && !ps().local) {
+    const at = s.queue.findIndex((e) => e.qid === qid);
+    if (at >= 0 && at !== s.queue_index) patchState({ queue: s.queue.filter((e) => e.qid !== qid), queue_index: at < s.queue_index ? s.queue_index - 1 : s.queue_index });
+  }
+  return cmd('queue_remove', { qid });
+}
 export function moveInQueue(qid, to_index) {
   const s = ps().state;
   if (s) {
@@ -467,7 +494,12 @@ export function moveInQueue(qid, to_index) {
   }
   return cmd('queue_move', { qid, to_index });
 }
-export function clearQueue() { return cmd('queue_clear'); }
+/** Clears what comes next; with [addedOnly], only the songs someone added ("Clear queue"), and the list carries on. */
+export function clearQueue(addedOnly = false) {
+  const s = ps().state;
+  if (s && addedOnly && !ps().local) patchState({ queue: [...s.queue.slice(0, s.queue_index + 1), ...s.queue.slice(s.queue_index + 1).filter((e) => e.source !== 'queue')] });
+  return cmd('queue_clear', addedOnly ? { added_only: true } : {});
+}
 export function addToQueue(tracks, nextUp = false) {
   const list = (Array.isArray(tracks) ? tracks : [tracks]).filter(Boolean);
   remember(list);

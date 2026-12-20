@@ -102,7 +102,9 @@ test.describe('library features', () => {
     if (isPhone(ti)) await (await controls(page, ti)).getByRole('button', { name: 'Queue', exact: true }).click();
     else await page.getByTestId('queue-toggle').click();
     const list = page.getByTestId('queue-list');
-    const queued = list.locator('li').filter({ hasText: 'Queued' });   // the rest of the library context follows
+    // songs someone added are under "Next in queue"; the rest of the library follows under "Next from"
+    const queued = list.getByRole('region', { name: 'Next in queue' }).locator('li');
+    await expect(list.getByTestId('queue-now')).toBeVisible();
     await expect(queued).toHaveCount(3);
     const titles = async () => (await queued.locator('.t').allTextContents());
     expect(await titles()).toEqual(['Slow Tide', 'Velvet Static', 'Harbor Lights']);
@@ -117,8 +119,9 @@ test.describe('library features', () => {
     }
     await queued.first().getByRole('button', { name: /^Remove .* from queue$/ }).click();
     await expect(queued).toHaveCount(2);
-    await page.getByTestId('queue-clear').click();
-    await expect(list.locator('li')).toHaveCount(0);
+    await page.getByTestId('queue-clear').click();   // "Clear queue": the added songs go, the library carries on
+    await expect(queued).toHaveCount(0);
+    await expect(list.getByRole('region', { name: 'Next from the list' }).locator('li').first()).toBeVisible();
     await axe(page);
   });
 
