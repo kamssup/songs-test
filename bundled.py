@@ -1,4 +1,5 @@
-"""Programs Songs fetches and runs for itself: Navidrome, and Downtify with the tools it needs (Deno, uv).
+"""Programs Songs fetches and runs for itself: Navidrome, Downtify with the tools it needs (Deno, uv), and Node to
+build the website when the server has no Node of its own (see sitebuild.py).
 
 Every download is pinned to one version and checked against a SHA-256 written here before anything is unpacked, so
 a changed or tampered file is refused. Everything lands under GSONGS_DATA/bundled and is fetched only once.
@@ -71,6 +72,19 @@ DOWNTIFY = {
     "tag": "3.16.1",
     "commit": "703d1ea2cd3d92e35e560062267a4580105de8e5",
     "python": ">=3.11,<3.15",
+}
+
+# Node builds the website (sitebuild.py) when the server has no Node 20 or newer. Node 24 has no 32-bit ARM build,
+# so that processor gets Node 22. The SHA-256 values are from nodejs.org's SHASUMS256.txt for each release.
+NODE = {
+    "url": "https://nodejs.org/dist/v{version}/node-v{version}-linux-{arch}.tar.gz",
+    "arch": {"amd64": "x64", "arm64": "arm64", "armv7": "armv7l"},
+    "versions": {"amd64": "24.24.0", "arm64": "24.24.0", "armv7": "22.21.1"},
+    "sha256": {
+        "amd64": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
+        "arm64": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8",
+        "armv7": "40d3d09aee556abc297dd782864fcc6b9e60acd438ff0660ba9ddcd569c00920",
+    },
 }
 
 SPECS = {"navidrome": NAVIDROME, "deno": DENO, "uv": UV}
@@ -332,3 +346,73 @@ def update_ytdlp(c, force=False) -> str | None:
     log.info("yt-dlp updated from %s to %s", have, latest)
     return latest
 
+
+
+# --------------------------------------------------------------------------- Node
+def node_dir(c) -> Path | None:
+    arch = machine_arch()
+    if arch not in NODE["arch"]:
+        return None
+    return root(c) / f"node-{NODE['versions'][arch]}"
+
+
+def node_installed(c) -> bool:
+    d = node_dir(c)
+    return bool(d) and (d / "bin" / "node").is_file() and (d / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").is_file()
+
+
+def _safe_extract(data: bytes, dest: Path):
+    """Unpack a .tar.gz into dest, dropping its top folder. Paths that would leave dest, devices and links that point
+    outside dest are refused."""
+    dest = dest.resolve()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+        for m in tf.getmembers():
+            parts = Path(m.name).parts[1:]
+            if not parts:
+                continue
+            rel = Path(*parts)
+            target = (dest / rel).resolve()
+            if rel.is_absolute() or ".." in rel.parts or (target != dest and dest not in target.parents):
+                raise InstallError("The Node archive has a file outside its folder, so it was not used.")
+            if m.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif m.issym():
+                link = (target.parent / m.linkname).resolve()
+                if dest not in link.parents:
+                    raise InstallError("The Node archive has a link outside its folder, so it was not used.")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.is_symlink() or target.exists():
+                    target.unlink()
+                os.symlink(m.linkname, target)
+            elif m.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with tf.extractfile(m) as src, open(target, "wb") as out:
+                    shutil.copyfileobj(src, out)
+                os.chmod(target, (m.mode & 0o755) | 0o600)
+            # hard links, devices and fifos are not needed and are skipped
+
+
+def install_node(c, report=None) -> Path:
+    """Fetch the pinned Node once into the data folder. Returns the folder that holds bin/node."""
+    with _lock("node"):
+        dest = node_dir(c)
+        if dest is None:
+            raise InstallError(f"Node has no build for this processor ({platform.machine()}). Install Node 20 or newer.")
+        if node_installed(c):
+            return dest
+        arch = machine_arch()
+        version = NODE["versions"][arch]
+        url = NODE["url"].format(version=version, arch=NODE["arch"][arch])
+        log.info("downloading Node %s for %s", version, arch)
+        data = _download(url, NODE["sha256"][arch], report)
+        tmp = dest.with_name(dest.name + ".part")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        _safe_extract(data, tmp)
+        if not (tmp / "bin" / "node").is_file():
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise InstallError("The Node archive did not contain bin/node.")
+        shutil.rmtree(dest, ignore_errors=True)
+        os.replace(tmp, dest)
+        log.info("Node %s installed at %s", version, dest)
+        return dest

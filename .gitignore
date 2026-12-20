@@ -18,6 +18,8 @@ __pycache__/
 .pytest_cache/
 # node
 node_modules/
+# the website is built by the server (sitebuild.py), not kept in git
+dist/
 test-results/
 playwright-report/
 # audio (never commit music)

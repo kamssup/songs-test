@@ -102,7 +102,8 @@ def test_broken_release_files_mean_no_release(app, release, meta):
 
 
 def test_apk_is_not_public_static(app, client):
-    assert client.get("/android/release/songs.apk").status_code in (200, 404)
+    # 200/404 with a built site, 503 ("getting ready") before the first build; never the APK itself
+    assert client.get("/android/release/songs.apk").status_code in (200, 404, 503)
     assert b"PK" not in client.get("/android/release/songs.apk").data[:2]
 
 
