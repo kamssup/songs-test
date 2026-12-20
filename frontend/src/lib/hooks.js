@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { get } from './api';
+import { peek, load, save } from './apicache';
 
 // const {data, error, loading, reload, setData} = useApi('/api/home')  (pass null path to skip)
 /** Every page of a paged list (`{total, items}`), `size` at a time, as one `{total, items}`. */
@@ -15,15 +16,25 @@ export async function getAllPages(path, opts = {}, size = 500) {
 }
 
 export function useApi(path, deps = [], { all = false } = {}) {
-  const [st, setSt] = useState({ path, data: null, error: null, loading: !!path });
+  const ckey = all ? `${path}#all` : path;
+  // A page seen before opens with what it showed last time, and refreshes quietly behind it.
+  const [st, setSt] = useState(() => { const d = peek(ckey); return { path, data: d ?? null, error: null, loading: !!path && d === undefined }; });
   const [tick, setTick] = useState(0);
   const run = useCallback(() => {
     if (!path) { setSt({ path, data: null, error: null, loading: false }); return () => {}; }
     const ac = new AbortController();
-    setSt((s) => ({ path, data: s.path === path ? s.data : null, loading: true, error: null }));
+    const kept = peek(ckey);
+    setSt((s) => ({ path, data: s.path === path && s.data != null ? s.data : kept ?? null, loading: true, error: null }));
+    if (kept === undefined) {
+      load(ckey).then((d) => { if (d !== undefined && !ac.signal.aborted) setSt((s) => (s.path === path && s.loading && s.data == null ? { ...s, data: d } : s)); });
+    }
     (all ? getAllPages(path, { signal: ac.signal }) : get(path, { signal: ac.signal }))
-      .then((data) => { if (!ac.signal.aborted) setSt({ path, data, error: null, loading: false }); })
-      .catch((error) => { if (!ac.signal.aborted && error.name !== 'AbortError') setSt({ path, data: null, error, loading: false }); });
+      .then((data) => { if (!ac.signal.aborted) { setSt({ path, data, error: null, loading: false }); save(ckey, data); } })
+      .catch((error) => {
+        if (ac.signal.aborted || error.name === 'AbortError') return;
+        // no connection: keep showing what was kept, without an error over it
+        setSt((s) => (s.path === path && s.data != null && error.status === 0 ? { ...s, loading: false } : { path, data: null, error, loading: false }));
+      });
     return () => ac.abort();
   }, [path, all, ...deps]); // eslint-disable-line
   useEffect(() => run(), [run, tick]); // eslint-disable-line

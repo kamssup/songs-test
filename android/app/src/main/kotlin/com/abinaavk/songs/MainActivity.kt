@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
@@ -65,7 +66,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val settings by graph.settings.values.collectAsState()
-            SongsTheme(settings.theme) { SongsRoot(this) }
+            SongsTheme(settings.theme) {
+                // The window behind the app (seen under the see-through navigation bar) takes the app's own colour.
+                val bg = com.abinaavk.songs.ui.LocalEcho.current.bg
+                androidx.compose.runtime.SideEffect { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg.toArgb())) }
+                SongsRoot(this)
+            }
         }
         handle(intent)
     }

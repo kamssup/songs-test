@@ -944,3 +944,6 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .av-stack .avatar { border: 2px solid var(--bg); margin-left: -6px; }
 .av-stack .avatar:first-child { margin-left: 0; }
 .jam-av-wrap { display: inline-flex; }
+.boot { height: 100dvh; display: grid; place-items: center; background: var(--bg); }
+.boot img { opacity: .9; animation: boot-in .4s ease both; }
+@keyframes boot-in { from { opacity: 0; transform: scale(.92); } }

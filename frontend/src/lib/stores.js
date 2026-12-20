@@ -25,26 +25,31 @@ export function accountKey() {
   return u && u.id != null ? `u${u.id}` : 'anon';
 }
 export async function loadAuth() {
-  try {
-    const c = await get('/api/auth/config');
+  // The account last signed in here opens the app at once (its pages from what this browser kept); the server's
+  // answer follows and signs out only if the session really ended.
+  const cachedUser = LS(ME_KEY, null);
+  const keptCfg = LS('gs.config', null);
+  if (keptCfg) { setServerTranscodes(keptCfg.transcoding !== false); authStore.set({ config: { ...authStore.get().config, ...keptCfg } }); }
+  if (cachedUser && !authStore.get().loaded) authStore.set({ user: cachedUser, loaded: true });
+  const cfg = get('/api/auth/config').then((c) => {
     setServerTranscodes(c.transcoding !== false);
     authStore.set({ config: { ...authStore.get().config, ...c } });
     LSset('gs.config', c);
-  } catch {
+  }).catch(() => {
     const c = LS('gs.config', null);
     if (c) { setServerTranscodes(c.transcoding !== false); authStore.set({ config: { ...authStore.get().config, ...c } }); }
-  }
-  try {
-    const r = await get('/api/me');
+  });
+  const me = get('/api/me').then((r) => {
     LSset(ME_KEY, r.user);
     authStore.set({ user: r.user, loaded: true });
     loadServerSettings();
-  } catch (e) {
-    // No connection: open with the account last used on this device so downloads still play.
-    const cached = e && e.status === 0 ? LS(ME_KEY, null) : null;
-    if (!cached) { try { localStorage.removeItem(ME_KEY); } catch { /* ignore */ } }
-    authStore.set({ user: cached, loaded: true });
-  }
+  }).catch((e) => {
+    // No connection: keep the account last used on this device so downloads still play.
+    const offline = e && e.status === 0;
+    if (!offline) { try { localStorage.removeItem(ME_KEY); } catch { /* ignore */ } }
+    authStore.set({ user: offline ? cachedUser : null, loaded: true });
+  });
+  await Promise.all([cfg, me]);
 }
 export async function refreshMe() {
   const r = await get('/api/me');

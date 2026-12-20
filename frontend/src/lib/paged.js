@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs } from './api';
+import { peek, load, save } from './apicache';
 
 const PAGE = 100;
 
@@ -18,7 +19,18 @@ export function usePagedTracks(path, params = {}) {
     gen.current += 1;
     items.current = new Map();
     pending.current = new Set();
-    setSt({ total: null, version: 0, error: null });
+    // the first page as it was last time, so the list shows at once while it refreshes
+    const kept = peek(`${key}#p0`);
+    if (kept) { kept.items.forEach((t, i) => items.current.set(i, t)); setSt({ total: kept.total, version: 1, error: null }); }
+    else {
+      setSt({ total: null, version: 0, error: null });
+      const g0 = gen.current;
+      load(`${key}#p0`).then((d) => {
+        if (!d || g0 !== gen.current || items.current.size) return;
+        d.items.forEach((t, i) => items.current.set(i, t));
+        setSt((s) => (s.total == null ? { total: d.total, version: s.version + 1, error: null } : s));
+      });
+    }
     loadPage(0);
     return () => { gen.current += 1; };
   }, [key, revision]); // eslint-disable-line
@@ -31,7 +43,9 @@ export function usePagedTracks(path, params = {}) {
       if (g !== gen.current) return;
       const list = Array.isArray(r) ? r : r.items || r.tracks || [];
       list.forEach((t, i) => items.current.set(p * PAGE + i, t));
-      setSt((s) => ({ total: Array.isArray(r) ? list.length : r.total ?? list.length, version: s.version + 1, error: null }));
+      const total = Array.isArray(r) ? list.length : r.total ?? list.length;
+      if (p === 0) { for (const i of [...items.current.keys()]) if (i >= total) items.current.delete(i); save(`${key}#p0`, { total, items: list }); }
+      setSt((s) => ({ total, version: s.version + 1, error: null }));
     }).catch((error) => { if (g === gen.current) { pending.current.delete(p); setSt((s) => ({ ...s, total: s.total ?? 0, error })); } });
   }
   const onRange = useCallback((a, b) => {
