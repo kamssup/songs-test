@@ -12,6 +12,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -237,9 +239,13 @@ private fun MainScaffold(activity: MainActivity) {
         graph.messages.collect { msg ->
             snack.currentSnackbarData?.dismiss()
             launch { snack.showSnackbar(msg, duration = SnackbarDuration.Indefinite) }
-            launch { delay(2500); if (snack.currentSnackbarData?.visuals?.message == msg) snack.currentSnackbarData?.dismiss() }
+            launch { delay(2200); if (snack.currentSnackbarData?.visuals?.message == msg) snack.currentSnackbarData?.dismiss() }
         }
     }
+    // The sign-in screen's keyboard could stay open over Home after signing in.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.clearFocus(force = true); keyboard?.hide() }
     LaunchedEffect(Unit) {
         activity.askNotificationPermission()
         graph.refreshMe()
