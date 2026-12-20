@@ -2,6 +2,7 @@
 import { createStore } from '../lib/store';
 import { get, post, patch, put } from '../lib/api';
 import { handleLibraryEvent } from '../lib/livesync';
+import { applyJam, loadJam } from '../lib/jam';
 import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
@@ -505,6 +506,7 @@ export async function resync() {
   if (!started || ps().local) return;
   const generation = sessionGeneration;
   try { const s = await get('/api/player/state'); if (generation === sessionGeneration) applyState(s); } catch { /* offline */ }
+  loadJam();
 }
 
 // Each browser tab is its own device. Two tabs that shared one id would both think they are the active
@@ -570,6 +572,7 @@ function connect() {
     const v = c && (c.args?.value ?? c.value);
     if (c && c.cmd === 'volume' && v != null && isActive()) getEngine().setVolume(v / 100);
   });
+  source.addEventListener('jam', (e) => { if (es !== source) return; lastEvent = Date.now(); applyJam(js(e)); });
   source.addEventListener('library', (e) => { if (es !== source) return; lastEvent = Date.now(); handleLibraryEvent(js(e), ps().deviceId); });
   source.addEventListener('toast', (e) => { if (es !== source) return; lastEvent = Date.now(); const d = js(e); toast(d?.message || d?.text || String(d || '')); });
   source.addEventListener('ping', (e) => {
@@ -731,6 +734,7 @@ function addListeners() {
 
 export function stopPlayer() {
   started = false;
+  applyJam({ active: false });
   sessionGeneration += 1;
   clearTimeout(reconnectTimer);
   clearInterval(reconnectTimer2);

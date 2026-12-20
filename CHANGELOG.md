@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 20, Jam, waveform, 10-second buttons, recent searches; app 1.5.0)
+- **Jam (listen together).** Start a Jam from the player and share its 6-letter code or invite link (`/jam/<CODE>`); friends who join hear the same song at the same moment on their own devices. The host can let everyone control playback; otherwise guests can still add songs, and a guest who taps a song adds it to the Jam's queue. Each song moves on once when it ends, devices that drift more than 2 s are put back in step, and the host role passes on when the host leaves. Up to 12 people per Jam. Website: Jam button in the player and full-screen player, a "Jam · CODE" pill, and the invite page. App: the same sheet, plus `songs://jam/<CODE>` and `https://songs.abinaavk.com/jam/<CODE>` links.
+- **Waveform seek bar.** The full-screen player shows the song's loud and quiet parts as 80 bars you can tap or drag. The server reads each song once with ffmpeg (decoded in memory, nothing converted or stored but the numbers) and keeps the result in `track_waveforms`. Without ffmpeg the plain bar stays.
+- **Back and forward 10 seconds** buttons beside play, on the website and in the app.
+- **Recent searches** on the Search page (last 8, remove one or clear all), shared between the website and the app through the settings blob (`recentSearches`).
+- **Several server processes.** Realtime events are now shared between processes through SQLite (`realtime_events`), so devices and Jam members whose streams land in different gunicorn workers still see each other. Jams live in SQLite too.
+- `GET/POST /api/jam`, `POST /api/jam/join`, `/api/jam/leave`, `/api/jam/control`, `GET /api/tracks/<id>/waveform`, and a `jam` event on `/api/realtime`. Migration 008.
+
 ### Fixed (Dec 20, Downtify sign-in)
 - After the many-process start-up, Downtify could refuse Songs' saved token, so Find said "Downtify refused Songs' token" and pointed to a button that did not exist. Songs now signs in to Downtify again by itself and repeats the request. If the saved password no longer works either, Songs resets Downtify's own account database (kept as `data/downtify/data-before-reset-<time>`) and sets Downtify up afresh; the library, the list of added songs and Downtify's downloads are not touched. A busy or rate-limited Downtify is never reset.
 - Admin > Add songs now always has a Downtify card with **Set up Downtify again**, **Restart Downtify** and Downtify's log, in every server process.

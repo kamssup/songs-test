@@ -780,3 +780,59 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .play-big:active, .pl-play:active, .mini-play:active, .pill:active { transform: scale(.95); box-shadow: var(--glow-btn); }
 .player .icon-btn.on, .np .icon-btn.on, .mini .icon-btn.on { color: var(--teal); }
 .ntxt small { color: var(--teal); }
+
+/* ---------- seek box, waveform seek bar, 10-second buttons ---------- */
+.seek-box { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.seek-box .range { width: 100%; }
+.pl-seek.wave .seek-box { height: 48px; }
+.wave-bars { position: absolute; inset: 4px 0; display: flex; align-items: center; gap: 2px; pointer-events: none; }
+.wave-bars i { flex: 1; min-width: 1px; border-radius: 2px; background: rgba(251, 243, 228, .26); transition: background .2s ease, height .35s ease; }
+.wave-bars i.on { background: var(--coral); }
+.wave-bars i.on:nth-child(3n+1) { background: color-mix(in oklab, var(--coral) 70%, var(--mustard)); }
+.pl-seek.wave .range { position: absolute; inset: 0; height: 100%; opacity: 0; }
+.pl-seek.wave .seek-box:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.pl-seek.wave .range:disabled + .wave-bars, .pl-seek.wave .range:disabled { cursor: not-allowed; }
+.skip10 .icon text { font-family: var(--font-display, inherit); }
+.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { .wave-bars i { transition: none; } }
+
+/* ---------- Jam ---------- */
+.jam { display: flex; flex-direction: column; gap: 14px; }
+.jam-lead { display: flex; gap: 10px; align-items: flex-start; margin: 0; color: var(--muted); line-height: 1.45; }
+.jam-lead .icon { flex: none; color: var(--accent); margin-top: 1px; }
+.jam-wide { width: 100%; }
+.jam-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.jam-or::before, .jam-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.jam-join .input { flex: 1; }
+.jam-code-in { text-transform: uppercase; letter-spacing: .3em; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.jam-code { display: flex; justify-content: center; gap: 8px; margin: 4px 0; }
+.jam-code span { width: 42px; height: 54px; display: grid; place-items: center; border-radius: 12px; background: var(--elev2, var(--panel)); border: 2px solid var(--line-strong);
+  font-family: var(--font-display, inherit); font-size: 26px; font-weight: 800; }
+.jam-actions { justify-content: center; gap: 10px; flex-wrap: wrap; }
+.jam-h { margin: 6px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.jam-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.jam-members li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.jam-members li.away { opacity: .55; }
+.jam-av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font-weight: 700; }
+.jam-name { flex: 1; }
+.jam-away { font-size: 12px; }
+.jam-switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.jam-switch small { display: block; margin-top: 2px; font-size: 12.5px; }
+.jam-note { margin: 0; }
+.jam-pill { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 12px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 12.5px; font-weight: 700; border: 0; cursor: pointer; }
+.jam-pill.small { margin-top: 3px; padding: 2px 9px; font-size: 11.5px; }
+.jam-pill.small .icon { width: 13px; height: 13px; }
+.np-from .jam-pill { margin-left: auto; margin-right: auto; }
+
+/* ---------- recent searches ---------- */
+.recent-h { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 8px; }
+.recent-h h2 { margin: 0; font-size: 18px; }
+.recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.recent-list li { display: flex; align-items: center; gap: 4px; border-radius: 12px; }
+.recent-list li:hover { background: var(--hover); }
+.recent-q { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; font: inherit; }
+.recent-q .icon { color: var(--muted); flex: none; }
+.jam-invite { max-width: 460px; margin: 40px auto; padding: 28px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.jam-invite h1 { margin: 0; font-size: 24px; font-family: var(--font-display, inherit); }
+.jam-invite p { margin: 0 0 6px; }
+.jam-invite-ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; }
