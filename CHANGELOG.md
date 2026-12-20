@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 20, updating to the server-built website)
+- **An update no longer fails its health check while the website is built for the first time.** Until the first build finishes, the site answered with a "getting ready" page and status 503, so deploy tools that check the site undid a working update (the first build downloads Node and can take a few minutes). That page now answers 200 (with `no-store`), says what step the build is on or why it failed, and `/api/health` reports `"site": "building"` or `"ready"`. Later updates keep serving the last build while the next one is made, so this page shows only on the first start.
+
 ### Changed (Dec 20, the server builds the website)
 - **The built website is no longer kept in git.** `dist/` is gone from the repository and ignored. Songs builds the website itself from `frontend/` whenever the sources change (checked at start and every 30 s, by a hash of the sources), in the helpers process under its own lock, so several gunicorn workers build it once. It uses the server's Node 20+ if there is one; otherwise it downloads Node 24.24.0 (22.21.1 on 32-bit ARM) once into the data folder and checks it against a pinned SHA-256. A new build goes live only when it finishes, so a failed build keeps the last good one; the newest two builds are kept in `<data>/site/builds/`. Admin, Dashboard has a Website card with the state, the Node used, the build log and a Rebuild button (`GET /api/admin/site`, `POST /api/admin/site/rebuild`). Until the first build finishes the site shows a short page that refreshes itself. `python sitebuild.py` builds in the foreground. Why: every two changes that touched the website clashed in git, and a merged built copy never matched the merged sources.
 
