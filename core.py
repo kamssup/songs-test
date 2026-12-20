@@ -67,6 +67,8 @@ class Config:
         self.ffmpeg = g("FFMPEG", "") or shutil.which("ffmpeg") or ""
         self.ffprobe = g("FFPROBE", "") or shutil.which("ffprobe") or ""
         self.background = _bool(o.get("BACKGROUND"), True)  # reaper/maintenance threads
+        # Navidrome and Downtify helpers (addons.py): on when serving, off in tests unless asked for
+        self.addons = _bool(o.get("ADDONS"), self.background and not bool(o.get("TESTING", False)))
         self.testing = bool(o.get("TESTING", False))
 
     @property
@@ -331,6 +333,9 @@ DEFAULT_SETTINGS = {
     "max_queue": 2000,
     "tidy_names": True,            # clean up names like "Song (Official Video)" and split "Artist - Song" on upload
     "lookup_online": True,         # fill in a missing album, year and cover from MusicBrainz after an upload
+    "navidrome_enabled": True,     # run Navidrome inside Songs so Subsonic apps can play the library (addons.py)
+    "navidrome_write_tags": True,  # write Songs' names into stored files so Navidrome shows the same names
+    "downtify_enabled": True,      # run Downtify inside Songs for Admin > Add songs
 }
 
 
