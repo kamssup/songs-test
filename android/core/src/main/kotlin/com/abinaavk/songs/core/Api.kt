@@ -130,6 +130,9 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
  * the session cookie comes from the [PersistentCookieJar] in [client].
  */
 class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
+    /** This device's player id, sent with writes so the live-sync event can say which device made a change. */
+    @Volatile var deviceId: String? = null
+
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun url(path: String): HttpUrl {
@@ -153,7 +156,10 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
 
     private suspend fun rawIo(method: String, path: String, body: RequestBody?): Response {
         val b = Request.Builder().url(url(path)).header("Accept", "application/json")
-        if (method != "GET") b.header("X-Request", "GaiaSongs")
+        if (method != "GET") {
+            b.header("X-Request", "GaiaSongs")
+            deviceId?.let { b.header("X-Device-Id", it) }
+        }
         b.method(method, body ?: if (method == "GET" || method == "DELETE") null else ByteArray(0).toRequestBody(null))
         val res = try {
             client.newCall(b.build()).await()

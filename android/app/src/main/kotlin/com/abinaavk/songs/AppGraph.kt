@@ -13,6 +13,7 @@ import com.abinaavk.songs.core.AuthConfig
 import com.abinaavk.songs.core.PersistentCookieJar
 import com.abinaavk.songs.core.SongsApi
 import com.abinaavk.songs.core.SongsJson
+import com.abinaavk.songs.core.SyncEvent
 import com.abinaavk.songs.core.User
 import com.abinaavk.songs.core.normalizeServerUrl
 import com.abinaavk.songs.download.Downloads
@@ -33,6 +34,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -107,6 +111,15 @@ class AppGraph(val app: SongsApp) {
     /** Bumped when likes or playlists change, so open screens reload. */
     val libraryVersion = MutableStateFlow(0)
     fun libraryChanged() { libraryVersion.value++ }
+    private var soonJob: Job? = null
+    /** Like [libraryChanged], once for a burst of changes. */
+    fun libraryChangedSoon(ms: Long = 400) { soonJob?.cancel(); soonJob = scope.launch { delay(ms); libraryChanged() } }
+
+    /**
+     * Likes changed since the lists last loaded (song id to liked), on this phone or on another device, so every
+     * heart shows the change at once.
+     */
+    val likes = mutableStateMapOf<Long, Boolean>()
 
     val downloads = Downloads(app, this)
     val player = PlayerHolder(app, this)
@@ -126,9 +139,16 @@ class AppGraph(val app: SongsApp) {
                 if (_user.value != null) {
                     refreshConfig()
                     updater.checkSoon()
+                    // Changes made on the website while the app was in the background.
+                    if (backgroundedAt > 0 && System.currentTimeMillis() - backgroundedAt > 30_000) {
+                        libraryChangedSoon()
+                        scope.launch { loadServerSettings() }
+                    }
                 }
             }
+            override fun onStop(owner: LifecycleOwner) { backgroundedAt = System.currentTimeMillis() }
         })
+        watchSharedSettings()
         if (_user.value != null) player.start()
     }
 
@@ -192,17 +212,61 @@ class AppGraph(val app: SongsApp) {
         _user.value = null
     }
 
-    /** Saves the Autoplay switch in the account settings the website shares (the server reads it). */
-    fun setAutoplay(on: Boolean) {
-        settings.setAutoplay(on)
-        scope.launch {
-            try { api.patchSettings(mapOf("autoplay" to JsonPrimitive(on))) } catch (e: ApiException) { toast(e.message) }
+    /** Saves the Autoplay switch (shared with the website, and the server reads it). */
+    fun setAutoplay(on: Boolean) = settings.setAutoplay(on)
+
+    // ------------------------------------------------------------------ live sync with the website
+    @Volatile private var backgroundedAt = 0L
+
+    /** The settings the website shares, under the website's names: fade between songs, Autoplay, private session. */
+    private data class Shared(val fade: Int, val autoplay: Boolean, val privateUntil: Long)
+    private fun AppSettings.Values.shared() = Shared(fadeSeconds, autoplay, privateUntil)
+    @Volatile private var lastShared: Shared? = null
+
+    /** Sends a change to a shared setting made on this phone to the account, so the website follows. */
+    private fun watchSharedSettings() = scope.launch {
+        settings.values.map { it.shared() }.distinctUntilChanged().collect { s ->
+            val last = lastShared
+            lastShared = s
+            if (last == null || s == last || _user.value == null) return@collect
+            val patch = buildMap {
+                if (s.fade != last.fade) put("crossfade", JsonPrimitive(s.fade))
+                if (s.autoplay != last.autoplay) put("autoplay", JsonPrimitive(s.autoplay))
+                if (s.privateUntil != last.privateUntil) put("privateUntil", JsonPrimitive(s.privateUntil))
+            }
+            try { api.patchSettings(patch) } catch (e: ApiException) { if (!e.isNetwork) toast(e.message) }
         }
     }
 
+    /** Reads the shared settings from the account (changed on the website, or on another phone). */
     suspend fun loadServerSettings() {
-        runCatching { api.settings() }.getOrNull()?.let { s ->
-            (s["autoplay"] as? JsonPrimitive)?.content?.let { settings.setAutoplay(it != "false") }
+        val s = runCatching { api.settings() }.getOrNull() ?: return
+        val cur = settings.current
+        fun num(k: String) = (s[k] as? JsonPrimitive)?.content?.toDoubleOrNull()
+        val next = Shared(
+            fade = num("crossfade")?.toInt()?.coerceIn(0, 12) ?: cur.fadeSeconds,
+            autoplay = (s["autoplay"] as? JsonPrimitive)?.content?.let { it != "false" } ?: cur.autoplay,
+            privateUntil = num("privateUntil")?.toLong() ?: cur.privateUntil,
+        )
+        lastShared = next   // so the watcher doesn't send these straight back
+        if (next.fade != cur.fadeSeconds) settings.setFadeSeconds(next.fade)
+        if (next.autoplay != cur.autoplay) settings.setAutoplay(next.autoplay)
+        if (next.privateUntil != cur.privateUntil) settings.setPrivateUntil(next.privateUntil)
+    }
+
+    /** A change on another device (or this one), from the realtime stream. */
+    fun onLibraryEvent(e: SyncEvent.Library) {
+        when (e.kind) {
+            "likes" -> if (!e.fromHere) {
+                val id = e.trackId
+                val liked = e.liked
+                if (id != null && liked != null) likes[id] = liked
+                libraryChangedSoon(600)
+                downloads.likesChanged()
+            }
+            "playlists", "catalog" -> if (!e.fromHere) libraryChangedSoon()
+            "settings" -> if (!e.fromHere) scope.launch { loadServerSettings() }
+            "profile" -> scope.launch { refreshMe() }
         }
     }
 

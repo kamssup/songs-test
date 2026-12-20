@@ -25,6 +25,7 @@ from werkzeug.exceptions import HTTPException
 
 import auth
 import core
+import library_sync
 from core import ApiError, Config, GS
 
 BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android", "integrations"]
@@ -104,6 +105,8 @@ def _install_hooks(app: Flask):
             return
         auth.load_identity()
         auth.csrf_check()
+
+    app.after_request(library_sync.after_request)
 
     @app.after_request
     def _headers(resp):

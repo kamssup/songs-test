@@ -1,5 +1,7 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.ui.draw.shadow
+
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -200,8 +202,8 @@ fun GeneratedArt(key: String, label: String? = null, modifier: Modifier = Modifi
         val c = hashColor(key)
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(c.toArgb(), hsv)
-        val shifted = Color.hsv((hsv[0] + 38f) % 360f, (hsv[1] * 0.9f).coerceIn(0.35f, 0.85f), (hsv[2] * 0.62f).coerceIn(0.22f, 0.6f))
-        lerp(c, Color.White, 0.06f) to shifted
+        val shifted = Color.hsv((hsv[0] + 42f) % 360f, (hsv[1] * 0.95f).coerceIn(0.55f, 0.95f), (hsv[2] * 0.78f).coerceIn(0.45f, 0.8f))
+        lerp(c, Color.White, 0.08f) to shifted
     }
     Box(modifier.background(Brush.linearGradient(listOf(a, b))).drawBehind {
         val cx = size.width * 0.86f
@@ -261,13 +263,24 @@ fun rememberCoverColor(coverId: Long?, fallback: Color): Color {
         val argb = withContext(Dispatchers.Default) {
             runCatching {
                 val p = Palette.from(bmp).maximumColorCount(16).generate()
-                p.getVibrantColor(p.getMutedColor(p.getDominantColor(0)))
+                vivid(p.getVibrantColor(p.getLightVibrantColor(p.getDominantColor(0))))
             }.getOrDefault(0)
         }
         if (argb != 0) { CoverColors.cache.put(coverId, argb); found = Color(argb) }
     }
     val animated by animateColorAsState(found ?: fallback, tween(400), label = "cover")
     return animated
+}
+
+/** Lifts a dull cover colour so tinted pages look rich and bright, but keeps white text readable on it. */
+private fun vivid(argb: Int): Int {
+    if (argb == 0) return 0
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(argb, hsv)
+    if (hsv[1] < 0.12f) return android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], hsv[2].coerceIn(0.35f, 0.6f)))  // greys stay grey
+    hsv[1] = hsv[1].coerceIn(0.55f, 0.95f)
+    hsv[2] = hsv[2].coerceIn(0.5f, 0.82f)
+    return android.graphics.Color.HSVToColor(hsv)
 }
 
 /** Two-by-two cover grid for playlists and mixes. */
@@ -345,8 +358,8 @@ fun TrackRow(
         }
         if (showCover) {
             Box {
-                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 4.dp)
-                if (current && number == null) Box(Modifier.size(50.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
+                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 8.dp)
+                if (current && number == null) Box(Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                     Icon(if (playing) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
@@ -414,10 +427,10 @@ fun ListRow(
 fun QuickTile(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, cover: @Composable (Modifier) -> Unit) {
     val e = LocalEcho.current
     Row(
-        modifier.height(56.dp).pressable(onClick).clip(RoundedCornerShape(6.dp)).background(e.elev),
+        modifier.height(58.dp).pressable(onClick).clip(RoundedCornerShape(12.dp)).background(e.elev),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        cover(Modifier.size(56.dp))
+        cover(Modifier.size(58.dp))
         Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = e.text, maxLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
     }
@@ -434,12 +447,17 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, small: String? = 
     }
 }
 
-/** The round play button (mustard, like the website's). */
+/** The round play button: the brand gradient with a soft glow of its own colour. */
 @Composable
 fun PlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = false, size: Dp = 56.dp, description: String? = null) {
     val e = LocalEcho.current
-    Box(modifier.size(size).pressable(onClick, scaleTo = 0.9f).clip(CircleShape).background(e.mustard), contentAlignment = Alignment.Center) {
-        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, description ?: if (playing) "Pause" else "Play", tint = e.mustardInk,
+    Box(
+        modifier.size(size).pressable(onClick, scaleTo = 0.9f)
+            .shadow(14.dp, CircleShape, ambientColor = e.mustard, spotColor = e.accent)
+            .clip(CircleShape).background(e.brand),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, description ?: if (playing) "Pause" else "Play", tint = Color.White,
             modifier = Modifier.size(size * 0.55f))
     }
 }
@@ -464,8 +482,9 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) e.mustardInk else e.text,
-        modifier = Modifier.testTag("pill-$text").pressable(onClick, scaleTo = 0.94f).clip(CircleShape).background(if (selected) e.mustard else e.elev)
+        color = if (selected) Color.White else e.text,
+        modifier = Modifier.testTag("pill-$text").pressable(onClick, scaleTo = 0.94f).clip(CircleShape)
+            .then(if (selected) Modifier.background(e.brand) else Modifier.background(e.elev))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -478,8 +497,8 @@ fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 150.dp, cover: @Composable (Modifier) -> Unit) {
     val e = LocalEcho.current
-    Column(modifier.width(width).pressable(onClick).clip(RoundedCornerShape(8.dp)).padding(6.dp)) {
-        cover(Modifier.fillMaxWidth().aspectRatio(1f))
+    Column(modifier.width(width).pressable(onClick).clip(RoundedCornerShape(12.dp)).padding(6.dp)) {
+        cover(Modifier.fillMaxWidth().aspectRatio(1f).shadow(8.dp, RoundedCornerShape(12.dp), clip = false))
         Spacer(Modifier.height(8.dp))
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = e.text)
         if (!subtitle.isNullOrBlank()) Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)

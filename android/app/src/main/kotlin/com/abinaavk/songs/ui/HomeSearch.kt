@@ -173,11 +173,11 @@ private fun QuickGrid(rows: List<Row2>, downloaded: Int) {
         for (pair in tiles.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((title, route) in pair) {
-                    QuickTile(title, onClick = { if (route == "downloads") app.tab(route) else app.go(route) }, modifier = Modifier.weight(1f)) { m ->
+                    QuickTile(title, onClick = { app.go(route) }, modifier = Modifier.weight(1f)) { m ->
                         when (route) {
-                            "liked" -> IconTile(Icons.Rounded.Favorite, listOf(Color(0xFF5B3FD9), Color(0xFFB7A6F5)), m, corner = 0.dp)
-                            "songs" -> IconTile(Icons.Rounded.LibraryMusic, listOf(e.accent, e.mustard), m, corner = 0.dp)
-                            "downloads" -> IconTile(Icons.Rounded.DownloadForOffline, listOf(e.teal, Color(0xFF6FB7A8)), m, corner = 0.dp)
+                            "liked" -> IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), m, corner = 0.dp)
+                            "songs" -> IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), m, corner = 0.dp)
+                            "downloads" -> IconTile(Icons.Rounded.DownloadForOffline, listOf(e.teal, Color(0xFF3D8BFF)), m, corner = 0.dp)
                             else -> (covers[route] ?: { mm -> Cover(null, route, mm, corner = 0.dp, label = title) })(m)
                         }
                     }
@@ -272,7 +272,7 @@ fun MixCard(m: HomeCard) {
 fun PlaylistCard(p: HomeCard) {
     val app = LocalApp.current
     val route = cardRoute(p)
-    SquareCard(p.label, "${p.track_count} songs", onClick = { route?.let { if (it == "downloads") app.tab(it) else app.go(it) } }) {
+    SquareCard(p.label, "${p.track_count} songs", onClick = { route?.let { app.go(it) } }) {
         if (p.cover_ids.isNotEmpty()) MosaicCover(p.cover_ids, p.id, it, corner = 6.dp, label = p.label) else Cover(p.cover_id, "pl${p.id}", it, corner = 6.dp, label = p.label)
     }
 }

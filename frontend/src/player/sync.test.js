@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
+vi.mock('../lib/livesync', () => ({ handleLibraryEvent: vi.fn() }));
 vi.mock('../lib/api', () => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), streamUrl: (id) => `/api/tracks/${id}/stream` }));
 vi.mock('../lib/offline', () => ({ isDownloaded: () => false, getOfflineBlobUrl: async () => null, setOfflineUrlInUse: () => {} }));
 vi.mock('./engine', () => ({ getEngine: () => ({}) }));

@@ -50,3 +50,9 @@ export function toggleLike(track) {
   });
   return operation.tail;
 }
+
+/** A like or unlike made on another device (the phone, another tab): shown here at once unless a tap here is still saving. */
+export function applyRemoteLike(id, liked) {
+  if (id == null || pending.has(id)) return;
+  likesStore.set((s) => ({ map: { ...s.map, [id]: !!liked } }));
+}

@@ -105,7 +105,7 @@ fun LibraryScreen(initialTab: String?) {
                     else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
                         items(list, key = { it.id }) { a ->
                             ListRow(a.title, listOfNotNull("Album", a.album_artist?.ifBlank { null } ?: a.artist?.name).joinToString(" • "), onClick = { app.go("album/${a.id}") }) {
-                                Cover(a.cover_id, a.id.toString(), it, size = 150, corner = 4.dp, label = a.title)
+                                Cover(a.cover_id, a.id.toString(), it, size = 150, corner = 8.dp, label = a.title)
                             }
                         }
                     }
@@ -140,23 +140,23 @@ private fun PlaylistsTab() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         item(key = "liked") {
             ListRow("Liked Songs", "Playlist", onClick = { app.go("liked") }) {
-                IconTile(Icons.Rounded.Favorite, listOf(Color(0xFF5B3FD9), Color(0xFFB7A6F5)), it, corner = 4.dp)
+                IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp)
             }
         }
         item(key = "all") {
             ListRow("All songs", "Every song on Songs", onClick = { app.go("songs") }) {
-                IconTile(Icons.Rounded.LibraryMusic, listOf(e.accent, e.mustard), it, corner = 4.dp)
+                IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 8.dp)
             }
         }
         item(key = "downloads") {
-            ListRow("Downloaded", Fmt.count(downloaded, "song") + " on this phone", onClick = { app.tab("downloads") }) {
-                IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF6FB7A8)), it, corner = 4.dp)
+            ListRow("Downloaded", Fmt.count(downloaded, "song") + " on this phone", onClick = { app.go("downloads") }) {
+                IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF3D8BFF)), it, corner = 8.dp)
             }
         }
         items(l.value.orEmpty(), key = { it.id }) { p ->
             ListRow(p.name, listOfNotNull(if (p.is_smart) "Smart playlist" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
                 onClick = { app.go("playlist/${p.id}") }) {
-                Cover(p.cover_id, "pl${p.id}", it, size = 150, corner = 4.dp, label = p.name)
+                Cover(p.cover_id, "pl${p.id}", it, size = 150, corner = 8.dp, label = p.name)
             }
         }
         (l.state as? Load.Err)?.let { err -> item { ErrorState(err.message, err.offline, l.reload) } }
@@ -357,9 +357,10 @@ fun CollectionHeader(
     val autoOn = autoKey != null && autoKey in autoSet
     val allSaved by remember(tracks) { derivedStateOf { tracks.isNotEmpty() && tracks.all { savedState.value[it.id]?.done == true } } }
     val base = rememberCoverColor(coverId, tint ?: hashColor(title))
-    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(base, e.bg, 0.35f), e.bg)))) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
-            cover(Modifier.size(220.dp).shadow(18.dp, RoundedCornerShape(6.dp)))
+    // The page takes the cover's colour: a bright wash at the top that fades into the background.
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to lerp(base, e.bg, if (e.dark) 0.1f else 0.35f), 0.75f to lerp(base, e.bg, 0.75f), 1f to e.bg))) {
+        Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), contentAlignment = Alignment.Center) {
+            cover(Modifier.size(228.dp).shadow(24.dp, RoundedCornerShape(16.dp), ambientColor = base, spotColor = base))
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, color = e.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -478,7 +479,7 @@ private fun OrderEditor(app: AppUi, playlistId: Long, tracks: List<Track>, onDon
                         .padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 4.dp)
+                    Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(46.dp), size = 120, corner = 8.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(t.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -521,7 +522,7 @@ fun AlbumScreen(id: Long) {
             item {
                 CollectionHeader(d.album.title, summary(tracks, listOfNotNull(d.album.album_artist?.ifBlank { null } ?: d.album.artist?.name, d.album.year?.toString()).joinToString(" · ").ifBlank { null }),
                     tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
-                    { Cover(d.album.cover_id, id.toString(), it, size = 600, corner = 6.dp, label = d.album.title) }, kicker = "Album", coverId = d.album.cover_id)
+                    { Cover(d.album.cover_id, id.toString(), it, size = 600, corner = 16.dp, label = d.album.title) }, kicker = "Album", coverId = d.album.cover_id)
             }
             val multiDisc = d.discs.size > 1
             var i = 0
@@ -583,7 +584,7 @@ fun PlaylistScreen(id: Long) {
             item {
                 CollectionHeader(p.name, summary(tracks, p.owner_name?.takeIf { !p.mine }), tracks,
                     { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
-                    { MosaicCover(tracks.mapNotNull { it.cover_id }.distinct().take(4).let { c -> if (p.cover_id != null) listOf(p.cover_id!!) else c }, "pl$id", it, corner = 6.dp, label = p.name) },
+                    { MosaicCover(tracks.mapNotNull { it.cover_id }.distinct().take(4).let { c -> if (p.cover_id != null) listOf(p.cover_id!!) else c }, "pl$id", it, corner = 16.dp, label = p.name) },
                     kicker = if (p.is_smart) "Smart playlist" else "Playlist",
                     autoKey = "playlist:$id",
                     actions = {
@@ -631,7 +632,7 @@ fun PlaylistScreen(id: Long) {
             confirmButton = { TextButton(onClick = {
                 deleting = false
                 app.graph.scope.launch {
-                    try { app.graph.api.deletePlaylist(id); app.graph.libraryChanged(); app.nav.popBackStack() } catch (e: ApiException) { app.graph.toast(e.message) }
+                    try { app.graph.api.deletePlaylist(id); app.graph.libraryChanged(); app.back() } catch (e: ApiException) { app.graph.toast(e.message) }
                 }
             }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
@@ -642,6 +643,7 @@ fun PlaylistScreen(id: Long) {
 @Composable
 fun LikedScreen() {
     val app = LocalApp.current
+    val e = LocalEcho.current
     val l = rememberLoad("liked") { app.graph.api.likes().items }
     var sort by rememberSaveable { mutableStateOf("default") }
     LoadBox(l) { all ->
@@ -652,7 +654,7 @@ fun LikedScreen() {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader("Liked Songs", summary(tracks), tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
-                    { IconTile(Icons.Rounded.Favorite, listOf(Color(0xFF5B3FD9), Color(0xFFB7A6F5)), it, corner = 6.dp) }, kicker = "Playlist", tint = Color(0xFF5B3FD9),
+                    { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 16.dp) }, kicker = "Playlist", tint = e.mustard,
                     autoKey = "liked")
                 if (tracks.size > 1) SortRow(sort, "Recently added", { sort = it })
             }
@@ -673,7 +675,7 @@ fun AllSongsScreen() {
     val ctx = PlayContext("library", "all", "All songs")
     AllSongsList(header = {
         CollectionHeader("All songs", "Every song, A to Z", emptyList(), {}, {},
-            { IconTile(Icons.Rounded.LibraryMusic, listOf(e.accent, e.mustard), it, corner = 6.dp) }, kicker = "Library", tint = e.accent)
+            { IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 16.dp) }, kicker = "Library", tint = e.accent)
         PlayShuffle({ app.sync?.playContext(ctx, 0) }, { app.sync?.shuffleContext(ctx) })
     })
 }
@@ -688,7 +690,7 @@ fun GenreScreen(name: String) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader(d.name.ifBlank { name }, summary(tracks), tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
-                    { IconTile(Icons.Rounded.LibraryMusic, listOf(parseColor(d.color) ?: hashColor(name), lerp(parseColor(d.color) ?: hashColor(name), Color.Black, 0.4f)), it, corner = 6.dp) }, kicker = "Genre", tint = parseColor(d.color) ?: hashColor(name))
+                    { IconTile(Icons.Rounded.LibraryMusic, listOf(parseColor(d.color) ?: hashColor(name), lerp(parseColor(d.color) ?: hashColor(name), Color.Black, 0.4f)), it, corner = 16.dp) }, kicker = "Genre", tint = parseColor(d.color) ?: hashColor(name))
             }
             itemsIndexed(tracks, key = { i, t -> "g$i-${t.id}" }) { i, t -> TrackRow(t, onClick = { app.sync?.playContext(ctx, i, tracks) }) }
         }
@@ -705,7 +707,7 @@ fun MixScreen(id: String) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 CollectionHeader(title, summary(tracks), tracks, { app.sync?.playContext(ctx, 0, tracks) }, { app.sync?.shuffleContext(ctx, tracks) },
-                    { MosaicCover(tracks.mapNotNull { it.cover_id }.distinct().take(4), id, it, corner = 6.dp, label = title) }, kicker = "Made for you", coverId = tracks.firstOrNull()?.cover_id)
+                    { MosaicCover(tracks.mapNotNull { it.cover_id }.distinct().take(4), id, it, corner = 16.dp, label = title) }, kicker = "Made for you", coverId = tracks.firstOrNull()?.cover_id)
             }
             itemsIndexed(tracks, key = { i, t -> "m$i-${t.id}" }) { i, t -> TrackRow(t, onClick = { app.sync?.playContext(ctx, i, tracks) }) }
         }

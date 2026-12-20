@@ -16,6 +16,13 @@ export function useApi(path, deps = []) {
   }, [path, ...deps]); // eslint-disable-line
   useEffect(() => run(), [run, tick]); // eslint-disable-line
   const reload = useCallback(() => setTick((n) => n + 1), []);
+  // Live sync: a change made on another device (likes, playlists, new songs) reloads what this page shows.
+  useEffect(() => {
+    if (!path || path.startsWith('/api/admin') || path.startsWith('/api/search')) return undefined;
+    const on = () => setTick((n) => n + 1);
+    window.addEventListener('gs:sync', on);
+    return () => window.removeEventListener('gs:sync', on);
+  }, [path]);
   const setData = useCallback((fn) => setSt((s) => ({ ...s, data: typeof fn === 'function' ? fn(s.data) : fn })), []);
   const current = st.path === path ? st : { data: null, error: null, loading: !!path };
   return { ...current, reload, setData };

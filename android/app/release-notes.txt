@@ -1,1 +1,1 @@
-Other music apps: play your Songs library in Symfonium, Feishin, Tempo and other Subsonic apps. Find it in Settings.
+A brighter new look that takes colour from the song playing. Back now returns to the page you came from in every tab. Likes, playlists and settings changed on the website show up in the app at once, and the other way round.

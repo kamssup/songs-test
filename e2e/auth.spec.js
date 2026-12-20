@@ -2,8 +2,10 @@ import { test, expect, PASSWORD, axe } from './fixtures.js';
 
 // Google sign-in is on in the e2e server, so email and password sit one tap away.
 async function useEmail(page) {
-  const b = page.getByRole('button', { name: /instead/ });
-  if (await b.count()) await b.first().click();
+  // The page asks the server which sign-in methods are on, so wait until it shows either the form or the switch.
+  const b = page.getByRole('button', { name: /instead/ }).first();
+  await expect(page.getByLabel('Email').or(b).first()).toBeVisible();
+  if (await b.isVisible()) await b.click();
 }
 
 test.describe('authentication', () => {

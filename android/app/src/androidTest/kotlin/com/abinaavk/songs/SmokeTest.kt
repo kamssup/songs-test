@@ -224,6 +224,57 @@ class SmokeTest {
         compose.onNodeWithTag("tab-library").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
 
+        // Back (the system gesture) goes one page back inside the tab, then Home.
+        compose.onAllNodesWithText("Liked Songs").onFirst().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("back"), 10_000)
+        device.pressBack()
+        compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
+        assertTrue("Back from Liked Songs opened from Library returns to Library", compose.onAllNodesWithTag("back").fetchSemanticsNodes().isEmpty())
+        device.pressBack()
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 10_000)
+        // A page opened from Home stays in Home: another tab opens at its first page, and Back from there goes Home.
+        compose.onNodeWithTag("home-list").performScrollToIndex(0)
+        compose.onAllNodesWithText("Liked Songs").onFirst().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("back"), 10_000)
+        compose.onNodeWithTag("tab-search").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Browse all"), 10_000)
+        device.pressBack()
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 10_000)
+        assertTrue("Back from Search goes Home", compose.onAllNodesWithTag("back").fetchSemanticsNodes().isEmpty())
+        // Settings opened in Library: Back walks back through Settings into Library.
+        compose.onNodeWithTag("tab-library").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
+        compose.onNodeWithTag("avatar").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("drawer-settings"), 10_000)
+        compose.onNodeWithTag("drawer-settings").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Playback"), 10_000)
+        compose.onNodeWithText("Playback").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Fade between songs"), 10_000)
+        device.pressBack()
+        compose.waitUntilAtLeastOneExists(hasText("Data saving and offline"), 10_000)
+        device.pressBack()
+        compose.waitUntilAtLeastOneExists(hasTestTag("pill-Albums"), 10_000)
+        // The drawer closes on Back without leaving the page.
+        compose.onNodeWithTag("avatar").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("drawer-settings"), 10_000)
+        device.pressBack()
+        compose.waitForIdle()
+        Thread.sleep(600)
+        assertTrue("Back closed the drawer and stayed in Library", compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isEmpty())
+
+        // Live sync: a like removed and a setting changed on the website show up in the app by themselves.
+        val aurora = runBlocking { graph.api.likes() }.items.first { it.title == "Aurora Drift" }
+        val mine = onMain { graph.api.deviceId }
+        onMain { graph.api.deviceId = null }   // as if from the website
+        try {
+            runBlocking { graph.api.like(aurora.id, false) }
+            runBlocking { graph.api.patchSettings(mapOf("crossfade" to kotlinx.serialization.json.JsonPrimitive(5))) }
+        } finally { onMain { graph.api.deviceId = mine } }
+        waitFor("unlike from the website reaches the app", 15_000) { onMain { graph.likes[aurora.id] } == false }
+        waitFor("fade setting from the website reaches the app", 15_000) { onMain { graph.settings.current.fadeSeconds } == 5 }
+        runBlocking { graph.api.like(aurora.id, true) }
+        onMain { graph.likes[aurora.id] = true }
+
         // The profile drawer, Settings and two of its pages
         compose.onNodeWithTag("avatar").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("drawer-settings"), 10_000)
