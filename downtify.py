@@ -257,13 +257,26 @@ def clean_song(s) -> dict:
 ALREADY_HERE = "Already in your library."
 
 
-def add_songs(gs, client: Client, songs: list[dict], rights: dict | None, user_id) -> list[int]:
+def add_songs(gs, client: Client, songs: list[dict], rights: dict | None, user_id, info: dict | None = None) -> list[int]:
     """Queue songs for download. Songs already in the library are listed as done and never downloaded again."""
     d = gs.db
     songs = [clean_song(s) for s in songs][:MAX_BATCH]
     if not songs:
         raise ApiError(422, "no_songs", "Pick at least one song.")
     index = dtmatch.library_index(d)
+    # a song in several playlists comes more than once: take it once, and not again while it is on its way
+    coming = [jload(r["song"], {}) for r in d.q("SELECT song FROM downtify_imports "
+                                                  "WHERE status IN ('queued','downloading','importing')")]
+    unique = []
+    for s in songs:
+        if any(dtmatch.same_song(s, x) for x in coming + unique):
+            continue
+        unique.append(s)
+    if info is not None:
+        info["already_coming"] = len(songs) - len(unique)
+    songs = unique
+    if not songs:
+        return []
     have = {i: dtmatch.in_library(d, s, index) for i, s in enumerate(songs)}
     fetch = [s for i, s in enumerate(songs) if not have[i]]
     keys = []
@@ -537,6 +550,14 @@ def watch_once(gs, client: Client) -> int:
             if not p:
                 d.x("UPDATE downtify_imports SET status='failed', message=?, filename=?, updated_at=? WHERE id=?",
                     ("Downtify finished but its file was not found.", str(fn or "")[:500], now(), r["id"]))
+                n += 1
+                continue
+            have = dtmatch.in_library(d, jload(r["song"], {}))
+            if have:
+                # the same song arrived another way while this one downloaded (another playlist, another edition)
+                p.unlink(missing_ok=True)
+                d.x("UPDATE downtify_imports SET status='done', track_id=?, message=?, filename=?, updated_at=? WHERE id=?",
+                    (have, ALREADY_HERE, str(fn)[:500], now(), r["id"]))
                 n += 1
                 continue
             d.x("UPDATE downtify_imports SET status='importing', filename=?, progress=1, updated_at=? WHERE id=?",

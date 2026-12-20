@@ -147,7 +147,7 @@ class Addons:
         elif what in ("navidrome-restart", "downtify-restart"):
             part = self.nd if what.startswith("navidrome") else self.dt
             if part.child:
-                threading.Thread(target=part.child.restart, daemon=True).start()
+                threading.Thread(target=part.child.restart, args=("Restart was pressed in Admin",), daemon=True).start()
             part.ready = False if part.state == "failed" else part.ready
             (self.nd_kick if part is self.nd else self.dt_kick).set()
 
@@ -226,8 +226,8 @@ class Addons:
         last_sync = last_reconcile = 0.0
         while not self.stop_flag.is_set():
             if not navidrome.enabled(d, c):
-                if part.child:
-                    part.child.stop()
+                if part.child and part.child.wanted:
+                    part.child.stop(reason="Navidrome was turned off")
                 part.ready = False
                 part.set("off", "" if navidrome.env_allows(c) else "Turned off by GSONGS_NAVIDROME on the server.")
                 if self._wait(30, self.nd_kick):
@@ -301,8 +301,8 @@ class Addons:
         part = self.dt
         while not self.stop_flag.is_set():
             if not downtify.enabled(d, c):
-                if part.child:
-                    part.child.stop()
+                if part.child and part.child.wanted:
+                    part.child.stop(reason="Downtify was turned off")
                 part.ready = False
                 part.set("off", "" if downtify.env_allows(c) else "Turned off by GSONGS_DOWNTIFY on the server.")
                 if self._wait(30, self.dt_kick):
@@ -404,7 +404,7 @@ class Addons:
         part.set("starting", "Setting Downtify up again")
         was_running = bool(part.child and part.child.wanted)
         if part.child:
-            part.child.stop()
+            part.child.stop(reason="setting Downtify up again, because Songs could no longer sign in to it")
         home = downtify.home(c)
         data = home / "data"
         for old in home.glob("data-before-reset-*"):
@@ -433,13 +433,18 @@ class Addons:
         if not core._bool(os.environ.get("GSONGS_YTDLP_UPDATE"), True):
             return
         try:
+            if any(j.get("status") in ("queued", "downloading") for j in self.dt_client.queue()):
+                return       # Downtify is still working on songs Songs no longer lists (cleared ones, say)
+        except downtify.DowntifyError:
+            return
+        try:
             new = bundled.update_ytdlp(c)
         except bundled.InstallError as e:
             log.warning("yt-dlp was not updated: %s", e)
             return
         if new and part.child:
             log.info("Restarting Downtify to use yt-dlp %s", new)
-            part.child.restart()
+            part.child.restart(f"yt-dlp was updated to {new}")
 
     def _dt_start(self):
         with self._dt_lock:

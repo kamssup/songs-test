@@ -246,6 +246,18 @@ class Child:
             except OSError:
                 pass
         log.info("%s started (pid %s)", self.name, self.proc.pid)
+        self.note(f"Songs started {self.name} (process {self.proc.pid})")
+
+    def note(self, text: str):
+        """A line in the helper's own log, so its log in Admin says when and why Songs started or stopped it."""
+        if not self.log_path:
+            return
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.log_path, "a", encoding="utf-8") as fh:
+                fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} | SONGS    | {text}\n")
+        except OSError:
+            pass
 
     def start(self):
         """Start and keep running until stop(). Safe to call again; after Songs gave up, it tries afresh."""
@@ -261,6 +273,10 @@ class Child:
 
     def _watch(self):
         delay = 5
+        if self.pid_file and self.pid_file.exists() and not self.restarts:
+            # Songs removes the file when it stops the helper itself, so its run ended along with the Songs
+            # process that ran it (a restart of Songs, or that process being stopped)
+            self.note(f"{self.name}'s last run ended with the Songs process that ran it")
         while not self._stop.is_set():
             try:
                 self.clear_leftovers()
@@ -303,10 +319,11 @@ class Child:
             else:
                 self._quick, delay = 0, 5
             log.warning("%s stopped (code %s); starting it again in %d s", self.name, code, delay)
+            self.note(f"{self.name} stopped by itself (code {code}); Songs starts it again in {delay} s")
             if self._stop.wait(delay):
                 return
 
-    def stop(self, timeout=10):
+    def stop(self, timeout=10, reason="Songs is stopping"):
         with self._lock:
             self.wanted = False
             self._stop.set()
@@ -317,14 +334,15 @@ class Child:
                 p.wait(2)
             except subprocess.TimeoutExpired:
                 pass
-            log.info("%s stopped", self.name)
+            log.info("%s stopped: %s", self.name, reason)
+            self.note(f"Songs stopped {self.name}: {reason}")
         if self.pid_file:
             self.pid_file.unlink(missing_ok=True)
         if self._thread and self._thread is not threading.current_thread():
             self._thread.join(timeout + 2)
 
-    def restart(self):
-        self.stop()
+    def restart(self, reason="restarted"):
+        self.stop(reason=reason)
         self.start()
 
 

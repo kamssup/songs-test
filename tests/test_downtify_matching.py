@@ -231,3 +231,41 @@ def test_waiting_songs_show_their_place_in_line(app, admin_client, db):
     dt.jobs[0].update(position=2)
     downtify.watch_once(gs, dt)
     assert db.one("SELECT message FROM downtify_imports WHERE id=?", (iid,))["message"] == "Number 2 in line"
+
+
+def test_a_song_in_several_playlists_is_added_once(app, admin_client, db):
+    gs = app.extensions["gs"]
+    dt = FakeDT()
+    _fake_addons(gs, dt=dt)
+    a = spotify_song("Shivashtakam", ["S. P. Balasubrahmanyam", "Ramu"], sid="s1")
+    a_again = dict(a)                                                       # the same song from a second playlist
+    single = spotify_song("Shivashtakam", ["S. P. Balasubrahmanyam"], album="Siva Stuthi", sid="s2", duration=243)
+    other = spotify_song("Bilvashtakam", ["S. P. Balasubrahmanyam"], sid="s3")
+    r = admin_client.post("/api/admin/downtify/add", json={"songs": [a, a_again, other]}).get_json()
+    assert len(r["ids"]) == 2 and r["already_coming"] == 1 and len(dt.batches[-1]) == 2
+    # while those are on their way, another playlist with the same songs adds nothing new
+    r = admin_client.post("/api/admin/downtify/add", json={"songs": [single, other]}).get_json()
+    assert r["ids"] == [] and r["already_coming"] == 2 and len(dt.batches) == 1
+    assert db.one("SELECT COUNT(*) n FROM downtify_imports")["n"] == 2
+
+
+@pytest.mark.skipif(not __import__("conftest").find_ffmpeg(), reason="ffmpeg is needed")
+def test_a_download_that_arrived_another_way_meanwhile_is_not_imported_twice(app, admin_client, db, tmp_path):
+    gs = app.extensions["gs"]
+    _upload(admin_client, _mp3(tmp_path / "x.mp3", "Bilvashtakam", "S. P. Balasubrahmanyam", 500), "x.mp3")
+    gs.jobs.run_all()
+    have = db.one("SELECT id, duration_ms FROM tracks WHERE title='Bilvashtakam'")
+    dt = FakeDT()
+    _fake_addons(gs, dt=dt)
+    s = spotify_song("Bilvashtakam", ["S. P. Balasubrahmanyam"], sid="s9", duration=have["duration_ms"] / 1000)
+    t = time.time()
+    iid = db.x("INSERT INTO downtify_imports(job_key,song,title,status,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+               ("s9", json.dumps(s), "Bilvashtakam", "downloading", t, t)).lastrowid
+    f = downtify.downloads_dir(gs.cfg) / "b.mp3"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"x")
+    dt.jobs = [{"song": s, "status": "done", "filename": "b.mp3"}]
+    downtify.watch_once(gs, dt)
+    row = db.one("SELECT * FROM downtify_imports WHERE id=?", (iid,))
+    assert row["status"] == "done" and row["track_id"] == have["id"] and row["message"] == downtify.ALREADY_HERE
+    assert not f.exists()

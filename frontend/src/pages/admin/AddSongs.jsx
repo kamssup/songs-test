@@ -95,7 +95,8 @@ export default function AddSongs() {
     try {
       const rights = { licence: licence || 'Other', confirmed };
       const r = await post('/api/admin/downtify/add', { songs: chosen.map((s) => s.raw), rights });
-      toast(`${r.ids.length} ${r.ids.length === 1 ? 'song is' : 'songs are'} on the way`, 'success');
+      const more = r.already_coming ? ` ${r.already_coming} ${r.already_coming === 1 ? 'was' : 'were'} already on the way, so ${r.already_coming === 1 ? 'it was' : 'they were'} not added twice.` : '';
+      toast(`${r.ids.length} ${r.ids.length === 1 ? 'song is' : 'songs are'} on the way.${more}`, 'success');
       setPicked({});
       load();
     } catch (e) { toastError(e); } finally { setAdding(false); }
@@ -109,7 +110,10 @@ export default function AddSongs() {
       load();
     } catch (e) { toastError(e); }
   };
-  const restart = async () => { try { await post('/api/admin/downtify/restart'); toast('Starting Downtify again', 'success'); load(); } catch (e) { toastError(e); } };
+  const restart = async () => {
+    const busyNow = (info?.imports || []).some((i) => ['downloading', 'importing'].includes(i.status));
+    if (busyNow && !window.confirm('Songs are downloading right now. Restarting Downtify stops them, and they start again from the beginning. Restart anyway?')) return;
+    try { await post('/api/admin/downtify/restart'); toast('Starting Downtify again', 'success'); load(); } catch (e) { toastError(e); } };
   const setup = async () => { try { await post('/api/admin/downtify/setup'); toast('Setting Downtify up again. This takes up to a minute.', 'success'); load(); } catch (e) { toastError(e); } };
 
   if (err && !info) return <div><PageTitle title="Add songs" /><ErrorState error={err} onRetry={load} /></div>;
