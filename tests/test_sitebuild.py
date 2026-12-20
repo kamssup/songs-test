@@ -231,8 +231,10 @@ def test_site_shows_a_getting_ready_page_until_the_first_build(src, tmp_path, mo
     try:
         c = a.test_client()
         r = c.get("/")
-        assert r.status_code == 503 and b"getting its website ready" in r.data and r.headers["Retry-After"] == "5"
-        assert c.get("/api/health").status_code == 200
+        assert r.status_code == 200 and b"getting its website ready" in r.data and r.headers["Retry-After"] == "5"
+        assert r.headers["Cache-Control"] == "no-store" and r.headers["X-Songs-Site"] == "building"
+        h = c.get("/api/health")
+        assert h.status_code == 200 and h.get_json()["site"] == "building"
         # a developer's own `npm run build` in the code folder is served when there is no build
         (src / "dist").mkdir()
         (src / "dist" / "index.html").write_text("<html>dev</html>")
