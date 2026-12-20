@@ -4,7 +4,8 @@ import Icon from '../components/Icon';
 import { useStore } from '../lib/store';
 import { setUi } from '../lib/stores';
 import { installStore, installMode, installSteps, promptInstall, detectPlatform } from '../lib/install';
-import { authStore } from '../lib/stores';
+import { authStore, toast } from '../lib/stores';
+import { post } from '../lib/api';
 
 export const APK_URL = '/api/app/android/songs.apk';
 
@@ -13,12 +14,25 @@ export function useAndroidApp() {
   return useStore(authStore, (s) => (s.user && s.config && s.config.android) || null);
 }
 
+/**
+ * Starts the APK download with a link that works without the login cookie. Android's download manager (and some
+ * browsers) fetch downloads without the site's cookies, so a plain link saved the "Sign in required" error as the
+ * APK, and Android refused to install it.
+ */
+export async function downloadApk(event) {
+  if (event) event.preventDefault();
+  let url = APK_URL;
+  try { url = (await post('/api/app/android/link')).url || APK_URL; } catch { /* fall back to the cookie link */ }
+  window.location.assign(url);
+  toast('Downloading Songs. When it finishes, open it from your notifications and tap Install.', 'info', 9000);
+}
+
 /** Downloads the Android app (APK). Shown only when the server has one published. */
 export function ApkButton({ className = 'btn', testid = 'apk-btn' }) {
   const app = useAndroidApp();
   if (!app) return null;
   return (
-    <a className={className} href={APK_URL} download={`Songs-${app.version_name}.apk`} data-testid={testid}>
+    <a className={className} href={APK_URL} onClick={downloadApk} data-testid={testid}>
       <Icon name="download" size={18} /> Android app (APK)
     </a>
   );
@@ -72,7 +86,7 @@ function AndroidApk() {
     <div className="install-apk" data-testid="install-apk">
       <p><strong>Android app.</strong> The full Songs app for Android (version {app.version_name}), with lock screen and Bluetooth controls. It updates itself.</p>
       <ApkButton className="btn btn-primary" testid="install-apk-btn" />
-      <p className="muted small">Open the download when it finishes. If Android asks, allow your browser to install apps.</p>
+      <p className="muted small">When the download finishes, open it from your notifications or the Files app and tap Install. If Android asks, allow your browser to install apps.</p>
     </div>
   );
 }

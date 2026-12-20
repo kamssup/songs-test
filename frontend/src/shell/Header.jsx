@@ -8,7 +8,7 @@ import { go, primarySection } from '../lib/nav';
 import { coverUrl } from '../lib/api';
 import { useDownloadJobs } from '../lib/offline';
 import { installStore, installMode, detectPlatform } from '../lib/install';
-import { startInstall, APK_URL, useAndroidApp } from './InstallDialog';
+import { startInstall, APK_URL, useAndroidApp, downloadApk } from './InstallDialog';
 
 export function Avatar({ user, size = 36 }) {
   const [bad, setBad] = useState(false);
@@ -33,7 +33,7 @@ export function accountItems(user, theme) {
     { label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: 'moon', onClick: () => updateSettings({ theme: theme === 'dark' ? 'light' : 'dark' }) },
     { label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) },
     ...(installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
-    ...(authStore.get().config.android ? [{ label: 'Android app (APK)', icon: 'download', onClick: () => { window.location.href = APK_URL; } }] : []),
+    ...(authStore.get().config.android ? [{ label: 'Android app (APK)', icon: 'download', onClick: () => { downloadApk(); } }] : []),
     { hr: true },
     { label: 'Log out', icon: 'logout', onClick: async () => { await logout(); go('/login'); } });
   return items;
@@ -60,7 +60,7 @@ function ApkPill() {
   const st = useStore(installStore);
   if (!app || st.installed || !detectPlatform().android) return null;
   return (
-    <a className="dl-pill install-pill" href={APK_URL} download={`Songs-${app.version_name}.apk`} aria-label="Download the Songs Android app" data-testid="apk-pill">
+    <a className="dl-pill install-pill" href={APK_URL} onClick={downloadApk} aria-label="Download the Songs Android app" data-testid="apk-pill">
       <Icon name="download" size={16} /><span>APK</span>
     </a>
   );
