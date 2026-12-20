@@ -217,3 +217,17 @@ def test_songs_unfinished_when_downtify_restarts_start_again(app, admin_client, 
     db.x("UPDATE downtify_imports SET updated_at=updated_at-60 WHERE id=?", (iid,))
     downtify.watch_once(gs, dt)
     assert db.one("SELECT status FROM downtify_imports WHERE id=?", (iid,))["status"] == "failed"
+
+
+def test_waiting_songs_show_their_place_in_line(app, admin_client, db):
+    gs = app.extensions["gs"]
+    dt = FakeDT()
+    _fake_addons(gs, dt=dt)
+    raw = dt.search("")[0]
+    iid = admin_client.post("/api/admin/downtify/add", json={"songs": [raw]}).get_json()["ids"][0]
+    dt.jobs = [{"song": raw, "status": "queued", "progress": 0, "message": "", "position": 7}]
+    downtify.watch_once(gs, dt)
+    assert db.one("SELECT message FROM downtify_imports WHERE id=?", (iid,))["message"] == "Number 7 in line"
+    dt.jobs[0].update(position=2)
+    downtify.watch_once(gs, dt)
+    assert db.one("SELECT message FROM downtify_imports WHERE id=?", (iid,))["message"] == "Number 2 in line"
