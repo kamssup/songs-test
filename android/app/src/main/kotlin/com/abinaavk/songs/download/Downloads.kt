@@ -104,20 +104,29 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
      * downloads (which can include songs only that account may hear) are removed; the same account signing back in
      * keeps them. Returns true when another account's downloads were removed.
      */
-    fun claimFor(userId: Long): Boolean {
+    fun claimFor(userId: Long, trusted: Boolean = false): Claim {
         val owner = graph.prefs.get(KEY_OWNER)?.toLongOrNull()
         graph.prefs.put(KEY_OWNER, userId.toString())
-        if (owner == null || owner == userId) return false
+        if (owner == userId) return Claim.SAME
+        // No owner recorded: downloads from before 1.7. They go to this account only when it is the one that was
+        // signed in when the update first started ([trusted]); otherwise nobody can say whose they are.
+        if (owner == null && (trusted || _songs.value.isEmpty())) return Claim.SAME
+        generation++
         _auto.value = emptySet()
         graph.prefs.put(KEY_AUTO, null)
+        graph.prefs.put(KEY_AUTO_PAUSED, null)   // the last account's automatic downloads never start for this one
         val had = _songs.value.isNotEmpty()
         if (had) removeAll()
         forgetPlayed()
-        return had
+        return if (had) Claim.OTHER_REMOVED else Claim.OTHER
     }
+
+    /** What [claimFor] found: the same account, or another account's downloads (removed, or there were none). */
+    enum class Claim { SAME, OTHER, OTHER_REMOVED }
 
     /** On sign-out: nothing downloads by itself until someone signs in again. The downloads stay for that account. */
     fun signedOut() {
+        generation++
         _auto.value = emptySet()
         graph.prefs.put(KEY_AUTO_PAUSED, graph.prefs.get(KEY_AUTO))
         graph.prefs.put(KEY_AUTO, null)
@@ -244,7 +253,9 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     /** Downloads songs that were added to auto-download playlists since they were last checked. */
     fun syncAuto() {
         val keys = _auto.value
-        if (keys.isEmpty() || !graph.online.value || graph.user.value == null) return
+        val who = graph.user.value?.id
+        if (keys.isEmpty() || !graph.online.value || who == null) return
+        val gen = generation
         graph.scope.launch {
             val want = LinkedHashMap<Long, Track>()
             for (k in keys) {
@@ -255,8 +266,11 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
                         else -> emptyList()
                     }
                 }.getOrNull() ?: continue
-                for (t in list) want[t.id] = t
+                // turned off meanwhile: not this list's songs
+                if (k in _auto.value) for (t in list) want[t.id] = t
             }
+            // cleared, signed out or another account signed in while the lists loaded: start nothing
+            if (gen != generation || graph.user.value?.id != who || _auto.value.isEmpty()) return@launch
             val missing = want.values.filter { t -> _songs.value[t.id]?.let { it.done || it.pending } != true }
             if (missing.isNotEmpty()) download(missing, quiet = true)
         }
@@ -288,12 +302,16 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
 
     /** Removes every download and turns automatic downloads off, so the songs don't come back by themselves. */
     fun removeAll() {
+        generation++
         _auto.value = emptySet()
         graph.prefs.put(KEY_AUTO, null)
         DownloadService.sendRemoveAllDownloads(app, SongsDownloadService::class.java, false)
     }
 
     private fun id(trackId: Long) = "track-$trackId"
+
+    /** Raised by Remove all, sign-out and a new account: lists still loading for automatic downloads are then dropped. */
+    @Volatile private var generation = 0
 
     companion object {
         private const val KEY_FRESH = "downloads.fresh"

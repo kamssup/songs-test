@@ -163,7 +163,8 @@ class AppGraph(val app: SongsApp) {
         attachCache()
         scope.launch { _user.collect { attachCache() } }
         downloads.refreshPlayed()
-        _user.value?.let { downloads.claimFor(it.id) }   // downloads made before 1.7 belong to the account signed in
+        // downloads made before 1.7 belong to the account that is signed in when this version first starts
+        _user.value?.let { downloads.claimFor(it.id, trusted = true) }
         watchNetwork()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -207,8 +208,11 @@ class AppGraph(val app: SongsApp) {
 
     fun signedIn(user: User) {
         prefs.put(KEY_USER, SongsJson.encodeToString(User.serializer(), user))
-        if (downloads.claimFor(user.id)) toast("Downloads from the last account on this phone were removed.")
-        else downloads.resumeAuto()
+        when (downloads.claimFor(user.id)) {
+            Downloads.Claim.SAME -> downloads.resumeAuto()
+            Downloads.Claim.OTHER_REMOVED -> toast("Downloads from the last account on this phone were removed.")
+            Downloads.Claim.OTHER -> {}
+        }
         _user.value = user
         player.start()
         refreshConfig()
