@@ -75,6 +75,8 @@ class Addons:
         self.stop_flag = threading.Event()
         self.nd_kick = threading.Event()
         self.dt_kick = threading.Event()
+        self._status_lock = threading.Lock()
+        self._status_final = False
         self.sync_now = threading.Event()
         self.last_sync = None
         self.last_sync_result = None
@@ -160,7 +162,7 @@ class Addons:
                 log.info("process %s ended, so the Songs helpers stop", watch_pid)
                 break
         self.stop()
-        self.write_status()
+        self.write_status(final=True)
         return 0
 
     def _loops(self):
@@ -180,19 +182,26 @@ class Addons:
             self.write_status()
             self.stop_flag.wait(2)
 
-    def write_status(self):
+    def write_status(self, final=False):
+        """Publish this helpers process's state for the web workers. final=True is the last word, written once Songs
+        is stopping: no write from the status loop can come after it and say running again."""
         import json
-        p = bundled.root(self.gs.cfg) / "status.json"
-        data = {"pid": os.getpid(), "at": time.time(), "running": not self.stop_flag.is_set(),
-                "navidrome": self.nd.view(), "downtify": self.dt.view(),
-                "last_sync": self.last_sync, "last_sync_result": self.last_sync_result}
-        tmp = p.with_suffix(".tmp")
-        try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(data, default=str))
-            os.replace(tmp, p)
-        except OSError:
-            pass
+        with self._status_lock:
+            if self._status_final:
+                return
+            p = bundled.root(self.gs.cfg) / "status.json"
+            data = {"pid": os.getpid(), "at": time.time(), "running": not final and not self.stop_flag.is_set(),
+                    "navidrome": self.nd.view(), "downtify": self.dt.view(),
+                    "last_sync": self.last_sync, "last_sync_result": self.last_sync_result}
+            tmp = p.with_name(f"status.{os.getpid()}.tmp")
+            try:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(json.dumps(data, default=str))
+                os.replace(tmp, p)
+            except OSError as e:
+                log.debug("could not write the helpers' status: %s", e)
+            if final:
+                self._status_final = True
 
     def read_status(self) -> dict | None:
         import json

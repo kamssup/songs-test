@@ -356,7 +356,9 @@ def add_songs(gs, client: Client, songs: list[dict], rights: dict | None, user_i
             if have[i]:
                 key, status, tid, msg = v["id"], "done", have[i], ALREADY_HERE
             else:
-                key = keys[k] if k < len(keys) else v["id"]
+                # Downtify names a job by the song's song_id (or url): the same key watch_once looks for. Taking it
+                # from the song itself keeps each row on its own job even if Downtify's list is shorter or reordered.
+                key = str(s.get("song_id") or s.get("url") or (keys[k] if k < len(keys) else v["id"]))
                 k += 1
                 status, tid, msg = "queued", None, None
             cur = d.x("""INSERT INTO downtify_imports(job_key,song,title,artist,cover_url,status,track_id,message,rights,
