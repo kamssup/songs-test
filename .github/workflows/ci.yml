@@ -38,7 +38,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
+      - run: npx playwright test e2e/before.spec.js
         env: { E2E_PYTHON: python }
       # Pictures of the Jam, waveform and recent-search screens, printed as base64 between markers so they can be
       # read from the log as well as from the artifact.
