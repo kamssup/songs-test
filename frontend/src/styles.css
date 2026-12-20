@@ -30,6 +30,7 @@
   --danger: #c62839; --warn: #9a5b00; --ok: #13804f;
   --hover: rgba(23, 20, 43, .05); --press: rgba(23, 20, 43, .09); --focus: #6a4cf5; --scrim: rgba(16, 14, 31, .5);
   --grain: transparent;
+  --dots: radial-gradient(rgba(23, 20, 43, .06) 1px, transparent 1px);
   --shadow: 0 10px 30px rgba(52, 36, 140, .12);
   --shadow-1: 0 4px 14px rgba(52, 36, 140, .08);
   --shadow-2: 0 24px 60px rgba(52, 36, 140, .22);
@@ -53,6 +54,7 @@
   --danger: #ff7a85; --warn: #ffc65c; --ok: #4ade9f;
   --hover: rgba(247, 245, 255, .06); --press: rgba(247, 245, 255, .1); --focus: #b8a6ff; --scrim: rgba(5, 4, 12, .65);
   --shadow: 0 12px 34px rgba(0, 0, 0, .45);
+  --dots: radial-gradient(rgba(247, 245, 255, .05) 1px, transparent 1px);
   --shadow-1: 0 4px 16px rgba(0, 0, 0, .35);
   --shadow-2: 0 24px 60px rgba(0, 0, 0, .6);
   color-scheme: dark;
@@ -69,8 +71,10 @@ html, body, #root { height: 100%; margin: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background-color: var(--bg); color: var(--text); font-family: var(--font); font-size: 15px; line-height: 1.5; overflow: hidden;
   /* The afterglow: two soft washes of the brand colours at the top of the page. */
-  background-image: radial-gradient(70vw 50vh at 12% -8%, var(--glow-a), transparent 70%), radial-gradient(55vw 40vh at 95% 0%, var(--glow-b), transparent 70%);
-  background-repeat: no-repeat; background-attachment: fixed;
+  /* Over it, the fine dot pattern of the app (dots 6 px apart), on every page. */
+  background-image: var(--dots), radial-gradient(70vw 50vh at 12% -8%, var(--glow-a), transparent 70%), radial-gradient(55vw 40vh at 95% 0%, var(--glow-b), transparent 70%);
+  background-size: 6px 6px, auto, auto;
+  background-repeat: repeat, no-repeat, no-repeat; background-attachment: fixed;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3, h4 { margin: 0; font-family: var(--font-display); font-weight: 700; letter-spacing: -.025em; }
 p { margin: 0 0 .6em; }
@@ -727,18 +731,15 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .auth-card { flex: none; margin: auto; }
 .lyrics { position: relative; overflow-wrap: anywhere; }
 @media (max-width: 759px) {
-  :root { --row-h: 60px; }
-  [data-density=compact] { --row-h: 48px; }
+  :root { --row-h: 64px; }
+  [data-density=compact] { --row-h: 52px; }
   .tt-c { padding-right: 4px; }
   .tt-main { gap: 6px; padding-left: 6px; }
   .library-tabs .tabs { gap: 3px; }
   .library-tabs .tab { min-height: 44px; padding: 0 7px; font-size: 13px; }
   .tt-num { padding-right: 0; }
-  .tt-main .cover { width: 36px; }
+  .tt-main .cover { width: 50px; border-radius: 8px; }
   .tt-row .tt-c:last-child { padding-right: 0; gap: 0 !important; }
-  .tt-num .pl { display: inline-flex; }
-  .tt-num .n { display: none; }
-  .tt-num .pl.icon-btn { min-width: 44px; min-height: 44px; }
   .top-end { gap: 4px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
   .off-pill, .dl-pill { min-height: 44px; padding: 0 9px; }
   .top-end .off-pill span, .top-end .dl-pill span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -975,3 +976,36 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .liked-dot { color: var(--like); }
 .liked-badge { background: rgba(0, 0, 0, .55); }
 .grad-cover .icon.heart-on { color: #ffffff; }
+
+/* Phones: song rows like the app's: no column headings, no dotted lines, the cover, then title and artists */
+@media (max-width: 759px) {
+  .tt-head { display: none; }
+  .tt-row::after { display: none; }
+  .tt-row { padding: 0 0 0 12px; border-radius: 10px; }
+  .tt-main { gap: 12px; padding-left: 0; }
+  .tt-title { font-weight: 500; font-size: 16px; }
+  .tt-sub { font-size: 13px; }
+  .tt-act { opacity: 1; }
+  .tt-num .pl { display: none; }
+}
+
+/* Phones: a song-list page starts like the app's: the colour of the cover from the top, the cover in the middle,
+   then the title and one line of details, then the row of actions. Above it only the back button and the profile
+   picture: no logo and no search bar. */
+@media (max-width: 759px) {
+  .top.on-list .brand, .top.on-list .srch { display: none; }
+  .top.on-list .top-row { padding-bottom: 0; }
+  .page-hdr { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin: -8px -16px 0; padding: 4px 16px 8px; border-radius: 0;
+    background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 42%, transparent), color-mix(in oklab, var(--fc) 8%, transparent) 80%, transparent); }
+  .page-hdr .feat-art { width: min(196px, 54vw); align-self: center; margin: 0 0 16px; grid-row: auto; grid-column: auto; }
+  .page-hdr .feat-art .cover { border-radius: 12px; box-shadow: 0 16px 34px rgba(0, 0, 0, .4); }
+  .page-hdr .ftext { display: flex; flex-direction: column; }
+  .page-hdr .ftext > * { grid-column: auto; grid-row: auto; }
+  .page-hdr h1 { order: 0; font-size: 24px; line-height: 1.2; margin: 0 0 4px; }
+  .page-hdr .kicker { order: 1; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); margin: 0; }
+  .page-hdr .fmeta, .page-hdr p:not(.kicker) { order: 2; font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+}
+
+/* the dot pattern on the panels that cover the page too: the player, the On air panel, sheets and menus */
+.mini, .onair, .menu, .modal { background-image: var(--dots); background-size: 6px 6px; }
+@media (min-width: 760px) { .player { background-image: var(--dots); background-size: 6px 6px; } }

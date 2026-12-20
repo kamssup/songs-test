@@ -67,7 +67,7 @@ const ALL_SORTS = { default: ['title', 'asc'], reverse: ['title', 'desc'], artis
 /** All songs: one playlist that always holds every published song, laid out like every other playlist. */
 export function SongsPage() {
   useDocTitle('All songs');
-  const count = useApi('/api/tracks?limit=12&sort=added&order=desc');
+  const count = useApi('/api/tracks?limit=40&sort=added&order=desc');
   const n = count.data?.total;
   const covers = (count.data?.items || []).map((t) => t.cover_id);
   const tools = useListTools();
@@ -90,7 +90,7 @@ export function SongsPage() {
     <>
       <PageHeader kind="Library" title="All songs" color="#14c79a" onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
         meta={<span data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${plural(n, 'song')}. New uploads join on their own.`}</span>}
-        cover={<Mosaic ids={covers} label="All songs" />} />
+        cover={<Mosaic size={160} ids={covers} label="All songs" />} />
       <div className="page">
         <ListActions onPlay={playShown} canPlay={n > 0} tools={tools} shuffleId="all-songs-shuffle"
           onShuffle={() => shuffleContext('library', 'all', 'All songs')}

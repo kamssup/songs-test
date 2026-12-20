@@ -118,8 +118,11 @@ export default function Header() {
   };
 
   const deep = !['/', '/search', '/library', '/downloads'].includes(loc.pathname);
+  // Song-list pages (playlists, albums, Liked Songs, All songs...) start with their cover on phones, like the app:
+  // just the back button and the profile picture above it, no logo or search bar.
+  const list = /^\/(songs|liked|album|artist|playlist(?!\/join)|genre|mix)(\/|$)/.test(loc.pathname);
   return (
-    <header className="top" data-testid="topbar">
+    <header className={`top ${list ? 'on-list' : ''}`} data-testid="topbar">
       <div className="top-row">
         {deep && <button className="icon-btn back-btn" aria-label="Go back" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav('/'))} data-testid="nav-back"><Icon name="back" /></button>}
         <Link to="/" className="brand"><Logo /></Link>

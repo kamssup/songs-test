@@ -151,7 +151,7 @@ function MixView({ id, d }) {
   const play = () => playContext('mix', id, 0, d.title, ts);
   return (
     <>
-      <PageHeader kind="Made for you" title={d.title} meta={plural(ts.length, 'song')} cover={<Mosaic ids={ts.map((t) => t.cover_id)} label={d.title} />} onPlay={play} playing={playing} />
+      <PageHeader kind="Made for you" title={d.title} meta={plural(ts.length, 'song')} cover={<Mosaic size={160} ids={ts.map((t) => t.cover_id)} label={d.title} />} onPlay={play} playing={playing} />
       <div className="page">
         <ListActions onPlay={play} playing={playing} onShuffle={() => shuffleContext('mix', id, d.title, ts)} tools={tools} defaultSortLabel="Mix order"
           download={<DownloadButton dlKey={`mix:${id}`} label={d.title} tracks={ts} compact />} />
@@ -217,7 +217,7 @@ function PlaylistView({ id }) {
           <span className="av-stack" aria-label={`In this playlist: ${p.members.map((m) => m.name).join(', ')}`}>
             {p.members.slice(0, 5).map((m) => <Avatar key={m.id} user={{ display_name: m.name, avatar_id: m.avatar_id }} size={24} />)}
           </span>)}{p.collaborative && p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
-        cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic ids={tracks.map((t) => t.cover_id)} label={p.name} />} />
+        cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic size={160} ids={tracks.map((t) => t.cover_id)} label={p.name} />} />
       <div className="page">
         <ListActions onPlay={play} playing={playing} onShuffle={tracks.length > 1 ? () => shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name }) : null}
           canPlay={tracks.length > 0} tools={tools} defaultSortLabel="Custom order" menu={menu}
@@ -320,7 +320,7 @@ function LikedCover() {
   const ids = [...new Set((r.data?.items || []).map((t) => t.cover_id).filter(Boolean))].slice(0, 4);
   return (
     <div className="liked-cover">
-      {ids.length ? <Mosaic ids={ids} label="Liked Songs" /> : <div className="cover grad-cover" style={{ background: 'linear-gradient(135deg, #7c5cff, #ff5e7e)', color: '#ffffff' }}><Icon name="heart-fill" size="45%" /></div>}
+      {ids.length ? <Mosaic size={160} ids={ids} label="Liked Songs" /> : <div className="cover grad-cover" style={{ background: 'linear-gradient(135deg, #7c5cff, #ff5e7e)', color: '#ffffff' }}><Icon name="heart-fill" size="45%" /></div>}
       {ids.length > 0 && <span className="liked-badge" aria-hidden="true"><Icon name="heart-fill" size={18} /></span>}
     </div>
   );
