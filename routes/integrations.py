@@ -273,10 +273,12 @@ def admin_downtify_add():
         rights["confirmed"] = rights["confirmed"] in (True, 1, "1", "true")
     if rights and not rights.get("basis"):
         rights["basis"] = workers.infer_basis(rights.get("licence"))
-    ids = _dt_call(downtify.add_songs, gs(), a.dt_client, songs, rights, _uid())
-    _audit("downtify.add", None, count=len(ids))
+    info = {"already_coming": 0}
+    ids = _dt_call(downtify.add_songs, gs(), a.dt_client, songs, rights, _uid(), info)
+    coming = info["already_coming"]
+    _audit("downtify.add", None, count=len(ids), already_coming=coming)
     a.dt_kick.set()
-    return jsonify(ids=ids, imports=downtify.imports_out(db())), 202
+    return jsonify(ids=ids, already_coming=coming, imports=downtify.imports_out(db())), 202
 
 
 @bp.get("/api/admin/downtify/imports")

@@ -13,8 +13,11 @@ All notable changes to this project are documented here. Format follows
 - **Several server processes.** Realtime events are now shared between processes through SQLite (`realtime_events`), so devices and Jam members whose streams land in different gunicorn workers still see each other. Jams live in SQLite too.
 - `GET/POST /api/jam`, `POST /api/jam/join`, `/api/jam/leave`, `/api/jam/control`, `GET /api/tracks/<id>/waveform`, and a `jam` event on `/api/realtime`. Migration 009.
 
-### Changed (Dec 20, Add songs line)
+### Changed (Dec 20, Add songs review)
 - Songs waiting in Add songs show their place in line ("Number 7 in line"). Downtify downloads 3 songs at a time, so a long playlist waits its turn; after a restart, Downtify picks its line back up within a few seconds.
+- A song that is in several playlists is added once: songs already waiting or downloading are skipped (same Spotify song, or the same title by the same artist at the same length), and the page says how many. A finished download is checked against the library once more before it is added, so a song that arrived another way meanwhile is not added twice.
+- Downtify's log in Admin now says when Songs started or stopped Downtify and why (Restart pressed, Downtify turned off, yt-dlp updated, Songs stopping, or the Songs process running it ended). Restart Downtify asks first while songs are downloading, because it stops them. Songs never stops Downtify because a download failed.
+- The daily yt-dlp update also waits until Downtify itself has nothing left to download.
 
 ### Added (Dec 20, Recheck songs)
 - **Admin > Recheck songs** finds songs that are in the library more than once: the same file, the same sound, the same ISRC, the same song from Add songs, or the same title by the same artist at the same length (romanised spellings count as the same). It shows each group, which copy stays and why the others go, and removes the ticked ones with one button. The copy that stays is the published one with the better sound and more details; it takes over the others' likes, playlist places, plays, queue places and any cover, lyrics, album or year it lacked. Removed copies leave Navidrome too, and can be restored from Tracks for 30 days before their files are deleted.

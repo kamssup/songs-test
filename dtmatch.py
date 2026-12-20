@@ -183,6 +183,21 @@ def in_library(d, song: dict, index: list | None = None) -> int | None:
     return None
 
 
+def same_song(a: dict, b: dict) -> bool:
+    """Two song objects (from Downtify) that are the same song: same id, or same title by a shared artist and
+    about the same length. A song in several playlists comes with the same id; on an album and a single, not."""
+    ia, ib = str(a.get("song_id") or a.get("url") or ""), str(b.get("song_id") or b.get("url") or "")
+    if ia and ia == ib:
+        return True
+    ta, tb = loose(clean_title(str(a.get("name") or ""))[0]), loose(clean_title(str(b.get("name") or ""))[0])
+    if not ta or ta != tb:
+        return False
+    if not ({loose(x) for x in artists_of(a)} - {""}) & ({loose(x) for x in artists_of(b)} - {""}):
+        return False
+    da, db_ = _duration(a.get("duration")), _duration(b.get("duration"))
+    return not (da and db_ and abs(da - db_) > 15)
+
+
 def library_index(d) -> list[tuple]:
     """(id, title key, artist keys, duration) for every song in the library, built once per batch."""
     out = []
