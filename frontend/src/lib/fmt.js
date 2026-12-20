@@ -24,7 +24,8 @@ export function dateTime(s) {
 export function dateOnly(s) {
   if (!s) return '';
   const d = new Date(typeof s === 'number' ? s * (s < 1e12 ? 1000 : 1) : s);
-  return isNaN(d) ? String(s) : d.toLocaleDateString();
+  // "20 Dec 2026": reads the same whichever way round the phone writes dates
+  return isNaN(d) ? String(s) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 export function ago(s) {
   if (!s) return '';

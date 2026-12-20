@@ -8,7 +8,8 @@ import Cover from '../components/Cover';
 import Icon from '../components/Icon';
 import TrackTable, { SortSelect, sortTracks } from '../components/TrackTable';
 import { Confirm } from '../components/Modal';
-import { openDialog, openMenu } from '../components/ContextMenu';
+import { openDialog, openMenu, artistNames } from '../components/ContextMenu';
+import SelectList from '../components/SelectList';
 import { playContext, playTracks, addToQueue, playerStore, shuffleTracks, shuffleContext } from '../player/sync';
 import DownloadButton from '../components/DownloadButton';
 import { get } from '../lib/api';
@@ -143,6 +144,8 @@ function PlaylistView({ id }) {
   const [confirm, setConfirm] = useState(false);
   const [order, setOrder] = useState(null);
   const [sort, setSort] = useState('default');
+  const [find, setFind] = useState('');
+  const [selecting, setSelecting] = useState(false);
   const d = state.data;
   useDocTitle(d?.playlist?.name);
   useEffect(() => { setOrder(null); }, [d]);
@@ -153,8 +156,11 @@ function PlaylistView({ id }) {
   if (!d) return null;
   const p = d.playlist || d;
   const mine = p.mine !== false;
-  const canReorder = mine && !p.is_smart;
-  const sorted = sort === 'default' ? tracks : sortTracks(tracks, sort);
+  const canSongs = p.can_edit_songs != null ? p.can_edit_songs : mine && !p.is_smart;   // owner, or someone who joined
+  const q = find.trim().toLowerCase();
+  const found = q ? tracks.filter((t) => [t.title, artistNames(t), t.album && t.album.title].some((x) => x && x.toLowerCase().includes(q))) : tracks;
+  const canReorder = canSongs && !q;
+  const sorted = sort === 'default' ? found : sortTracks(found, sort);
   const reload = () => { state.reload(); window.dispatchEvent(new CustomEvent('gs:library')); };
   const onReorder = async (from, to) => {
     if (from === to || from < 0 || to < 0 || from >= tracks.length || to >= tracks.length) return;
@@ -173,8 +179,8 @@ function PlaylistView({ id }) {
   };
   return (
     <>
-      <PageHeader kind={p.is_smart ? 'Smart playlist' : 'Playlist'} title={p.name}
-        meta={<>{p.description ? <div>{p.description}</div> : null}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
+      <PageHeader kind={p.is_smart ? 'Smart playlist' : p.collaborative ? 'Collaborative playlist' : 'Playlist'} title={p.name}
+        meta={<>{p.description ? <div>{p.description}</div> : null}{p.collaborative && p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
         cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic ids={tracks.map((t) => t.cover_id)} label={p.name} />}
         actions={<>
           <PlayButton onClick={() => playContext('playlist', p.id, 0, p.name, tracks)} playing={playing} />
@@ -182,24 +188,47 @@ function PlaylistView({ id }) {
           {tracks.length > 0 && <DownloadButton dlKey={`playlist:${p.id}`} label={p.name} tracks={tracks} zip={`/api/playlists/${p.id}/download.zip`} />}
           <button className="icon-btn on-feat" aria-label="Playlist options" aria-haspopup="menu" data-testid="playlist-menu" onClick={(e) => openMenu(e, [
             ...(mine ? [{ label: 'Edit details', icon: 'edit', onClick: () => openDialog('playlistEdit', { playlist: p, onSaved: reload }) }] : []),
+            ...(mine && !p.is_smart ? [{ label: p.collaborative ? 'Invite people' : 'Make collaborative', icon: 'people', onClick: () => openDialog('collaborate', { playlist: p, onSaved: reload }) }] : []),
+            ...(p.member ? [{ label: 'Invite people', icon: 'people', onClick: () => openDialog('collaborate', { playlist: p, onSaved: reload }) }] : []),
+            ...(tracks.length > 1 ? [{ label: 'Select songs', icon: 'check', onClick: () => setSelecting(true) }] : []),
             { label: 'Duplicate', icon: 'copy', onClick: duplicate },
             { label: 'Export M3U', icon: 'external', onClick: () => { const x = document.createElement('a'); x.href = `/api/playlists/${p.id}/export.m3u`; x.download = ''; document.body.appendChild(x); x.click(); x.remove(); } },
             ...(mine ? [{ hr: true }, { label: 'Delete playlist', icon: 'trash', onClick: () => setConfirm(true) }] : []),
+            ...(p.member ? [{ hr: true }, { label: 'Leave playlist', icon: 'logout', onClick: async () => { try { await post(`/api/playlists/${p.id}/leave`); toast('You left the playlist'); window.dispatchEvent(new CustomEvent('gs:library')); nav('/library'); } catch (e) { toastError(e); } } }] : []),
           ], { anchor: true })}><Icon name="more" /></button>
         </>} />
       <div className="page">
-        {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : (
+        {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : selecting ? (
+          <SelectList tracks={sorted} onDone={() => setSelecting(false)} actions={[
+            { label: 'Add to playlist', icon: 'plus', onClick: (ts) => openDialog('addToPlaylist', { tracks: ts }) },
+            { label: 'Add to queue', icon: 'list', onClick: (ts) => addToQueue(ts) },
+            ...(canSongs ? [{ label: 'Remove', icon: 'minus', danger: true, onClick: async (ts) => {
+              try {
+                for (const t of ts) if (t.entry_id != null) await del(`/api/playlists/${p.id}/tracks/${t.entry_id}`);
+                toast(`Removed ${plural(ts.length, 'song')}`); reload();
+              } catch (e) { toastError(e); reload(); }
+            } }] : []),
+          ]} />
+        ) : (
           <>
-            {tracks.length > 1 && <div className="row" style={{ justifyContent: 'flex-end', margin: '0 0 8px' }}><SortSelect value={sort} onChange={setSort} defaultLabel="Custom order" /></div>}
-            {sort === 'default' ? (
+            {tracks.length > 1 && (
+              <div className="list-tools">
+                <label className="find"><Icon name="search" size={16} /><span className="sr-only">Find in playlist</span>
+                  <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find in playlist" data-testid="playlist-find" type="search" /></label>
+                <SortSelect value={sort} onChange={setSort} defaultLabel="Custom order" />
+                <button className="btn btn-sm" onClick={() => setSelecting(true)} data-testid="playlist-select"><Icon name="check" size={16} /> Select</button>
+              </div>
+            )}
+            {q && !found.length && <p className="muted">No songs here match "{find}".</p>}
+            {sort === 'default' && !q ? (
               <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover context={{ type: 'playlist', id: p.id, title: p.name }}
                 reorderable={canReorder} onReorder={onReorder}
-                menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload,
+                menuCtx={canSongs ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload,
                   moveUp: i > 0 ? () => onReorder(i, i - 1) : undefined,
                   moveDown: i < tracks.length - 1 ? () => onReorder(i, i + 1) : undefined }) : undefined} />
             ) : (
               <TrackTable tracks={sorted} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={(i) => playTracks(sorted, i)}
-                menuCtx={mine && !p.is_smart ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload }) : undefined} />
+                menuCtx={canSongs ? (i, t) => ({ playlist: p.id, entryId: t.entry_id, onChanged: reload }) : undefined} />
             )}
           </>
         )}

@@ -78,9 +78,17 @@ test('malformed playlist paths show an error without crashing the app', async ({
   await expect(page.getByTestId('account-menu')).toBeVisible();
 });
 
-test('short listening history shows accurate wrapped totals', async ({ page, context }, ti) => {
-  const result = await context.request.post('/api/history', { data: { track_id: 1, ms_played: 39000, completed: true }, headers: { 'X-Request': 'GaiaSongs' } });
+test('short listening history shows accurate wrapped totals', async ({ page, context, playwright, baseURL }, ti) => {
+  const H = { 'X-Request': 'GaiaSongs' };
+  const result = await context.request.post('/api/history', { data: { track_id: 1, ms_played: 39000, completed: true }, headers: H });
   expect(result.ok()).toBe(true);
+  // Wrapped stays hidden until an admin opens the year
+  await page.goto('/wrapped');
+  await expect(page.getByText("Wrapped isn't open yet")).toBeVisible();
+  const admin = await playwright.request.newContext({ baseURL });
+  expect((await admin.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'e2e-password-123' }, headers: H })).ok()).toBe(true);
+  const year = new Date().getUTCFullYear();
+  expect((await admin.put('/api/admin/settings', { data: { wrapped_years: [year] }, headers: H })).ok()).toBe(true);
   if (isPhone(ti)) await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/wrapped');
   await expect(page.getByTestId('wrapped-minutes')).toHaveText('1');
@@ -88,4 +96,6 @@ test('short listening history shows accurate wrapped totals', async ({ page, con
   await page.getByTestId('wrapped-next').click();
   await expect(page.getByText(/Card 2 of/)).toBeVisible();
   expect(await page.locator('.main-scroll').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await admin.put('/api/admin/settings', { data: { wrapped_years: [] }, headers: H });
+  await admin.dispose();
 });

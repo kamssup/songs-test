@@ -24,7 +24,7 @@ export function accountItems(user, theme) {
     { label: 'Account', icon: 'user', onClick: () => go('/account') },
     { label: 'Settings', icon: 'settings', onClick: () => go('/settings') },
     { label: 'Your stats', icon: 'chart', onClick: () => go('/stats') },
-    { label: 'Wrapped', icon: 'sparkle', onClick: () => go('/wrapped') },
+    ...((authStore.get().config?.wrapped_years || []).length ? [{ label: 'Wrapped', icon: 'sparkle', onClick: () => go('/wrapped') }] : []),
     { label: 'Activity', icon: 'clock', onClick: () => go('/activity') },
     { label: 'Contribute music', icon: 'upload', onClick: () => go('/contribute') },
   ];

@@ -2,11 +2,48 @@ import React, { useEffect, useState } from 'react';
 import { Async, SkeletonRows } from '../../components/States';
 import { put } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
-import { toast, toastError } from '../../lib/stores';
+import { toast, toastError, authStore } from '../../lib/stores';
+import { get } from '../../lib/api';
+
+// the header menu shows Wrapped from the site's config, so it follows a change at once
+const refreshConfig = () => get('/api/auth/config').then((c) => authStore.set({ config: c })).catch(() => {});
 import { PageTitle, Field, Check } from './common';
 import TidyNames from './TidyNames';
 
 const REG_LABEL = { invite: 'Invite only', approval: 'Anyone can ask; an admin approves', open: 'Anyone can sign up', closed: 'Closed to new people' };
+
+/** Wrapped stays hidden until an admin opens a year here; it can be locked again any time. Saves at once. */
+function WrappedCard({ years, onSaved }) {
+  const now = new Date().getFullYear();
+  const [open, setOpen] = useState(years || []);
+  const [busy, setBusy] = useState(false);
+  const flip = async (y) => {
+    const next = open.includes(y) ? open.filter((x) => x !== y) : [...open, y];
+    setBusy(true);
+    try {
+      const r = await put('/api/admin/settings', { wrapped_years: next });
+      setOpen(r.wrapped_years || next);
+      toast(next.includes(y) ? `Wrapped ${y} is open for everyone` : `Wrapped ${y} is locked`, 'success');
+      onSaved && onSaved();
+    } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card" data-testid="settings-wrapped">
+      <h3>Wrapped</h3>
+      <p className="muted small" style={{ marginTop: 0 }}>Each listener's year in music: top songs, artists, albums, genres and minutes. It stays hidden until you open a year.</p>
+      {[now, now - 1].map((y) => {
+        const isOpen = open.includes(y);
+        return (
+          <div className="set-row" key={y} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0' }}>
+            <span className="grow"><b>{y}</b> <span className={`badge ${isOpen ? 'ok' : ''}`}>{isOpen ? 'Open' : 'Locked'}</span></span>
+            <a className="btn btn-sm" href={`/wrapped?preview=1&year=${y}`}>Preview</a>
+            <button type="button" className={`btn btn-sm ${isOpen ? '' : 'btn-primary'}`} disabled={busy} onClick={() => flip(y)} data-testid={`wrapped-${y}`}>{isOpen ? 'Lock' : 'Open for everyone'}</button>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
 
 export default function Settings() {
   const state = useApi('/api/admin/settings');
@@ -21,6 +58,7 @@ export default function Settings() {
     const out = { ...v };
     delete out.registration_effective;
     delete out.ffmpeg_available;
+    delete out.wrapped_years;            // saved by its own card
     ['aac_bitrate_k', 'transcode_cache_mb', 'max_queue'].forEach((k) => { if (k in out) out[k] = out[k] === '' ? null : Number(out[k]); });
     setBusy(true);
     try { await put('/api/admin/settings', out); toast('Settings saved', 'success'); state.reload(); } catch (er) { toastError(er); } finally { setBusy(false); }
@@ -32,6 +70,7 @@ export default function Settings() {
       <Async state={state} skeleton={<SkeletonRows n={5} />}>
         {() => v && (<>
           {tidyOpen && <TidyNames lookupOnline={v.lookup_online !== false} onClose={() => setTidyOpen(false)} />}
+          <WrappedCard years={v.wrapped_years} onSaved={refreshConfig} />
           <form onSubmit={save} data-testid="settings-form" className="adm-settings">
             <section className="card">
               <h3>People</h3>

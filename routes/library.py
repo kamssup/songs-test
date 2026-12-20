@@ -84,6 +84,58 @@ def track(tid):
     return jsonify(t)
 
 
+RADIO_MAX = 100
+
+
+@bp.get("/api/tracks/<int:tid>/radio")
+@login_required
+def track_radio(tid):
+    """Song radio: the song first, then songs like it (same artists, genres, album, decade), mixed a little so two
+    radios from the same song differ. Songs you play often get a small lift."""
+    import json
+    import random
+    d, uid, admin = db(), _uid(), is_admin()
+    seed = core.track_visible(d, tid, admin)
+    if not seed:
+        raise ApiError(404, "not_found", "Track not found.")
+    limit = max(10, min(RADIO_MAX, core.to_int(request.args.get("limit"), 50) or 50))
+    vis = core.visible_sql(admin)
+
+    def genres_of(v):
+        try:
+            return {str(g).strip().lower() for g in json.loads(v or "[]") if str(g).strip()}
+        except ValueError:
+            return set()
+    seed_artists = {r["artist_id"] for r in d.q("SELECT artist_id FROM track_artists WHERE track_id=?", (tid,))}
+    if seed["artist_id"]:
+        seed_artists.add(seed["artist_id"])
+    seed_genres = genres_of(seed["genres"])
+    seed_decade = (seed["year"] or 0) // 10
+    artists_of: dict[int, set] = {}
+    for r in d.q("SELECT track_id, artist_id FROM track_artists"):
+        artists_of.setdefault(r["track_id"], set()).add(r["artist_id"])
+    plays = {r["track_id"]: r["n"] for r in d.q("SELECT track_id, COUNT(*) n FROM play_history WHERE user_id=? GROUP BY track_id", (uid,))}
+    rng = random.Random()
+    scored = []
+    for r in d.q(f"SELECT t.id, t.artist_id, t.album_id, t.year, t.genres FROM tracks t WHERE {vis} AND t.id!=?", (tid,)):
+        arts = artists_of.get(r["id"], set()) | ({r["artist_id"]} if r["artist_id"] else set())
+        s = 5.0 * len(arts & seed_artists) + 3.0 * len(genres_of(r["genres"]) & seed_genres)
+        s += 2.0 if seed["album_id"] and r["album_id"] == seed["album_id"] else 0.0
+        s += 1.0 if seed_decade and (r["year"] or 0) // 10 == seed_decade else 0.0
+        if s <= 0:
+            continue
+        s += min(plays.get(r["id"], 0), 20) * 0.1 + rng.random() * 2.5
+        scored.append((s, r["id"]))
+    scored.sort(reverse=True)
+    ids = [tid] + [i for _, i in scored[:limit - 1]]
+    if len(ids) < limit:          # a song with nothing like it still gets a radio: fill with songs played most, then any
+        have = set(ids)
+        more = [r["id"] for r in d.q(f"SELECT t.id FROM tracks t WHERE {vis} ORDER BY RANDOM() LIMIT ?", (limit * 2,)) if r["id"] not in have]
+        ids += more[:limit - len(ids)]
+    items = core.tracks_by_ids(d, ids, uid, admin)
+    return jsonify(seed_id=tid, name=f"{seed['title']} radio", items=items)
+
+
 @bp.get("/api/tracks/<int:tid>/lyrics")
 @login_required
 def lyrics(tid):

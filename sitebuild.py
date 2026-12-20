@@ -48,7 +48,7 @@ LOG_TAIL = 4000
 
 # What the website is built from, relative to the code folder.
 SITE_DIRS = ("frontend",)
-SITE_FILES = ("package.json", "package-lock.json", "vite.config.js", "scripts/gen-icons.mjs")
+SITE_FILES = ("package.json", "package-lock.json", "vite.config.js", "scripts/gen-icons.mjs", "release.json")
 SKIP_DIRS = {"node_modules", "dist", ".vite", "__pycache__"}
 
 
