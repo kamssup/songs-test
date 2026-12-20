@@ -1,8 +1,8 @@
 {
-  "version_code": 6,
-  "version_name": "1.4.0",
+  "version_code": 7,
+  "version_name": "1.5.0",
   "min_version_code": 1,
-  "sha256": "40502e24d13092003e7a03d546083ed72f82e4d5b279a0ac70fc06f393bd2e1f",
-  "size": 2966006,
-  "notes": "A brighter new look that takes colour from the song playing. Back now returns to the page you came from in every tab. Likes, playlists and settings changed on the website show up in the app at once, and the other way round."
+  "sha256": "5d6627f067d7bd124506189da1eebc2e797f70b523629168e90b26ec686b9473",
+  "size": 2998926,
+  "notes": "Jam: listen together with friends. Start a Jam from the player, share the code or an invite link, and everyone hears the same song at the same time. The seek bar now shows the shape of the song, so you can see the loud and quiet parts. New buttons jump back or forward 10 seconds. Search remembers your recent searches, the same ones as on the website."
 }
