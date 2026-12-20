@@ -9,6 +9,7 @@ from flask import current_app, Blueprint, g, jsonify, request
 
 import auth
 import core
+import dedupe
 import workers
 from auth import admin_required
 from core import ApiError, body, cfg, clean_str, db, gs, jdump, jload, now, sha256_hex, to_int
@@ -252,6 +253,33 @@ def _tidy_rows(d, ids=None):
         out.append({"id": t["id"], "old": {"title": t["title"], "artists": names, "album": t["album"]}, "new": new,
                     "artists_guess": bool(n.get("artists_guess"))})
     return out
+
+
+@bp.get("/api/admin/recheck")
+@admin_required
+def recheck_preview():
+    """Recheck songs: the songs that are in the library more than once, and which copy would stay. Changes nothing."""
+    groups = dedupe.find_groups(db())
+    return jsonify(groups=groups[:1000], total_groups=len(groups), total_remove=sum(len(g["remove"]) for g in groups))
+
+
+@bp.post("/api/admin/recheck")
+@admin_required
+def recheck_apply():
+    """Remove the duplicates confirmed from the preview: [{"keep": id, "remove": [ids]}]."""
+    import addons
+    groups = body().get("groups")
+    if not isinstance(groups, list) or not groups or len(groups) > 1000:
+        raise ApiError(422, "bad_value", "groups must be a list of 1-1000 groups from the preview.")
+    for g in groups:
+        if not isinstance(g, dict) or core.to_int(g.get("keep")) is None or not isinstance(g.get("remove"), list):
+            raise ApiError(422, "bad_value", "Each group needs keep and remove from the preview.")
+    res = dedupe.apply(gs(), groups, user_id=_uid())
+    core.log_activity(db(), _uid(), "admin_recheck_songs", {"removed": res["removed"]})
+    a = addons.get(gs())
+    if a and res["removed"]:
+        a.request("navidrome-sync")
+    return jsonify(removed=res["removed"], skipped=res["skipped"])
 
 
 @bp.get("/api/admin/tidy-names")
