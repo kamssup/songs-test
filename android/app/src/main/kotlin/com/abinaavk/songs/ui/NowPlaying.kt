@@ -3,6 +3,28 @@
 package com.abinaavk.songs.ui
 
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 
 import android.content.Intent
 import android.provider.Settings
@@ -34,7 +56,6 @@ import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -175,8 +196,12 @@ fun NowPlaying(app: AppUi) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).then(dragClose), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { app.playerOpen = false }) { Icon(Icons.Rounded.KeyboardArrowDown, "Close player", tint = White, modifier = Modifier.size(32.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(contextLabel(s), color = WhiteMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    Text(s.context?.title ?: "Your queue", color = White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    val jam = ui.jam
+                    Text(if (jam != null) "Listening together" else contextLabel(s), color = WhiteMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    if (jam != null) {
+                        Spacer(Modifier.height(2.dp))
+                        JamPill(jam.code, onClick = { app.jamOpen = true })
+                    } else Text(s.context?.title ?: "Your queue", color = White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { openContext(app, s) })
                 }
                 IconButton(onClick = { app.trackMenu(t) }) { Icon(Icons.Rounded.MoreVert, "More", tint = White) }
@@ -201,22 +226,38 @@ fun NowPlaying(app: AppUi) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            SeekBar(app, t)
+            // In a Jam the server turns shuffle and repeat off, and guests control playback only when the host lets them.
+            val inJam = ui.jam != null
+            val control = ui.canControl
+            SeekBar(app, t, enabled = control)
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { sync.toggleShuffle() }) {
-                    Icon(Icons.Rounded.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off", tint = if (s.shuffle) e.teal else White, modifier = Modifier.size(28.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (inJam) Spacer(Modifier.weight(1f))
+                else ControlButton(Icons.Rounded.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off", onClick = { sync.toggleShuffle() },
+                    tint = if (s.shuffle) e.teal else White, iconSize = 26.dp)
+                ControlButton(Icons.Rounded.Replay10, "Back 10 seconds", onClick = { sync.seekBy(-10_000) }, enabled = control, iconSize = 30.dp,
+                    modifier = Modifier.testTag("back-10"))
+                ControlButton(Icons.Rounded.SkipPrevious, "Previous", onClick = { sync.prev() }, enabled = control, iconSize = 40.dp)
+                Box(Modifier.weight(1.7f), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.widthIn(max = 68.dp).fillMaxWidth().aspectRatio(1f).shadow(16.dp, CircleShape, ambientColor = base, spotColor = base)
+                            .clip(CircleShape).background(White).clickable { sync.togglePlay() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (ui.buffering && ui.isActive && s.is_playing) CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xFF121212), strokeWidth = 3.dp)
+                        else Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color(0xFF121212), modifier = Modifier.size(38.dp))
+                    }
                 }
-                IconButton(onClick = { sync.prev() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = White, modifier = Modifier.size(44.dp)) }
-                Box(Modifier.size(72.dp).shadow(16.dp, CircleShape, ambientColor = base, spotColor = base).clip(CircleShape).background(White).clickable { sync.togglePlay() }, contentAlignment = Alignment.Center) {
-                    if (ui.buffering && ui.isActive && s.is_playing) CircularProgressIndicator(Modifier.size(30.dp), color = Color(0xFF121212), strokeWidth = 3.dp)
-                    else Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color(0xFF121212), modifier = Modifier.size(40.dp))
-                }
-                IconButton(onClick = { sync.next() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.SkipNext, "Next", tint = White, modifier = Modifier.size(44.dp)) }
-                IconButton(onClick = { sync.cycleRepeat() }) {
-                    Icon(if (s.repeat == "one") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat ${s.repeat}",
-                        tint = if (s.repeat != "off") e.teal else White, modifier = Modifier.size(28.dp))
-                }
+                ControlButton(Icons.Rounded.SkipNext, "Next", onClick = { sync.next() }, enabled = control, iconSize = 40.dp)
+                ControlButton(Icons.Rounded.Forward10, "Forward 10 seconds", onClick = { sync.seekBy(10_000) }, enabled = control, iconSize = 30.dp,
+                    modifier = Modifier.testTag("forward-10"))
+                if (inJam) Spacer(Modifier.weight(1f))
+                else ControlButton(if (s.repeat == "one") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat ${s.repeat}", onClick = { sync.cycleRepeat() },
+                    tint = if (s.repeat != "off") e.teal else White, iconSize = 26.dp)
+            }
+            if (inJam && !control) {
+                Text("${ui.jam?.hostName ?: "The host"} controls playback in this Jam. You can still add songs.", color = WhiteMuted,
+                    style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -233,6 +274,9 @@ fun NowPlaying(app: AppUi) {
                 }
                 if (ui.sleep != null) IconButton(onClick = { openSheet("sleep") }) { Icon(Icons.Rounded.Bedtime, "Sleep timer on", tint = e.teal) }
                 if (t.has_lyrics) IconButton(onClick = { openSheet("lyrics") }, modifier = Modifier.testTag("lyrics-btn")) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = WhiteMuted) }
+                IconButton(onClick = { app.jamOpen = true }, modifier = Modifier.testTag("jam-btn")) {
+                    Icon(Icons.Rounded.Groups, if (ui.jam != null) "Jam ${ui.jam?.code}" else "Jam: listen together", tint = if (ui.jam != null) e.teal else WhiteMuted)
+                }
                 IconButton(onClick = { app.share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = WhiteMuted) }
                 IconButton(onClick = { openSheet("queue") }, modifier = Modifier.testTag("queue-btn")) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = WhiteMuted) }
             }
@@ -273,6 +317,7 @@ private fun contextLabel(s: PlayerState): String = when (s.context?.type) {
     "genre" -> "Playing from genre"
     "mix" -> "Playing from mix"
     "library" -> "Playing from your library"
+    "jam" -> "Listening together"
     else -> "Playing"
 }
 
@@ -285,23 +330,112 @@ private fun openContext(app: AppUi, s: PlayerState) {
     }
 }
 
-/** The seek bar and times; only this part redraws as the song plays. */
+/** One of the transport buttons: a wide touch area (its share of the row) with the icon in the middle. */
 @Composable
-private fun SeekBar(app: AppUi, t: Track) {
+private fun RowScope.ControlButton(
+    icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, tint: Color = White, iconSize: Dp = 28.dp,
+) {
+    Box(
+        modifier.weight(1f).height(56.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = if (enabled) tint else tint.copy(alpha = 0.35f), modifier = Modifier.size(iconSize))
+    }
+}
+
+/**
+ * The seek bar and times; only this part redraws as the song plays. It shows the song's loudness as bars (the
+ * waveform) when the server has them, and the plain bar while they load or when it has none.
+ */
+@Composable
+private fun SeekBar(app: AppUi, t: Track, enabled: Boolean) {
     val sync = app.sync ?: return
     val pos = rememberPosition(app)
     var dragging by remember { mutableStateOf<Float?>(null) }
     val dur = t.duration_ms.coerceAtLeast(1)
-    SlimSlider(
-        value = dragging ?: (pos.toFloat() / dur).coerceIn(0f, 1f),
-        onChange = { dragging = it },
-        onDone = { dragging?.let { sync.seekTo((it * dur).toLong()) }; dragging = null },
-        modifier = Modifier.fillMaxWidth().testTag("seek-bar"),
-    )
+    var bars by remember(t.id) { mutableStateOf(app.graph.waveforms.cached(t.id)) }
+    LaunchedEffect(t.id) { if (bars == null) bars = app.graph.waveforms.get(t.id) }
+    val value = dragging ?: (pos.toFloat() / dur).coerceIn(0f, 1f)
+    val shown = dragging?.let { (it * dur).toLong() } ?: pos
+    val onChange: (Float) -> Unit = { dragging = it }
+    val onDone: () -> Unit = { dragging?.let { sync.seekTo((it * dur).toLong()) }; dragging = null }
+    val a11y = Modifier.semantics {
+        contentDescription = "Song position"
+        stateDescription = "${Fmt.duration(shown)} of ${Fmt.duration(t.duration_ms)}"
+        progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+        if (enabled) setProgress { f -> sync.seekTo((f.coerceIn(0f, 1f) * dur).toLong()); true } else disabled()
+    }
+    val b = bars
+    if (b != null) WaveformBar(b, value, onChange, onDone, Modifier.fillMaxWidth().then(a11y).testTag("seek-bar"), enabled)
+    else SlimSlider(value, onChange, onDone, Modifier.fillMaxWidth().then(a11y).testTag("seek-bar"), enabled = enabled)
     Row(Modifier.fillMaxWidth()) {
-        Text(Fmt.duration(dragging?.let { (it * dur).toLong() } ?: pos), color = WhiteMuted, style = MaterialTheme.typography.bodySmall)
+        Text(Fmt.duration(shown), color = WhiteMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("position-text"))
         Spacer(Modifier.weight(1f))
         Text(Fmt.duration(t.duration_ms), color = WhiteMuted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Taps and horizontal drags along a seek bar, as a fraction of its width (0..1). */
+private fun Modifier.seekGestures(
+    enabled: Boolean, width: () -> Int, onActive: (Boolean) -> Unit, onChange: State<(Float) -> Unit>, onDone: State<() -> Unit>,
+): Modifier {
+    if (!enabled) return this
+    fun at(x: Float) = (x / width().coerceAtLeast(1)).coerceIn(0f, 1f)
+    return this
+        .pointerInput(Unit) {
+            detectTapGestures(onTap = { o -> onChange.value(at(o.x)); onDone.value() })
+        }
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart = { o -> onActive(true); onChange.value(at(o.x)) },
+                onDragEnd = { onActive(false); onDone.value() },
+                onDragCancel = { onActive(false); onDone.value() },
+            ) { change, _ -> change.consume(); onChange.value(at(change.position.x)) }
+        }
+}
+
+/**
+ * The waveform seek bar: one rounded bar per slice of the song, as tall as that part is loud. The part already
+ * played is in the brand colours, the rest is dim. Tap or drag to seek, like the plain bar.
+ */
+@Composable
+private fun WaveformBar(bars: List<Int>, value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val e = LocalEcho.current
+    var width by remember { mutableIntStateOf(1) }
+    var active by remember { mutableStateOf(false) }
+    val change = rememberUpdatedState(onChange)
+    val done = rememberUpdatedState(onDone)
+    // The bars rise from the line once they arrive (at once with Reduce motion).
+    val reduce = LocalReduceMotion.current
+    val grow = remember(bars) { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(bars) { if (!reduce) grow.animateTo(1f, tween(450)) }
+    val playedColors = listOf(lerp(e.mustard, White, 0.35f), lerp(e.accent, White, 0.2f))
+    val rest = White.copy(alpha = if (enabled) 0.28f else 0.18f)
+    val head = White
+    Canvas(
+        modifier.height(44.dp).onSizeChanged { width = it.width.coerceAtLeast(1) }
+            .seekGestures(enabled, { width }, { active = it }, change, done),
+    ) {
+        val n = bars.size.coerceAtLeast(1)
+        val slot = size.width / n
+        val barW = (slot * 0.62f).coerceAtLeast(1f)
+        val mid = size.height / 2f
+        val cut = value.coerceIn(0f, 1f) * size.width
+        val k = grow.value
+        val played = Brush.horizontalGradient(playedColors, startX = 0f, endX = size.width)
+        for (i in bars.indices) {
+            val h = (size.height * (0.1f + 0.9f * bars[i].coerceIn(0, 100) / 100f) * k).coerceAtLeast(barW.coerceAtMost(3f))
+            val x = i * slot + (slot - barW) / 2f
+            val topLeft = Offset(x, mid - h / 2f)
+            val sz = Size(barW, h)
+            val r = CornerRadius(barW / 2f, barW / 2f)
+            if (x + barW / 2f <= cut) drawRoundRect(brush = played, topLeft = topLeft, size = sz, cornerRadius = r)
+            else drawRoundRect(color = rest, topLeft = topLeft, size = sz, cornerRadius = r)
+        }
+        // A thin line marks the spot while dragging.
+        if (active) drawRoundRect(color = head, topLeft = Offset(cut - 1.5.dp.toPx(), 0f), size = Size(3.dp.toPx(), size.height),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()))
     }
 }
 
@@ -310,33 +444,27 @@ private fun SeekBar(app: AppUi, t: Track) {
  * (The Material slider's thick track with a gap looked out of place in the player.)
  */
 @Composable
-fun SlimSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, color: Color = White) {
+fun SlimSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, color: Color = White, enabled: Boolean = true) {
     var width by remember { mutableIntStateOf(1) }
     var active by remember { mutableStateOf(false) }
+    // The gestures outlive one drawing, so they call the newest callbacks (a new song has another length).
+    val change = rememberUpdatedState(onChange)
+    val done = rememberUpdatedState(onDone)
     val thumb by animateDpAsState(if (active) 16.dp else 12.dp, label = "thumb")
     val line by animateDpAsState(if (active) 6.dp else 4.dp, label = "line")
-    fun at(x: Float) = (x / width).coerceIn(0f, 1f)
+    val c = if (enabled) color else color.copy(alpha = 0.5f)
     Box(
         modifier
             .height(28.dp)
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { o -> onChange(at(o.x)); onDone() })
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { o -> active = true; onChange(at(o.x)) },
-                    onDragEnd = { active = false; onDone() },
-                    onDragCancel = { active = false; onDone() },
-                ) { change, _ -> change.consume(); onChange(at(change.position.x)) }
-            },
+            .seekGestures(enabled, { width }, { active = it }, change, done),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(line).clip(CircleShape).background(color.copy(alpha = 0.25f)))
-        Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(line).clip(CircleShape).background(color))
+        Box(Modifier.fillMaxWidth().height(line).clip(CircleShape).background(c.copy(alpha = 0.25f)))
+        Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(line).clip(CircleShape).background(c))
         val d = LocalDensity.current
         Box(Modifier.offset { IntOffset((value.coerceIn(0f, 1f) * width - with(d) { thumb.toPx() } / 2).roundToInt(), 0) }
-            .size(thumb).clip(CircleShape).background(color))
+            .size(thumb).clip(CircleShape).background(c))
     }
 }
 
@@ -474,10 +602,11 @@ private fun QueueSheet(app: AppUi, onClose: () -> Unit) {
     val sync = app.sync ?: return
     val idx = s.queue_index
     val upcoming = s.queue.drop(idx + 1)
+    val control = ui.canControl
     DarkSheet(onClose) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Queue", style = MaterialTheme.typography.titleLarge, color = e.text, modifier = Modifier.weight(1f))
-            if (upcoming.isNotEmpty()) TextButton(onClick = { sync.clearQueue() }) { Text("Clear", color = e.text) }
+            Text(if (ui.jam != null) "Jam queue" else "Queue", style = MaterialTheme.typography.titleLarge, color = e.text, modifier = Modifier.weight(1f))
+            if (upcoming.isNotEmpty() && control) TextButton(onClick = { sync.clearQueue() }) { Text("Clear", color = e.text) }
         }
         s.track?.let { cur ->
             Text("Now playing", color = e.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp))
@@ -491,7 +620,7 @@ private fun QueueSheet(app: AppUi, onClose: () -> Unit) {
                 val at = idx + 1 + i
                 val label = when (q.source) { "queue" -> "Queued"; "autoplay" -> "Autoplay"; else -> null }
                 TrackRow(q.track, onClick = { sync.jumpTo(q.qid) }, subtitle = listOfNotNull(artistLine(q.track).ifBlank { null }, label).joinToString(" • "), trailing = {
-                    IconButton(onClick = { sync.moveInQueue(q.qid, maxOf(idx + 1, at - 1)) }, enabled = at > idx + 1) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = e.muted) }
+                    IconButton(onClick = { sync.moveInQueue(q.qid, maxOf(idx + 1, at - 1)) }, enabled = control && at > idx + 1) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = e.muted) }
                     IconButton(onClick = { sync.removeFromQueue(q.qid) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = e.muted) }
                 })
             }

@@ -19,6 +19,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -230,6 +231,56 @@ class LiveServerTest {
         waitFor("repeat off") { runBlocking { a.playerState() }.repeat == "off" }
         onMain { sync.stop() }
         assertNull(onMain { engine.track })
+    }
+
+    @Test fun jamListenTogether() {
+        val store = MemoryStore()
+        val host = runBlocking { signedIn("admin@example.com") }
+        val engine = FakeEngine()
+        val sync = PlayerSync(host, engine, scope, store, { false }, "Host phone", "phone")
+        engine.events = sync
+        onMain { sync.start() }
+        waitFor("ready") { sync.ui.value.ready && sync.ui.value.connected }
+        runCatching { runBlocking { host.leaveJam() } }   // an earlier run may have left a Jam open
+        val tracks = runBlocking { host.tracks(limit = 4).items }
+        onMain { sync.playTracks(tracks, 0) }
+        waitFor("host plays") { engine.track?.id == tracks[0].id }
+
+        val started = onMain { sync.startJam() }
+        assertTrue(started.active && started.you_are_host)
+        assertNotNull(JamCode.normalize(started.code))
+        assertEquals(started.code, sync.ui.value.jam?.code)
+        waitFor("jam context") { sync.ui.value.state?.context?.type == "jam" }
+
+        // A guest joins with the code typed in lower case; the host hears about it through the "jam" event.
+        val guest = runBlocking { signedIn("likes@example.com") }
+        val guestDevice = runBlocking { guest.registerDevice(null, "Guest laptop", "computer").device_id }
+        runCatching { runBlocking { guest.leaveJam() } }
+        assertEquals(422, assertFailsWith<ApiException> { runBlocking { guest.joinJam(guestDevice, "nope") } }.status)
+        val joined = runBlocking { guest.joinJam(guestDevice, started.code.lowercase()) }
+        assertTrue(joined.active && !joined.you_are_host && !joined.can_control)
+        assertEquals(2, joined.members.size)
+        waitFor("host sees the guest") { sync.ui.value.jam?.members?.size == 2 }
+        assertEquals(tracks[0].id, runBlocking { guest.playerState() }.track?.id)
+
+        // Guests can't pause until the host lets everyone control playback; shuffle is off during a Jam.
+        assertEquals(403, assertFailsWith<ApiException> { runBlocking { guest.command(guestDevice, "pause") } }.status)
+        assertEquals(409, assertFailsWith<ApiException> { runBlocking { host.command(sync.ui.value.deviceId!!, "shuffle", buildJsonObject { put("value", JsonPrimitive(true)) }) } }.status)
+        onMain { sync.setJamControl(true) }
+        assertTrue(runBlocking { guest.jam() }.can_control)
+
+        runBlocking { guest.leaveJam() }
+        waitFor("host sees the guest leave") { sync.ui.value.jam?.members?.size == 1 }
+        assertFalse(onMain { sync.leaveJam() }.active)
+        assertNull(sync.ui.value.jam)
+        assertFalse(runBlocking { host.jam() }.active)
+
+        // The waveform seek bar: 80 bars from 0 to 100, or none when the server has no ffmpeg.
+        runBlocking { host.waveform(tracks[0].id) }?.let { bars ->
+            assertEquals(80, bars.size)
+            assertTrue(bars.all { it in 0..100 })
+        }
+        onMain { sync.stop() }
     }
 
     @Test fun offlineModePlaysDownloadedSongsOnly() {

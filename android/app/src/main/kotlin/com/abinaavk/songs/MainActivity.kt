@@ -19,11 +19,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.abinaavk.songs.core.ApiException
+import com.abinaavk.songs.core.JamCode
 import com.abinaavk.songs.playback.PlaybackService
 import com.abinaavk.songs.ui.SongsRoot
 import com.abinaavk.songs.ui.SongsTheme
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -31,6 +33,12 @@ class MainActivity : ComponentActivity() {
 
     /** Things that came in from outside (notification taps, Google sign-in) for the screens to act on. */
     val incoming = MutableSharedFlow<Incoming>(replay = 1, extraBufferCapacity = 4)
+
+    /**
+     * A Jam invite link that was opened (https://songs.abinaavk.com/jam/ABC234 or songs://jam/ABC234): its code, until
+     * the person joins or says no. Kept apart from [incoming] so it waits through signing in.
+     */
+    val pendingJam = MutableStateFlow<String?>(null)
 
     sealed class Incoming {
         data object OpenPlayer : Incoming()
@@ -90,6 +98,12 @@ class MainActivity : ComponentActivity() {
             setIntent(Intent(this, MainActivity::class.java))
             finishGoogleSignIn(data)
             return
+        }
+        if (intent.action == Intent.ACTION_VIEW && data != null) {
+            val code = JamCode.fromLink(data.toString())
+            setIntent(Intent(this, MainActivity::class.java))
+            if (code != null) pendingJam.value = code
+            else graph.toast("That Jam link doesn't look right. Ask for a new one, or type the code in Jam.")
         }
     }
 

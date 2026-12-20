@@ -84,9 +84,13 @@ data class SyncUi(
     val buffering: Boolean = false,
     val skewMs: Long = 0,
     val sleep: SleepTimer? = null,
+    /** The Jam (listen together) this person is in, or null. */
+    val jam: JamInfo? = null,
 ) {
     val isActive: Boolean get() = state != null && deviceId != null && state.active_device_id == deviceId
     val activeDevice: Device? get() = state?.let { s -> (s.devices.ifEmpty { devices }).firstOrNull { it.id == s.active_device_id } }
+    /** In a Jam where only the host controls playback, guests can't pause, skip or seek (the server answers 403). */
+    val canControl: Boolean get() = jam?.can_control ?: true
 }
 
 sealed class SyncEvent {
@@ -163,6 +167,7 @@ class PlayerSync(
                 if (gen != generation) return@launch
                 connect()
                 resync()
+                refreshJam()
             } catch (e: ApiException) {
                 if (gen != generation) return@launch
                 when {
@@ -189,7 +194,7 @@ class PlayerSync(
         engine.stop()
         val id = ps.deviceId
         if (id != null) scope.launch { runCatching { api.heartbeat(id, null, null) } }
-        set { it.copy(state = null, connected = false, ready = false, devices = emptyList(), local = false, buffering = false, sleep = null) }
+        set { it.copy(state = null, connected = false, ready = false, devices = emptyList(), local = false, buffering = false, sleep = null, jam = null) }
     }
 
     /** Called when the app comes to the front: pick up anything that changed while it was away. */
@@ -197,7 +202,7 @@ class PlayerSync(
         if (!started) return
         if (ps.local) scope.launch { tryLeaveLocal() } else {
             if (es == null) connect()
-            scope.launch { resync() }
+            scope.launch { resync(); refreshJam() }
         }
     }
 
@@ -229,6 +234,54 @@ class PlayerSync(
         }
     }
 
+    // ------------------------------------------------------------------ Jam (listen together)
+    private fun setJam(info: JamInfo?) {
+        val j = info?.takeIf { it.active && it.code.isNotBlank() }
+        val old = ps.jam
+        if (j != null && old != null && j.code == old.code && j.version < old.version) return
+        set { it.copy(jam = j) }
+    }
+
+    /** Reads the Jam from the server (at start and after reconnecting; changes then come as "jam" events). */
+    suspend fun refreshJam() {
+        if (!started || ps.local) return
+        val gen = generation
+        try {
+            val j = api.jam()
+            if (gen == generation) setJam(j)
+        } catch (e: ApiException) {
+            if (e.isAuth) _events.tryEmit(SyncEvent.SignedOut)
+            // 404 from a server without Jam: nothing to show.
+            else if (e.status == 404 && gen == generation) setJam(null)
+        }
+    }
+
+    /** Starts a Jam from the queue, playing here. Throws [ApiException] with a message to show. */
+    suspend fun startJam(): JamInfo = jamCall { api.startJam(ps.deviceId) }
+
+    /** Joins the Jam with [code]. Throws [ApiException] (bad code, no such Jam, full, too many tries). */
+    suspend fun joinJam(code: String): JamInfo = jamCall { api.joinJam(ps.deviceId, code.trim().uppercase()) }
+
+    /** Leaves the Jam. The song and queue stay, back on this person's own player. */
+    suspend fun leaveJam(): JamInfo = jamCall { api.leaveJam() }
+
+    /** Host only: let everyone control playback, or only the host. */
+    suspend fun setJamControl(everyone: Boolean): JamInfo = jamCall { api.setJamControl(if (everyone) "everyone" else "host") }
+
+    private suspend fun jamCall(f: suspend () -> JamInfo): JamInfo {
+        if (ps.local) throw ApiException(0, "network", "You're offline. A Jam needs a connection.")
+        val gen = generation
+        val j = try { f() } catch (e: ApiException) {
+            if (e.isAuth) _events.tryEmit(SyncEvent.SignedOut)
+            throw e
+        }
+        if (gen == generation) {
+            setJam(j)
+            resync()   // the server copied the Jam's queue and song into this player (or gave it back)
+        }
+        return j
+    }
+
     // ------------------------------------------------------------------ realtime
     private fun connect() {
         val id = ps.deviceId ?: return
@@ -244,6 +297,7 @@ class PlayerSync(
                     attempt = 0
                     set { it.copy(connected = true) }
                     resync()
+                    refreshJam()
                 }
             }
 
@@ -299,6 +353,7 @@ class PlayerSync(
                     ?: (o["value"] as? JsonPrimitive)?.doubleOrNull
                 if (cmd == "volume" && v != null && isActive) applyVolume(v.toInt())
             }
+            "jam" -> JamInfo.parse(data)?.let { setJam(it) }
             "toast" -> {
                 val text = runCatching {
                     val o = SongsJson.parseToJsonElement(data)
@@ -831,7 +886,8 @@ class PlayerSync(
             server_ts = nowServerSec(),
         ) ?: emptyState(me)
         val dev = Device(me, ps.deviceName.ifBlank { defaultDeviceName }, deviceType, true, st.volume, true)
-        set { it.copy(local = true, deviceId = me, state = st.copy(devices = listOf(dev)), devices = listOf(dev), connected = false, ready = true) }
+        // Offline, this phone plays on its own: it isn't in step with a Jam until it's back (then the Jam is read again).
+        set { it.copy(local = true, deviceId = me, state = st.copy(devices = listOf(dev)), devices = listOf(dev), connected = false, ready = true, jam = null) }
         say("You're offline. Downloaded songs keep playing on this phone.")
         if (timers == null) startTimers()
         scheduleLeaveLocal()
