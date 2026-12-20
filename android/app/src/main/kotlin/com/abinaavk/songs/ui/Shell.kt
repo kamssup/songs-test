@@ -513,6 +513,8 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
 }
 
 /** Big screen titles beside the avatar on the tabs, and a back arrow with a title on the inner pages. */
+private val COLLECTION_ROUTES = listOf("album/", "artist/", "playlist/", "liked", "songs", "genre/", "mix/")
+
 @Composable
 private fun TopBar(app: AppUi) {
     val e = LocalEcho.current
@@ -522,6 +524,8 @@ private fun TopBar(app: AppUi) {
     val tab = if (root) TABS.firstOrNull { it.route == AppUi.tabOf(full) } else null
     val route = if (root) full else full.substringAfter('/')
     val canGoBack = !root && app.nav.previousBackStackEntry != null
+    // Song-list pages (playlists, albums, Liked Songs...) draw their own bar over the cover, so the page starts at the top.
+    if (!root && COLLECTION_ROUTES.any { route.startsWith(it) }) return
     val title = when {
         root && full.startsWith("home") -> greeting()
         root && full.startsWith("search") -> "Search"
@@ -598,9 +602,11 @@ private fun MiniPlayer(app: AppUi) {
     // the player's large cover loads while the mini player shows, so opening the player shows it at once
     val mctx = LocalContext.current
     LaunchedEffect(t.cover_id) { prefetchCovers(mctx, listOf(t.cover_id), 800) }
-    val bg = Brush.horizontalGradient(listOf(lerp(base, Color.Black, 0.28f), lerp(base, Color.Black, 0.55f)))
+    // A calm panel with a hint of the song's colour, so it sits well on any page's own colour.
+    val panel = if (e.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F4)
+    val bg = Brush.horizontalGradient(listOf(lerp(panel, base, if (e.dark) 0.22f else 0.14f), panel))
     Column(
-        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = base, spotColor = base)
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(8.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp)).background(bg)
             .clickable { app.playerOpen = true }.testTag("mini-player"),
     ) {
@@ -608,7 +614,7 @@ private fun MiniPlayer(app: AppUi) {
             Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 8.dp, color = t.color)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                Text(t.title, color = e.text, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val jam = ui.jam
                 if (jam != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("mini-jam")) {
@@ -616,7 +622,7 @@ private fun MiniPlayer(app: AppUi) {
                     Spacer(Modifier.width(4.dp))
                     Text("Jam · ${jam.code}", color = e.teal, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
                     val rest = if (other) ui.activeDevice?.name ?: "Another device" else artistLine(t)
-                    if (rest.isNotEmpty()) Text(" • $rest", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall,
+                    if (rest.isNotEmpty()) Text(" • $rest", color = e.muted, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else if (other) Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Devices, null, tint = e.teal, modifier = Modifier.size(14.dp))
@@ -624,18 +630,18 @@ private fun MiniPlayer(app: AppUi) {
                     Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     val line = artistLine(t)
-                    if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (line.isNotEmpty()) Text(line, color = e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             val liked = app.liked(t)
             IconButton(onClick = { app.like(t, !liked) }) {
                 Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
-                    tint = if (liked) e.accent else Color.White)
+                    tint = if (liked) e.accent else e.text)
             }
             if (ui.buffering && ui.isActive && s.is_playing) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp) }
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = e.text, strokeWidth = 2.5.dp) }
             } else IconButton(onClick = { sync.togglePlay() }) {
-                Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+                Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = e.text, modifier = Modifier.size(32.dp))
             }
         }
         MiniProgress(app, t.duration_ms)
@@ -647,8 +653,8 @@ private fun MiniPlayer(app: AppUi) {
 private fun MiniProgress(app: AppUi, durationMs: Long) {
     val pos = rememberPosition(app)
     val f = (pos.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
-    Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Color.White))
+    Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(e.line)) {
+        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(e.text))
     }
 }
 
