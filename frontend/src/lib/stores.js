@@ -17,6 +17,13 @@ if (typeof window !== 'undefined') {
 // ---- auth
 const ME_KEY = 'gs.me';
 export const authStore = createStore({ loaded: false, user: null, config: { registration: false, google: false, setup_needed: false, downloads: true } });
+/** Names the account whose things on this device (settings, downloads) are in use: "u<id>", or "anon" signed out.
+ *  Before the server answers, the account last signed in here. */
+export function accountKey() {
+  const st = authStore.get();
+  const u = st.loaded ? st.user : LS(ME_KEY, null);
+  return u && u.id != null ? `u${u.id}` : 'anon';
+}
 export async function loadAuth() {
   try {
     const c = await get('/api/auth/config');
@@ -63,16 +70,44 @@ export const ACCENTS = [
 // Accents from the older looks (the first dark one and the warm "Echo" one) move to coral, so the new palette reads well.
 const OLD_ACCENTS = new Set(['#2dd4bf', '#38bdf8', '#a78bfa', '#fb7185', '#fbbf24', '#a3e635', '#e2622b', '#e9b44c', '#2f8f87', '#9b4f86', '#c2452d', '#4b67c4']);
 const migrate = (s) => (s && OLD_ACCENTS.has(String(s.accent).toLowerCase()) ? { ...s, accent: SETTING_DEFAULTS.accent } : s);
-export const settingsStore = createStore(migrate({ ...SETTING_DEFAULTS, ...LS('gs.settings', {}) }));
+// Settings are kept per account on this device; the pre-1.7 shared copy goes to the first account that signs in.
+const settingsKey = () => `gs.settings.${accountKey()}`;
+function readSettings() {
+  const k = accountKey();
+  let own = LS(settingsKey(), null);
+  if (!own && k !== 'anon') {
+    own = LS('gs.settings', null);
+    if (own) { LSset(settingsKey(), own); try { localStorage.removeItem('gs.settings'); } catch { /* storage off */ } }
+  }
+  return migrate({ ...SETTING_DEFAULTS, ...(own || {}) });
+}
+export const settingsStore = createStore(readSettings());
 let saveTimer;
+let unsaved = {};
 export function updateSettings(patch, { remote = true } = {}) {
   settingsStore.set(patch);
-  LSset('gs.settings', settingsStore.get());
+  LSset(settingsKey(), settingsStore.get());
   if (remote && authStore.get().user) {
+    // Send only what changed here, so an old tab can't put back settings changed since on the phone.
+    unsaved = { ...unsaved, ...patch };
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { put('/api/settings', settingsStore.get()).catch(() => {}); }, 600);
+    saveTimer = setTimeout(() => { const send = unsaved; unsaved = {}; put('/api/settings', send).catch(() => {}); }, 600);
   }
 }
+/** Drops settings changes not yet sent (signing out, or another account signing in). */
+export function cancelSettingsSave() { clearTimeout(saveTimer); unsaved = {}; }
+
+// When the account changes (sign out, or someone else signs in), drop the last account's unsent changes and show
+// this account's own settings and recent searches, never the last one's.
+let settingsAccount = accountKey();
+authStore.subscribe(() => {
+  const k = accountKey();
+  if (k === settingsAccount) return;
+  settingsAccount = k;
+  cancelSettingsSave();
+  settingsStore.set(readSettings());
+  if (typeof document !== 'undefined') applyTheme();
+});
 export async function loadServerSettings() {
   try {
     const s = await get('/api/settings');
@@ -80,7 +115,7 @@ export async function loadServerSettings() {
     if (blob && typeof blob === 'object') {
       const clean = {};
       Object.keys(SETTING_DEFAULTS).forEach((k) => { if (blob[k] !== undefined) clean[k] = blob[k]; });
-      if (Object.keys(clean).length) { settingsStore.set(migrate({ ...settingsStore.get(), ...clean })); LSset('gs.settings', settingsStore.get()); applyTheme(); }
+      if (Object.keys(clean).length) { settingsStore.set(migrate({ ...settingsStore.get(), ...clean })); LSset(settingsKey(), settingsStore.get()); applyTheme(); }
       // A private session started on another device (the phone) counts here too.
       if (blob.privateUntil !== undefined) { try { localStorage.setItem('gs.privateUntil', String(Number(blob.privateUntil) || 0)); } catch { /* storage off */ } }
     }

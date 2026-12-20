@@ -163,6 +163,7 @@ class AppGraph(val app: SongsApp) {
         attachCache()
         scope.launch { _user.collect { attachCache() } }
         downloads.refreshPlayed()
+        _user.value?.let { downloads.claimFor(it.id) }   // downloads made before 1.7 belong to the account signed in
         watchNetwork()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -206,6 +207,8 @@ class AppGraph(val app: SongsApp) {
 
     fun signedIn(user: User) {
         prefs.put(KEY_USER, SongsJson.encodeToString(User.serializer(), user))
+        if (downloads.claimFor(user.id)) toast("Downloads from the last account on this phone were removed.")
+        else downloads.resumeAuto()
         _user.value = user
         player.start()
         refreshConfig()
@@ -240,7 +243,8 @@ class AppGraph(val app: SongsApp) {
     private fun clearAccount() {
         player.stop()
         _user.value?.let { u -> runCatching { cacheDir(u.id).deleteRecursively() } }
-        downloads.forgetPlayed()
+        downloads.signedOut()
+        com.abinaavk.songs.ui.SongListCache.clear(app)
         cookies.clear()
         prefs.put(KEY_USER, null)
         prefs.put(KEY_RECENT, null)

@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
+import threading
 import zipfile
 from pathlib import Path
 
-from flask import Blueprint, g, send_file
+from flask import Blueprint, Response, g, send_file, stream_with_context
 
 import core
 from auth import login_required, is_admin
@@ -102,22 +102,69 @@ def _zip(d, rows, title: str, numbered: bool):
         raise ApiError(404, "no_audio", "None of these songs has an audio file.")
     if total > MAX_ZIP_BYTES:
         raise ApiError(413, "too_large", "These songs are too large for one ZIP (4 GB). Save a smaller playlist.")
-    tmpdir = core.data_path(cfg(), "cache")
-    tmpdir.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix="zip-", suffix=".zip", dir=str(tmpdir))
-    try:
-        with os.fdopen(fd, "wb") as out, zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-            for path, name in files:           # audio is already compressed: store, don't deflate
-                z.write(path, arcname=name)
-        fh = open(tmp, "rb")
-    finally:
+    uid = g.user["id"]
+    with _zip_lock:
+        if uid in _zipping:
+            raise ApiError(429, "busy", "Another ZIP is still being saved. Wait for it to finish, then try again.")
+        _zipping.add(uid)
+
+    def gen():
+        # Built as it's sent, so the first bytes leave at once (a proxy gives up on a response that stays silent for a
+        # minute or two) and nothing is written to the server's disk.
+        pipe = _Pipe()
         try:
-            os.unlink(tmp)                     # the open handle keeps the data until the response is sent
-        except OSError:
-            pass
-    resp = send_file(fh, mimetype="application/zip", as_attachment=True, download_name=_safe(title, "songs") + ".zip")
+            with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+                for path, name in files:       # audio is already compressed: store, don't deflate
+                    zi = zipfile.ZipInfo.from_file(path, arcname=name)
+                    zi.compress_type = zipfile.ZIP_STORED
+                    with open(path, "rb") as src, z.open(zi, "w", force_zip64=True) as dst:
+                        while True:
+                            chunk = src.read(256 * 1024)
+                            if not chunk:
+                                break
+                            dst.write(chunk)
+                            if len(pipe.buf) >= 256 * 1024:
+                                yield pipe.take()
+                    yield pipe.take()
+            yield pipe.take()
+        finally:
+            with _zip_lock:
+                _zipping.discard(uid)
+
+    from routes.playlists import attachment_header
+    resp = Response(stream_with_context(gen()), mimetype="application/zip")
+    resp.headers["Content-Disposition"] = attachment_header(_safe(title, "songs"), "zip", "songs")
     resp.headers["Cache-Control"] = "private, no-store"
+    resp.headers["X-Accel-Buffering"] = "no"
     return resp
+
+
+class _Pipe:
+    """A write-only file for ZipFile that hands out what was written so far (no seeking: ZipFile then writes each
+    entry's sizes after its data, which every unzip tool reads)."""
+    def __init__(self):
+        self.buf = bytearray()
+        self.pos = 0
+
+    def write(self, b):
+        self.buf += b
+        self.pos += len(b)
+        return len(b)
+
+    def tell(self):
+        return self.pos
+
+    def flush(self):
+        pass
+
+    def take(self) -> bytes:
+        out = bytes(self.buf)
+        self.buf.clear()
+        return out
+
+
+_zip_lock = threading.Lock()
+_zipping: set = set()
 
 
 @bp.get("/api/albums/<int:alid>/download.zip")

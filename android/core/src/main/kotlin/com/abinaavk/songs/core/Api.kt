@@ -155,8 +155,9 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
         return requireNotNull((base.toString() + p).toHttpUrlOrNull()) { "Bad path $path" }
     }
 
-    fun streamUrl(trackId: Long, quality: String, format: String? = null): String =
-        url("api/tracks/$trackId/stream?quality=${enc(quality)}" + (format?.let { "&format=${enc(it)}" } ?: "")).toString()
+    fun streamUrl(trackId: Long, quality: String, format: String? = null, version: String? = null): String =
+        url("api/tracks/$trackId/stream?quality=${enc(quality)}" + (format?.let { "&format=${enc(it)}" } ?: "") +
+            (version?.let { "&v=${enc(it)}" } ?: "")).toString()
     fun coverUrl(id: Long?, size: Int = 300): String? = id?.let { url("api/covers/$it?size=$size").toString() }
 
     // ------------------------------------------------------------------ plumbing
@@ -285,7 +286,42 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     suspend fun genre(name: String) = call("GET", "api/genres/${encPath(name)}", GenreDetail.serializer())
     suspend fun search(q: String) = call("GET", "api/search?q=${enc(q)}", SearchResult.serializer())
     suspend fun lyrics(id: Long) = call("GET", "api/tracks/$id/lyrics", Lyrics.serializer())
-    suspend fun likes() = call("GET", "api/likes", Paged.serializer(Track.serializer()))
+    suspend fun likes(offset: Int = 0, limit: Int = 500) = call("GET", "api/likes?offset=$offset&limit=$limit", Paged.serializer(Track.serializer()))
+
+    /** Songs by id, 500 per request: fresh names and covers for the songs saved on this phone. */
+    suspend fun tracksByIds(ids: List<Long>): List<Track> = ids.chunked(500).flatMap { ch ->
+        call("GET", "api/tracks?ids=${ch.joinToString(",")}&limit=500", Paged.serializer(Track.serializer())).items
+    }
+
+    /** Every liked song, newest first, page by page (the server sends at most 500 at a time). */
+    suspend fun allLikes(): List<Track> = pageAll { off -> likes(off, 500).let { it.items to it.total } }
+
+    /** Every song in a genre, page by page. */
+    suspend fun genreAll(name: String): GenreDetail {
+        var first: GenreDetail? = null
+        val items = pageAll { off ->
+            val g = call("GET", "api/genres/${encPath(name)}?offset=$off&limit=500", GenreDetail.serializer())
+            if (first == null) first = g
+            g.items to g.total
+        }
+        return (first ?: GenreDetail(name = name)).copy(items = items, total = items.size)
+    }
+
+    /** Every album, A to Z, page by page. */
+    suspend fun allAlbums(sort: String? = "title"): List<Album> = pageAll { off -> albums(off, 500, sort).let { it.items to it.total } }
+
+    /** Every artist, page by page. */
+    suspend fun allArtists(): List<Artist> = pageAll { off -> artists(off, 1000).let { it.items to it.total } }
+
+    private suspend fun <T> pageAll(max: Int = 50_000, page: suspend (offset: Int) -> Pair<List<T>, Int>): List<T> {
+        val out = ArrayList<T>()
+        while (out.size < max) {
+            val (items, total) = page(out.size)
+            out += items
+            if (items.isEmpty() || out.size >= total) break
+        }
+        return out
+    }
     suspend fun like(id: Long, liked: Boolean) = send(if (liked) "POST" else "DELETE", "api/tracks/$id/like")
     suspend fun mix(id: String): List<Track> {
         val el = get("api/mixes/${encPath(id)}") as? JsonObject ?: return emptyList()

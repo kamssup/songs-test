@@ -100,6 +100,8 @@ def _cond_sql(c, uid):
         a, b = _num(lo), _num(hi)
         if a is None or b is None:
             return "0", []
+        if f == "duration":
+            a, b = a * 1000, b * 1000   # rule values in seconds, like the single-value rules below
         return f"{col} BETWEEN ? AND ?", [*pre, a, b]
     if op == "contains":
         op = "is"
@@ -282,6 +284,7 @@ def join():
         with d.tx():
             d.x("INSERT OR IGNORE INTO playlist_members(playlist_id,user_id,joined_at) VALUES (?,?,?)", (p["id"], uid, now()))
             core.log_activity(d, uid, "playlist_join", {"playlist_id": p["id"], "name": p["name"]})
+        _tell(d, p["id"])
     return jsonify(_pl_out(d, p, is_admin(), uid))
 
 
@@ -289,6 +292,7 @@ def join():
 @login_required
 def leave(pid):
     d, uid = db(), _uid()
+    _tell(d, pid)
     if d.x("DELETE FROM playlist_members WHERE playlist_id=? AND user_id=?", (pid, uid)).rowcount != 1:
         raise ApiError(404, "not_found", "You're not in that playlist.")
     return jsonify(ok=True)
@@ -306,16 +310,36 @@ def _flag(b):
     return None if v is None else int(bool(v))
 
 
+def _people_of(d, pid) -> set:
+    """The owner and everyone who joined: who must hear about a change to this playlist."""
+    out = {r["user_id"] for r in d.q("SELECT user_id FROM playlist_members WHERE playlist_id=?", (pid,))}
+    own = d.one("SELECT user_id FROM playlists WHERE id=?", (pid,))
+    if own:
+        out.add(own["user_id"])
+    return out
+
+
+def _tell(d, pid):
+    """Live sync tells these people about this request's change (read before the change can hide them)."""
+    g.sync_users = set(getattr(g, "sync_users", set())) | _people_of(d, pid)
+
+
+def _check_room(d, uid):
+    """Every way of making a playlist (new, duplicate, M3U import) keeps to the same limit; call inside the insert's
+    transaction so two at once can't both slip under it."""
+    if d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=?", (uid,))["c"] >= MAX_PLAYLISTS:
+        raise ApiError(409, "limit", "Playlist limit reached.")
+
+
 @bp.post("/api/playlists")
 @login_required
 def create():
     d, uid, b = db(), _uid(), body()
     name = _name(b)
     rules = validate_rules(b.get("rules")) if b.get("rules") else None
-    if d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=?", (uid,))["c"] >= MAX_PLAYLISTS:
-        raise ApiError(409, "limit", "Playlist limit reached.")
     t = now()
     with d.tx():
+        _check_room(d, uid)
         pid = d.x("INSERT INTO playlists(user_id,name,description,rules,is_public,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                   (uid, name, core.clean_str(b.get("description"), 2000), jdump(rules) if rules else None, _flag(b) or 0, t, t)).lastrowid
         tids = b.get("track_ids")
@@ -348,6 +372,7 @@ def get_one(pid):
 def patch(pid):
     d, uid, b = db(), _uid(), body()
     p = _get_pl(d, pid, uid, write=True)
+    _tell(d, pid)          # turning collaboration off still reaches the people who were in it
     sets, args = [], []
     if "collaborative" in b:
         on = bool(b.get("collaborative"))
@@ -373,6 +398,10 @@ def patch(pid):
             raise ApiError(422, "bad_rules", "Cannot convert a smart playlist to manual.")
         if rules is not None and not p["rules"] and d.one("SELECT 1 FROM playlist_tracks WHERE playlist_id=? LIMIT 1", (pid,)):
             raise ApiError(409, "not_empty", "Only an empty playlist can become smart.")
+        # the end result counts, in one edit or several: a smart playlist can't be collaborative
+        stays_collab = bool(b.get("collaborative")) if "collaborative" in b else bool(p["collaborative"])
+        if rules is not None and stays_collab:
+            raise ApiError(409, "smart_playlist", "Smart playlists fill themselves, so they can't be collaborative.")
         sets.append("rules=?")
         args.append(jdump(rules) if rules else None)
     if "cover_id" in b:
@@ -397,6 +426,7 @@ def patch(pid):
 def delete(pid):
     d, uid = db(), _uid()
     p = _get_pl(d, pid, uid, write=True)
+    _tell(d, pid)          # before the members' rows go with the playlist
     with d.tx():
         d.x("DELETE FROM playlists WHERE id=?", (pid,))
         _log(d, uid, "delete", p)
@@ -410,6 +440,7 @@ def duplicate(pid):
     p = _get_pl(d, pid, uid)
     t = now()
     with d.tx():
+        _check_room(d, uid)
         nid = d.x("INSERT INTO playlists(user_id,name,description,rules,is_public,cover_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
                   (uid, (p["name"] + " (copy)")[:200], p["description"], p["rules"], 0, p["cover_id"], t, t)).lastrowid
         if not p["rules"]:
@@ -531,8 +562,19 @@ def move_track(pid, eid):
 
 
 # --------------------------------------------------------------------------- M3U
+def attachment_header(base, ext, fallback="playlist"):
+    """A download's Content-Disposition that every server can send: headers must be Latin-1, so a Tamil or Chinese
+    name goes in filename* (UTF-8) with a plain ASCII filename beside it for older browsers."""
+    from urllib.parse import quote
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode()
+    plain = re.sub(r"[^A-Za-z0-9 ._()\-]+", "_", plain).strip(" ._") or fallback
+    return f"attachment; filename=\"{plain}.{ext}\"; filename*=UTF-8''{quote(base + '.' + ext, safe='')}"
+
+
 def _fname(s):
-    return re.sub(r"[^\w .\-()]+", "_", s, flags=re.UNICODE).strip(" .") or "playlist"
+    """A file name from a playlist name: keeps every script's letters and marks, drops what file systems refuse."""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", s).strip(" .") or "playlist"
 
 
 @bp.get("/api/playlists/<int:pid>/export.m3u")
@@ -551,7 +593,7 @@ def export_m3u(pid):
         lines.append(f"#EXTINF:{round((t['duration_ms'] or 0) / 1000)},{artist} - {title}" if artist else f"#EXTINF:{round((t['duration_ms'] or 0) / 1000)},{title}")
         lines.append(_fname(f"{artist} - {title}" if artist else title) + ".mp3")
     resp = Response("\n".join(lines) + "\n", mimetype="audio/x-mpegurl")
-    resp.headers["Content-Disposition"] = f'attachment; filename="{_fname(p["name"])}.m3u"'
+    resp.headers["Content-Disposition"] = attachment_header(_fname(p["name"]), "m3u")
     return resp
 
 
@@ -618,6 +660,7 @@ def import_m3u():
         (ids.append(found) if found else missing.append(f"{artist} - {title}" if artist else title))
     t = now()
     with d.tx():
+        _check_room(d, uid)
         pid = d.x("INSERT INTO playlists(user_id,name,description,is_public,created_at,updated_at) VALUES (?,?,?,0,?,?)",
                   (uid, name or "Imported playlist", "", t, t)).lastrowid
         for i, tid in enumerate(ids):

@@ -229,6 +229,19 @@ function setLocal(p) {
   if (old.track?.id !== next.track?.id || old.is_playing !== next.is_playing) updateMediaSession(next.track, next.is_playing);
   return next;
 }
+/** The items of `raw` that pass `keep`, and where the picked occurrence (`index` in raw) ended up. When the picked one
+ *  is dropped, the next one that stays is picked (or the last), and `gone` says to start it from the beginning. */
+export function pickPlayable(raw, index, keep) {
+  const list = []; let at = -1; let gone = false;
+  raw.forEach((x, j) => {
+    if (!keep(x)) return;
+    if (at < 0 && j >= index) { at = list.length; gone = j !== index; }
+    list.push(x);
+  });
+  if (at < 0) { at = Math.max(0, list.length - 1); gone = true; }
+  return { list, index: at, gone };
+}
+
 function localCmd(name, a = {}) {
   const s = ps().state || emptyState(ps().deviceId);
   const q = s.queue || [];
@@ -247,21 +260,23 @@ function localCmd(name, a = {}) {
   };
   switch (name) {
     case 'play': {
-      const asked = (a.track_ids || []).map((id) => known.get(id)).filter(Boolean);
-      if (!asked.length) { toast("You're offline. Open Downloads to play the songs saved on this device."); return null; }
-      const list = asked.filter(playable);
-      if (!list.length) { toast("That song isn't downloaded, so it can't play offline."); return null; }
+      // Keep each song's place in the list as asked, so the picked occurrence plays even when songs before it
+      // (or duplicates of it) aren't on this device.
+      const raw = (a.track_ids || []).map((id) => known.get(id) || null);
+      if (!raw.some(Boolean)) { toast("You're offline. Open Downloads to play the songs saved on this device."); return null; }
+      const keep = pickPlayable(raw, a.index || 0, (t) => !!t && playable(t));
+      if (!keep.list.length) { toast("That song isn't downloaded, so it can't play offline."); return null; }
+      const list = keep.list;
       if (a.shuffle) {
         // like the server: a random first song (unless one was picked), the rest mixed after it
-        const first = a.index != null ? Math.max(0, list.findIndex((t) => t.id === asked[a.index]?.id)) : Math.floor(Math.random() * list.length);
+        const first = a.index != null ? keep.index : Math.floor(Math.random() * list.length);
         const rest = list.filter((_, k) => k !== first);
         for (let k = rest.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [rest[k], rest[j]] = [rest[j], rest[k]]; }
         const mixed = [list[first], ...rest];
         return setLocal({ queue: mixed.map(entry), queue_index: 0, track: mixed[0], position_ms: 0, is_playing: true, shuffle: true, context: a.context || null });
       }
-      const want = asked[a.index || 0];
-      const i = Math.max(0, list.findIndex((t) => t.id === want?.id));
-      return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: a.position_ms || 0, is_playing: true, context: a.context || null });
+      const i = keep.index;
+      return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: keep.gone ? 0 : a.position_ms || 0, is_playing: true, context: a.context || null });
     }
     case 'pause': return setLocal({ is_playing: false, position_ms: pos() });
     case 'resume': return s.track ? setLocal({ is_playing: true, position_ms: pos() }) : null;

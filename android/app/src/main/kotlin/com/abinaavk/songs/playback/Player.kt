@@ -219,21 +219,53 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
             .build()
         val q = quality()
         // A copy kept from an earlier play needs no data, and is the only way to play with no connection.
-        val uri = graph.downloads.playedUri(track.id, q, graph.online.value) ?: api.streamUrl(track.id, q, format())
-        return MediaItem.Builder()
+        val uri = graph.downloads.playedUri(track.id, q, graph.online.value, track.audio_v) ?: api.streamUrl(track.id, q, format(), track.audio_v)
+        val b = MediaItem.Builder()
             .setMediaId("t${track.id}-q${qid ?: "x"}-${seq++}")
             .setUri(uri)
-            .setCustomCacheKey(cacheKey(track.id))
+        // Only a finished download plays from the downloads store: a half-downloaded file is in another quality than
+        // the stream, and the two must never be joined in one song.
+        if (graph.downloads.isFullyDownloaded(track.id)) b.setCustomCacheKey(cacheKey(track.id))
+        return b
             .setMediaMetadata(meta)
             .setTag(Entry(track, qid))
             .build()
     }
     private var seq = 0L
 
-    /** Makes sure the media service (notification, lock screen) is running while this phone plays. */
+    /**
+     * Makes sure the media service (notification, lock screen) is running while this phone plays. When another device
+     * sends playback here while Songs is in the background, Android may refuse to start the service; playing without it
+     * would mean no controls and music the phone can cut off at any moment. So this phone pauses instead and shows a
+     * notification that opens Songs to play here.
+     */
     private fun ensureService() {
-        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        runCatching { app.startService(Intent(app, PlaybackService::class.java)) }
+        if (PlaybackService.running) return
+        val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val started = runCatching { app.startService(Intent(app, PlaybackService::class.java)) }.isSuccess
+        if (started || inFront) return
+        exo.pause()
+        sync?.pause()
+        askToOpen()
+    }
+
+    private fun askToOpen() {
+        val nm = app.getSystemService<android.app.NotificationManager>() ?: return
+        val open = android.app.PendingIntent.getActivity(
+            app, 7,
+            Intent(app, com.abinaavk.songs.MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(com.abinaavk.songs.MainActivity.EXTRA_OPEN_PLAYER, true),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = androidx.core.app.NotificationCompat.Builder(app, com.abinaavk.songs.SongsApp.CHANNEL_PLAYBACK)
+            .setSmallIcon(com.abinaavk.songs.R.drawable.ic_stat_songs)
+            .setContentTitle("Play on this phone?")
+            .setContentText("Another device sent music here. Open Songs to start it.")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { nm.notify(REMOTE_PLAY_NOTIFICATION, n) }
     }
 
     private fun deviceName(): String {
@@ -260,6 +292,7 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
 
         /** The cache key of a song, the same for every quality, so a download serves any stream URL. */
         fun cacheKey(trackId: Long) = "track-$trackId"
+        private const val REMOTE_PLAY_NOTIFICATION = 51
     }
 }
 

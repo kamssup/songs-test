@@ -591,6 +591,7 @@ def tracks_out(d: Database, rows, uid) -> list[dict]:
     arts: dict[int, list] = {}
     liked: set = set()
     plays: dict[int, int] = {}
+    files: dict[int, list] = {}
     for ch in _chunks(ids):
         ph = ",".join("?" * len(ch))
         for r in d.q(f"SELECT ta.track_id tid,a.id,a.name FROM track_artists ta JOIN artists a ON a.id=ta.artist_id "
@@ -601,6 +602,9 @@ def tracks_out(d: Database, rows, uid) -> list[dict]:
                 liked.add(r["track_id"])
             for r in d.q(f"SELECT track_id,COUNT(*) c FROM play_history WHERE user_id=? AND track_id IN ({ph}) GROUP BY track_id", [uid, *ch]):
                 plays[r["track_id"]] = r["c"]
+        for r in d.q(f"SELECT track_id,kind,tier,id,size FROM track_files WHERE track_id IN ({ph}) AND kind IN ('main','original','stream') "
+                     f"ORDER BY track_id,kind,tier", ch):
+            files.setdefault(r["track_id"], []).append(f"{r['kind'][0]}{(r['tier'] or '')[:1]}{r['id']}.{r['size']}")
     alb_ids = sorted({r["album_id"] for r in rows if r["album_id"]})
     albums = {}
     for ch in _chunks(alb_ids):
@@ -636,6 +640,9 @@ def tracks_out(d: Database, rows, uid) -> list[dict]:
             "cover_id": cid, "color": colors.get(cid) if cid else None,
             "liked": r["id"] in liked, "play_count": plays.get(r["id"], 0),
             "has_lyrics": bool(r["has_lyrics"]), "status": r["status"],
+            # Changes whenever the song's audio files change (a new streaming copy, a replaced or retagged file), so
+            # players that keep audio by address never join pieces of two different files.
+            "audio_v": hashlib.sha1("|".join(files.get(r["id"], [])).encode()).hexdigest()[:10],
         })
     return out
 

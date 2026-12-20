@@ -68,6 +68,8 @@ data class Track(
     val status: String? = null,
     /** Set on songs inside a playlist: the playlist entry (needed to remove or move it). */
     @Serializable(with = FlexibleStringSerializer::class) val entry_id: String? = null,
+    /** Changes when the song's audio files change; part of the stream address, so saved audio never mixes two files. */
+    val audio_v: String? = null,
 ) {
     /** "Artist, Other artist" as shown under a song title. */
     val artistNames: String

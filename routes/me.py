@@ -207,26 +207,40 @@ def export():
 
 
 def _match_track(d, ref, vis, cache):
-    """Resolve an exported track reference to a visible track id on this server."""
+    """Resolve an exported track reference to a visible track id on this server.
+
+    The exported id is tried first, and kept only when its title (and artist, when given) still match. Otherwise the
+    best song with the same title is picked by artist, then album, then the closest length, so a live version or a
+    same-titled song by another band isn't swapped in for the one that was exported."""
     if not isinstance(ref, dict):
         return None
     title = core.clean_str(ref.get("title"), 300)
     artist = core.clean_str(ref.get("artist"), 200)
-    key = (core.norm_text(title), core.norm_text(artist))
+    album = core.clean_str(ref.get("album"), 300)
+    dur = core.to_int(ref.get("duration_ms"))
+    na, nal = core.norm_text(artist or ""), core.norm_text(album or "")
+    tid = core.to_int(ref.get("id") if ref.get("id") is not None else ref.get("track_id"))
+    if tid is not None and title:
+        r = d.one(_REF_SQL + f"WHERE t.id=? AND t.title=? COLLATE NOCASE AND {vis}", (tid, title))
+        if r and (not artist or core.norm_text(r["artist"] or "") == na):
+            return r["id"]
+    if not title:
+        return None
+    key = (core.norm_text(title), na, nal, round(dur / 2000) if dur else None)
     if key in cache:
         return cache[key]
-    tid = core.to_int(ref.get("id"))
-    found = None
-    if tid is not None and title:
-        r = d.one(f"SELECT t.id FROM tracks t WHERE t.id=? AND t.title=? COLLATE NOCASE AND {vis}", (tid, title))
-        found = r["id"] if r else None
-    if found is None and title:
-        for r in d.q(f"SELECT t.id,a.name an FROM tracks t LEFT JOIN artists a ON a.id=t.artist_id WHERE t.title=? COLLATE NOCASE AND {vis} ORDER BY t.id LIMIT 20", (title,)):
-            if not artist or core.norm_text(r["an"] or "") == key[1]:
-                found = r["id"]
-                break
-    cache[key] = found
-    return found
+    best, best_score = None, None
+    for r in d.q(_REF_SQL + f"WHERE t.title=? COLLATE NOCASE AND {vis} ORDER BY t.id LIMIT 50", (title,)):
+        if artist and core.norm_text(r["artist"] or "") != na:
+            continue
+        score = (
+            0 if not album or core.norm_text(r["album"] or "") == nal else 1,
+            abs((r["duration_ms"] or 0) - dur) if dur else 0,
+        )
+        if best_score is None or score < best_score:
+            best, best_score = r["id"], score
+    cache[key] = best
+    return best
 
 
 @bp.post("/api/me/import")

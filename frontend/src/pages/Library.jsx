@@ -151,8 +151,8 @@ export default function Library() {
   const [sort, setSort] = useStored(SORT_KEY, 'recent');
   const [filter, setFilter] = useState('all');
   const hasTools = tab === 'playlists' || tab === 'albums' || tab === 'artists';
-  const albums = useApi(tab === 'albums' ? '/api/albums?limit=500&sort=title' : null);
-  const artists = useApi(tab === 'artists' ? '/api/artists?limit=500' : null);
+  const albums = useApi(tab === 'albums' ? '/api/albums?sort=title' : null, [], { all: true });
+  const artists = useApi(tab === 'artists' ? '/api/artists' : null, [], { all: true });
   const createMenu = (e) => openMenu(e, [
     { label: 'Create a playlist', icon: 'plus', onClick: () => openDialog('playlistEdit', { onSaved: (p) => go(`/playlist/${p.id || p.playlist?.id}`) }) },
     { label: 'Import M3U playlist', icon: 'upload', onClick: () => openDialog('importM3U') },

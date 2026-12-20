@@ -27,6 +27,9 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
   const canSave = useCanSave();
   const [loadedTracks, setLoadedTracks] = useState(null);
   useEffect(() => { setLoadedTracks(null); }, [dlKey, tracks?.length]);
+  // Every hook runs before any early return: a setting that changes whether this button shows must not change the
+  // number of hooks between renders (React would throw and blank the page).
+  const autoOn = useSyncExternalStore(subscribeAuto, () => autoDownloadOn(dlKey), () => false);
   if (!offlineSupported() && !(zip && canSave)) return null;
   const st = savedState(loadedTracks || tracks || []);
   const load = async () => {
@@ -37,7 +40,6 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
   const running = job && job.state === 'running';
   // Liked Songs and playlists can keep their new songs downloaded (like the Android app's download switch).
   const autoable = offlineSupported() && !!autoKeyPath(dlKey);
-  const autoOn = useSyncExternalStore(subscribeAuto, () => autoDownloadOn(dlKey), () => false);
   const start = async () => {
     if (!offlineSupported()) return;
     if (autoable && !autoOn) setAutoDownload(dlKey, label, true);

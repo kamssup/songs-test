@@ -468,7 +468,7 @@ private fun DataSettings() {
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove all downloads?") },
-        text = { Text("Every downloaded song is deleted from this phone. They stay in your library to stream or download again.") },
+        text = { Text("Every downloaded song is deleted from this phone, and automatic downloads turn off so they don't come back. They stay in your library to stream or download again.") },
         confirmButton = { TextButton(onClick = { removing = false; graph.downloads.removeAll(); tick++ }) { Text("Remove all") } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
     )

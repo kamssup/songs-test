@@ -466,6 +466,32 @@ def _visible_ids(gs, uid, ids, admin) -> list[int]:
     return [i for i in ids if i in out]
 
 
+def keep_with_index(raw, keep, index):
+    """The items of [raw] that pass [keep], and where the picked occurrence ([index] in raw) ended up. When the picked
+    item itself was dropped, the next one that stays is picked instead (or the last), and gone is True so the caller
+    starts it from the beginning, not at the old song's position."""
+    out, new, gone = [], None, False
+    for j, x in enumerate(raw):
+        if not keep(x):
+            continue
+        if new is None and j >= index:
+            new, gone = len(out), j != index
+        out.append(x)
+    if new is None:
+        new, gone = max(0, len(out) - 1), True
+    return out, new, gone
+
+
+def _playable_with_index(gs, uid, admin, raw, index, from_context):
+    """The playable songs of a play request, keeping the song that was picked (see keep_with_index)."""
+    if from_context:
+        ids = [int(i) if str(i).lstrip("-").isdigit() else None for i in raw]
+        return keep_with_index(ids, lambda i: bool(i), index)
+    ids = [int(i) if str(i).lstrip("-").isdigit() else None for i in raw]
+    vis = set(_visible_ids(gs, uid, [i for i in ids if i is not None], admin))
+    return keep_with_index(ids, lambda i: i is not None and i in vis, index)
+
+
 def resolve_context(gs, uid, admin, ctx: dict):
     from routes import library, playlists
     typ, cid = ctx.get("type"), ctx.get("id")
@@ -704,17 +730,16 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             ctx = {"type": a["context"].get("type"), "id": a["context"].get("id"), "title": title}
         if not isinstance(ids, list) or not ids:
             raise ApiError(422, "nothing_to_play", "Provide track_ids or a context with tracks.")
-        ids = _visible_ids(gs, uid, ids, admin) if not a.get("context") else [i for i in ids if i]
+        # The index points into the list as sent; songs that can't play are dropped without moving the pick.
+        picked = core.to_int(a.get("index"))
+        ids, index, gone = _playable_with_index(gs, uid, admin, ids, max(0, picked or 0), bool(a.get("context")))
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
         if a.get("shuffle"):
             # "Shuffle" buttons: turn shuffle on and start from a random song unless one was picked.
             st["shuffle"] = True
-            index = core.to_int(a.get("index"))
-            if index is None:
-                index = random.randrange(len(ids))
-        else:
-            index = core.to_int(a.get("index"), 0) or 0
+            if picked is None:
+                index, gone = random.randrange(len(ids)), False
         index = max(0, min(index, len(ids) - 1))
         ids, index = queue_window(ids, index, max_q)
         st["queue"] = [_new_item(st, i, "context") for i in ids]
@@ -724,7 +749,8 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             random.shuffle(st["queue"])
             st["queue"].insert(0, cur)
             index = 0
-        st["idx"], st["pos"], st["ts"], st["playing"] = index, max(0, core.to_int(a.get("position_ms"), 0) or 0), t, True
+        start = 0 if gone else max(0, core.to_int(a.get("position_ms"), 0) or 0)
+        st["idx"], st["pos"], st["ts"], st["playing"] = index, start, t, True
         _sought(st)
         if target:
             _valid_target(gs, uid, target, t)

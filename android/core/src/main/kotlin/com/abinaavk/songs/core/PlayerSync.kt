@@ -1059,21 +1059,24 @@ class PlayerSync(
         }
         return when (name) {
             "play" -> {
-                val asked = a.trackIds.mapNotNull { known[it] }
-                if (asked.isEmpty()) { say("You're offline. Play a downloaded song, or one you played lately."); return null }
-                val list = asked.filter { playable(it) }
-                if (list.isEmpty()) { say("That song isn't saved on this phone, so it can't play offline."); return null }
+                // Keep each song's place in the list as asked, so the picked occurrence plays even when songs
+                // before it (or duplicates of it) aren't on this phone.
+                val raw = a.trackIds.map { known[it] }
+                if (raw.all { it == null }) { say("You're offline. Play a downloaded song, or one you played lately."); return null }
+                val keep = raw.withIndex().filter { (_, t) -> t != null && playable(t) }
+                if (keep.isEmpty()) { say("That song isn't saved on this phone, so it can't play offline."); return null }
+                val list = keep.map { it.value!! }
+                val picked = (a.index ?: 0).coerceIn(0, raw.size - 1)
+                var i = keep.indexOfFirst { it.index >= picked }
+                val gone = i < 0 || keep[i].index != picked
+                if (i < 0) i = keep.size - 1
                 if (a.shuffle) {
-                    val first = a.index?.let { i -> max(0, list.indexOfFirst { it.id == asked.getOrNull(i)?.id }) } ?: list.indices.random()
+                    val first = if (a.index != null) i else list.indices.random()
                     val rest = list.filterIndexed { k, _ -> k != first }.shuffled()
                     val mixed = listOf(list[first]) + rest
                     setLocal { it.copy(queue = mixed.map(::entry), queue_index = 0, track = mixed[0], position_ms = 0, is_playing = true, shuffle = true, context = a.context) }
                 } else {
-                    // start at the asked song, or the next saved one after it
-                    val from = (a.index ?: 0).coerceIn(0, asked.size - 1)
-                    val want = (asked.drop(from) + asked.take(from)).first { playable(it) }
-                    val i = max(0, list.indexOfFirst { it.id == want.id })
-                    setLocal { it.copy(queue = list.map(::entry), queue_index = i, track = list[i], position_ms = a.positionMs ?: 0, is_playing = true, context = a.context) }
+                    setLocal { it.copy(queue = list.map(::entry), queue_index = i, track = list[i], position_ms = if (gone) 0 else a.positionMs ?: 0, is_playing = true, context = a.context) }
                 }
             }
             "pause" -> setLocal { it.copy(is_playing = false, position_ms = pos()) }

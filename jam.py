@@ -395,15 +395,14 @@ def _apply(gs, room, uid, cmd, a, t):
         ids = a.get("track_ids")
         if a.get("context"):
             ids, _title = ps.resolve_context(gs, uid, False, a["context"])
-            ids = [i for i in ids if i]
-        else:
-            ids = ps._visible_ids(gs, uid, ids or [], False)
+        picked = core.to_int(a.get("index"))
+        # songs that can't play are dropped without moving the pick to another song
+        ids, index, _gone = ps._playable_with_index(gs, uid, False, ids or [], max(0, picked or 0), bool(a.get("context")))
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
-        index = core.to_int(a.get("index"))
-        if a.get("shuffle") and index is None:
+        if a.get("shuffle") and picked is None:
             index = secrets.randbelow(len(ids))
-        index = max(0, min(index or 0, len(ids) - 1))
+        index = max(0, min(index, len(ids) - 1))
         if a.get("shuffle"):
             first = ids[index]
             rest = ids[:index] + ids[index + 1:]
@@ -411,7 +410,7 @@ def _apply(gs, room, uid, cmd, a, t):
             ids, index = [first] + rest, 0
         ids, index = ps.queue_window(ids, index, MAX_QUEUE)
         room["queue"] = [_item(room, i, uid) for i in ids]
-        room["idx"], room["pos"], room["ts"], room["playing"] = index, max(0, core.to_int(a.get("position_ms"), 0) or 0), t, True
+        room["idx"], room["pos"], room["ts"], room["playing"] = index, 0 if _gone else max(0, core.to_int(a.get("position_ms"), 0) or 0), t, True
         return
     if cmd in ("resume", "toggle", "pause"):
         want = {"resume": True, "pause": False, "toggle": not room["playing"]}[cmd]

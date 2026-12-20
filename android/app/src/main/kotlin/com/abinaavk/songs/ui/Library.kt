@@ -145,7 +145,7 @@ fun LibraryScreen(initialTab: String?) {
         when (tab) {
             "playlists" -> PlaylistsTab(grid)
             "albums" -> {
-                val l = rememberLoad("albums") { app.graph.api.albums(limit = 500, sort = "title").items }
+                val l = rememberLoad("albums") { app.graph.api.allAlbums() }
                 LoadBox(l) { list ->
                     if (list.isEmpty()) EmptyState(Icons.Rounded.LibraryMusic, "No albums yet", "Albums show up here once songs are added.")
                     else LibEntries(list.map { a ->
@@ -156,7 +156,7 @@ fun LibraryScreen(initialTab: String?) {
                 }
             }
             "artists" -> {
-                val l = rememberLoad("artists") { app.graph.api.artists(limit = 500).items }
+                val l = rememberLoad("artists") { app.graph.api.allArtists() }
                 LoadBox(l) { list ->
                     if (list.isEmpty()) EmptyState(Icons.Rounded.LibraryMusic, "No artists yet", "Artists show up here once songs are added.")
                     else LibEntries(list.map { a ->
@@ -294,7 +294,8 @@ fun AllSongsList(header: (@Composable () -> Unit)?, state: LazyListState = remem
     LaunchedEffect(paged.items.size, paged.total) {
         if (paged.total >= 0 && paged.items.size >= paged.total) SongListCache.save(app.graph.app, paged.items.toList())
     }
-    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > paged.items.size - 30 } }
+    // keyed by the list: a library refresh makes a new one, and the old size would stop it loading more
+    val nearEnd by remember(paged, state) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > paged.items.size - 30 } }
     LaunchedEffect(nearEnd, paged.items.size) { if (nearEnd) paged.more() }
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (header != null) item { header() }
@@ -345,6 +346,9 @@ object SongListCache {
 
     fun load(ctx: android.content.Context): List<Track> =
         runCatching { com.abinaavk.songs.core.SongsJson.decodeFromString(ser, file(ctx).readText()) }.getOrDefault(emptyList())
+
+    /** On sign-out: the list belongs to that account. */
+    fun clear(ctx: android.content.Context) { runCatching { file(ctx).delete() } }
 }
 
 // ---------------------------------------------------------------------- downloads
@@ -924,7 +928,7 @@ fun PlaylistScreen(id: Long) {
 fun LikedScreen() {
     val app = LocalApp.current
     val e = LocalEcho.current
-    val l = rememberLoad("liked") { app.graph.api.likes().items }
+    val l = rememberLoad("liked") { app.graph.api.allLikes() }
     val tools = rememberListTools("liked")
     LoadBox(l) { all ->
         // Songs unliked on this phone leave the list at once.
@@ -992,7 +996,8 @@ fun AllSongsScreen() {
         if (tools.sort == "default" && query.isEmpty() && paged.total >= 0 && paged.items.size >= paged.total) SongListCache.save(app.graph.app, paged.items.toList())
     }
     val state = rememberLazyListState()
-    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > paged.items.size - 30 } }
+    // keyed by the list: a library refresh makes a new one, and the old size would stop it loading more
+    val nearEnd by remember(paged, state) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > paged.items.size - 30 } }
     LaunchedEffect(nearEnd, paged.items.size) { if (nearEnd) paged.more() }
     val plain = tools.sort == "default" && query.isEmpty()
     val ctx = PlayContext("library", "all", "All songs")
@@ -1043,7 +1048,7 @@ fun AllSongsScreen() {
 @Composable
 fun GenreScreen(name: String) {
     val app = LocalApp.current
-    val l = rememberLoad("genre", name) { app.graph.api.genre(name) }
+    val l = rememberLoad("genre", name) { app.graph.api.genreAll(name) }
     val tools = rememberListTools("genre$name")
     LoadBox(l) { d ->
         val ctx = PlayContext("genre", name, d.name.ifBlank { name })
