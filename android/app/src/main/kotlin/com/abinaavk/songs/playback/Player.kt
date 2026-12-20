@@ -131,7 +131,9 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     private fun deviceName(): String {
         val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
         val model = Build.MODEL
-        return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
+        val name = if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
+        // "motorola edge 70 fusion" reads better as "Motorola Edge 70 Fusion".
+        return name.split(' ').joinToString(" ") { w -> if (w.isNotEmpty() && w.all { it.isLowerCase() || it.isDigit() }) w.replaceFirstChar { it.uppercase() } else w }
     }
 
     private fun deviceType(): String =

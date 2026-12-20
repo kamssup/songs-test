@@ -178,6 +178,8 @@ def finish_login(c, d, claims, link_user_id):
                 return _fail(user)
     if user["disabled"]:
         return _fail("account_disabled")
+    if not user["approved"]:
+        return _fail("approval_pending")
     core.log_activity(d, user["id"], "login", {"via": "google"})
     from routes import app_android
     resp = redirect("/api/auth/app/done" if app_android.app_login_pending() else "/")
@@ -192,17 +194,21 @@ def _google_register(c, d, claims):
     role, inv = "user", None
     if mode == "closed":
         return "registration_closed"
-    if mode == "invite":
+    if mode in ("invite", "approval"):
         inv = d.one("SELECT * FROM invites WHERE email=? AND uses<max_uses AND (expires_at IS NULL OR expires_at>?)", (email, now()))
-        if not inv:
+        if not inv and mode == "invite":
             return "invite_required"
-        role = inv["role"]
+        if inv:
+            role = inv["role"]
+    waits = mode == "approval" and not inv
     with d.tx():
         if inv:
             d.x("UPDATE invites SET uses=uses+1 WHERE id=?", (inv["id"],))
-        cur = d.x("INSERT INTO users(email,display_name,password_hash,role,google_sub,created_at) VALUES (?,?,?,?,?,?)",
-                  (email, (claims.get("name") or email.split("@")[0])[:60], None, role, claims["sub"], now()))
-    core.log_activity(d, cur.lastrowid, "register", {"via": "google"})
+        cur = d.x("INSERT INTO users(email,display_name,password_hash,role,google_sub,created_at,approved) VALUES (?,?,?,?,?,?,?)",
+                  (email, (claims.get("name") or email.split("@")[0])[:60], None, role, claims["sub"], now(), 0 if waits else 1))
+    core.log_activity(d, cur.lastrowid, "register", {"via": "google", "waiting": waits})
+    if waits:
+        core.audit(d, "signup_requested", cur.lastrowid, {"email": email}, user_id=cur.lastrowid)
     return d.one("SELECT * FROM users WHERE id=?", (cur.lastrowid,))
 
 

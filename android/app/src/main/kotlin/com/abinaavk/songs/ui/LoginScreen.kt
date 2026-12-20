@@ -1,9 +1,8 @@
-@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-
 package com.abinaavk.songs.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -26,72 +27,79 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.abinaavk.songs.BuildConfig
 import com.abinaavk.songs.GoogleSignIn
 import com.abinaavk.songs.MainActivity
 import com.abinaavk.songs.R
 import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.core.AuthConfig
 import com.abinaavk.songs.core.Compat
-import com.abinaavk.songs.BuildConfig
 import com.abinaavk.songs.graph
 import kotlinx.coroutines.launch
 
-/** Choose the server, then sign in with email and password or Google, or create an account. */
+/**
+ * Sign-in. Songs has one server (songs.abinaavk.com), so there is no address to type: "Continue with Google"
+ * comes first, and email and password are one tap away. New Google accounts wait for the admin's approval once.
+ */
 @Composable
 fun LoginScreen(activity: MainActivity) {
     val graph = activity.graph
     val e = LocalEcho.current
     val scope = rememberCoroutineScope()
     val server by graph.server.collectAsState()
-    var address by remember { mutableStateOf(server?.toString()?.removePrefix("https://")?.trimEnd('/') ?: "") }
     var config by remember { mutableStateOf<AuthConfig?>(null) }
-    var mode by remember { mutableStateOf("signin") } // signin | register | forgot
+    var configError by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var withEmail by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var invite by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         activity.incoming.collect {
-            if (it is MainActivity.Incoming.SignInError) { error = it.message; activity.incoming.resetReplayCache() }
+            if (it is MainActivity.Incoming.SignInError) {
+                if (it.message.startsWith("Thanks for signing up")) { info = it.message; error = null } else error = it.message
+                activity.incoming.resetReplayCache()
+            }
         }
     }
-
-    fun connect() {
-        error = null
-        if (!graph.setServer(address)) { error = "That doesn't look like a server address."; return }
-        busy = true
-        scope.launch {
-            try {
-                val c = graph.loadConfig()
-                config = c
-                if (Compat.check(c, BuildConfig.VERSION_CODE) == Compat.Status.APP_TOO_OLD) info = "This app is older than your server supports. Sign in, then update it."
-            } catch (ex: ApiException) {
-                error = if (ex.code == "bad_response") "No Songs server answered at that address." else ex.message
-            } finally { busy = false }
+    LaunchedEffect(server, retry) {
+        config = null; configError = null
+        try {
+            val c = graph.loadConfig()
+            config = c
+            if (Compat.check(c, BuildConfig.VERSION_CODE) == Compat.Status.APP_TOO_OLD) info = "This app is older than Songs supports. Sign in, then update it."
+        } catch (ex: ApiException) {
+            configError = if (ex.isNetwork) "Can't reach Songs. Check your connection." else ex.message
         }
     }
 
@@ -99,106 +107,113 @@ fun LoginScreen(activity: MainActivity) {
         error = null; busy = true
         scope.launch {
             try {
-                val u = when (mode) {
-                    "register" -> graph.api.register(email.trim(), password, name.trim(), invite.trim())
-                    else -> graph.api.login(email.trim(), password)
-                }
-                if (u != null) graph.signedIn(u) else error = "The server didn't sign you in. Try again."
+                val u = graph.api.login(email.trim(), password)
+                if (u != null) graph.signedIn(u) else error = "Songs didn't sign you in. Try again."
             } catch (ex: ApiException) { error = ex.message } finally { busy = false }
         }
     }
 
-    fun forgot() {
-        error = null; busy = true
-        scope.launch {
-            try { graph.api.requestReset(email.trim()); info = "If that email has an account, a reset link is on its way."; mode = "signin" }
-            catch (ex: ApiException) { error = ex.message } finally { busy = false }
-        }
-    }
-
     Column(
-        Modifier.fillMaxSize().background(e.bg).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().background(e.bg).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Spacer(Modifier.height(72.dp))
+        Icon(painterResource(R.drawable.ic_stat_songs), null, tint = e.text, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Your music,\nall in one place.", color = e.text, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp),
+            textAlign = TextAlign.Center)
         Spacer(Modifier.height(40.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_stat_songs), null, tint = e.text, modifier = Modifier.size(44.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("Songs", fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, color = e.text)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text("Your own music, from your own server.", color = e.muted, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(32.dp))
-
         val c = config
-        if (c == null) {
-            OutlinedTextField(
-                address, { address = it.trim() }, label = { Text("Server address") }, placeholder = { Text("songs.example.com") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { connect() }),
-            )
-            Spacer(Modifier.height(16.dp))
-            PrimaryButton("Continue", busy, enabled = address.isNotBlank()) { connect() }
-        } else {
-            Text(server?.host ?: "", color = e.muted, style = MaterialTheme.typography.labelLarge)
-            TextButton(onClick = { config = null; error = null }) { Text("Change server") }
-            Spacer(Modifier.height(8.dp))
-            if (c.setup_needed) {
-                Text("This server has no accounts yet. Create the first admin on the server, then sign in here.", color = e.muted)
+        when {
+            configError != null -> {
+                Text(configError.orEmpty(), color = e.muted, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { retry++ }) { Text("Try again", color = e.text) }
             }
-            if (mode == "register") {
-                OutlinedTextField(name, { name = it.take(60) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-            }
-            OutlinedTextField(
-                email, { email = it.trim() }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            )
-            if (mode != "forgot") {
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    password, { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (email.isNotBlank() && password.isNotBlank()) signIn() }),
-                )
-            }
-            if (mode == "register" && c.registration == "invite") {
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(invite, { invite = it.trim() }, label = { Text("Invite code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-            Spacer(Modifier.height(16.dp))
-            when (mode) {
-                "forgot" -> PrimaryButton("Send reset link", busy, enabled = email.isNotBlank()) { forgot() }
-                "register" -> PrimaryButton("Create account", busy, enabled = email.isNotBlank() && password.length >= 8) { signIn() }
-                else -> PrimaryButton("Sign in", busy, enabled = email.isNotBlank() && password.isNotBlank()) { signIn() }
-            }
-            if (c.google && mode != "forgot") {
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { error = null; GoogleSignIn.start(activity) }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-                    Text("Continue with Google", color = e.text)
+            c == null -> CircularProgressIndicator(color = e.muted, strokeWidth = 3.dp)
+            else -> {
+                if (c.setup_needed) Text("Songs isn't set up yet. The admin creates the first account on the server.", color = e.muted, textAlign = TextAlign.Center)
+                if (c.google) {
+                    GoogleButton("Continue with Google", enabled = !busy) { error = null; info = null; GoogleSignIn.start(activity) }
+                    if (!withEmail) TextButton(onClick = { withEmail = true }, modifier = Modifier.padding(top = 8.dp).testTag("use-email")) {
+                        Text("Use email and password instead", color = e.muted, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (!c.google || withEmail) {
+                    if (c.google) Spacer(Modifier.height(20.dp))
+                    val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = e.text, unfocusedBorderColor = e.muted, focusedLabelColor = e.text, cursorColor = e.text)
+                    OutlinedTextField(
+                        email, { email = it.trim() }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        password, { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (email.isNotBlank() && password.isNotBlank()) signIn() }),
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = { signIn() }, enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = e.mustardInk, strokeWidth = 2.dp)
+                        else Text("Log in", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                }
+                if (c.google && c.registration != "closed") {
+                    Spacer(Modifier.height(32.dp))
+                    Text("Don't have an account?", color = e.muted)
+                    Text(
+                        if (c.registration == "approval") "Continue with Google to ask for one. The admin approves new accounts once."
+                        else "Continue with Google to create one.",
+                        color = e.text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.Center) {
-                if (mode != "signin") TextButton(onClick = { mode = "signin"; error = null }) { Text("Back to sign in") }
-                if (mode == "signin") TextButton(onClick = { mode = "forgot"; error = null }) { Text("Forgot password?") }
-                if (mode == "signin" && c.registration != "closed") TextButton(onClick = { mode = "register"; error = null }) { Text("Create account") }
-            }
         }
-        error?.let { Spacer(Modifier.height(12.dp)); Text(it, color = e.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("login-error")) }
-        info?.let { Spacer(Modifier.height(12.dp)); Text(it, color = e.ok, style = MaterialTheme.typography.bodyMedium) }
+        error?.let { Spacer(Modifier.height(16.dp)); Text(it, color = e.danger, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.testTag("login-error")) }
+        info?.let {
+            Spacer(Modifier.height(16.dp))
+            Text(it, color = e.text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().background(e.elev, RoundedCornerShape(12.dp)).padding(14.dp))
+        }
+        Spacer(Modifier.height(40.dp))
     }
 }
 
+/** A pill-shaped "Continue with Google" button with the Google G. */
 @Composable
-private fun PrimaryButton(text: String, busy: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun GoogleButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     val e = LocalEcho.current
-    Button(
-        onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().height(50.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk),
+    OutlinedButton(
+        onClick = onClick, enabled = enabled, shape = CircleShape, border = BorderStroke(1.5.dp, e.muted),
+        modifier = Modifier.fillMaxWidth().height(54.dp).testTag("google-btn"),
     ) {
-        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = e.mustardInk, strokeWidth = 2.dp) else Text(text, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GoogleG(Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
+            Text(text, color = e.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+    }
+}
+
+/** The four-colour Google "G", drawn as arcs so no image file is needed. */
+@Composable
+private fun GoogleG(modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.minDimension
+        val stroke = w * 0.2f
+        val inset = stroke / 2
+        val arc = Size(w - stroke, w - stroke)
+        val tl = Offset(inset, inset)
+        val st = Stroke(width = stroke)
+        drawArc(Color(0xFFEA4335), 200f, 110f, false, tl, arc, style = st)  // red, top
+        drawArc(Color(0xFFFBBC05), 135f, 70f, false, tl, arc, style = st)   // yellow, left
+        drawArc(Color(0xFF34A853), 45f, 95f, false, tl, arc, style = st)    // green, bottom
+        drawArc(Color(0xFF4285F4), -20f, 68f, false, tl, arc, style = st)   // blue, right
+        drawRect(Color(0xFF4285F4), Offset(w / 2, w / 2 - stroke / 2), Size(w / 2 - inset / 2, stroke))
     }
 }

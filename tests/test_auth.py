@@ -267,7 +267,9 @@ def reg(c, email="new@example.com", password=PASSWORD, invite=None, name="New"):
     return c.post("/api/auth/register", json=body)
 
 
-def test_config_endpoint(app, make_app):
+def test_config_endpoint(app, make_app, tmp_path, monkeypatch):
+    from routes import app_android
+    monkeypatch.setattr(app_android, "release_dir", lambda: tmp_path)   # no published APK
     cfg = app.test_client().get("/api/auth/config").get_json()
     assert cfg == {"registration": "invite", "google": False, "setup_needed": True, "transcoding": False, "downloads": True,
                    "api_version": 1, "android": None}

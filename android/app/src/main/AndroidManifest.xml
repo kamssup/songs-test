@@ -43,13 +43,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${authScheme}" android:host="auth" />
             </intent-filter>
-            <!-- Share audio files from other apps to upload them -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="audio/*" />
-            </intent-filter>
         </activity>
 
         <service
@@ -66,11 +59,6 @@
             android:name=".download.SongsDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
 
         <receiver
             android:name=".update.InstallReceiver"

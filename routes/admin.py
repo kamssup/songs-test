@@ -66,6 +66,7 @@ def dashboard():
         plays_7d=d.one("SELECT COUNT(*) n FROM play_history WHERE ts>=?", (t - 7 * 86400,))["n"],
         plays_total=d.one("SELECT COUNT(*) n FROM play_history")["n"],
         pending_submissions=d.one("SELECT COUNT(*) n FROM submissions WHERE status='pending'")["n"],
+        pending_signups=d.one("SELECT COUNT(*) n FROM users WHERE approved=0")["n"],
         jobs=jobs, storage_bytes=storage, cache_bytes=cache, disk=core.disk_status(c),
         ffmpeg=bool(c.ffmpeg and c.ffprobe), process_audio=bool(core.get_setting(d, "process_audio")), version=core.VERSION,
         recent_audit=[_audit_out(r, d) for r in d.q("SELECT * FROM audit_log ORDER BY id DESC LIMIT 8")],
@@ -757,6 +758,7 @@ def artist_delete(aid):
 def _user_out(r):
     return {"id": r["id"], "email": r["email"], "display_name": r["display_name"], "role": r["role"], "disabled": bool(r["disabled"]),
             "google_linked": bool(r["google_sub"]), "has_password": bool(r["password_hash"]), "created_at": r["created_at"],
+            "approved": bool(r["approved"]),
             "last_seen": r["last_seen"], "play_count": r["plays"], "upload_count": r["uploads"]}
 
 
@@ -797,6 +799,11 @@ def user_patch(uid_):
     if "disabled" in b:
         sets.append("disabled=?"), args.append(1 if common.truthy(b["disabled"]) else 0)
         changes["disabled"] = common.truthy(b["disabled"])
+    if "approved" in b:
+        if not common.truthy(b["approved"]):
+            _bad("An approved account can't go back to waiting. Disable or delete it instead.")
+        sets.append("approved=?"), args.append(1)
+        changes["approved"] = True
     if "display_name" in b:
         name = clean_str(b["display_name"], 100)
         if not name:
@@ -816,6 +823,20 @@ def user_patch(uid_):
             d.x("DELETE FROM sessions WHERE user_id=?", (uid_,))
         _audit("user.update", uid_, email=u["email"], **changes)
     return jsonify(_user_out(_user(d, uid_)))
+
+
+@bp.delete("/api/admin/users/<int:uid_>")
+@admin_required
+def user_decline(uid_):
+    """Declines a sign-up that is waiting for approval. Accounts in use are disabled instead, never deleted here."""
+    d = db()
+    u = _user(d, uid_)
+    if u["approved"]:
+        raise ApiError(409, "not_waiting", "Only sign-ups waiting for approval can be declined. Disable this account instead.")
+    with d.tx():
+        d.x("DELETE FROM users WHERE id=? AND approved=0", (uid_,))
+        _audit("user.decline", uid_, email=u["email"])
+    return jsonify(ok=True)
 
 
 @bp.post("/api/admin/users/<int:uid_>/reset-link")
@@ -959,8 +980,8 @@ def _setting_checks():
         return f
 
     def reg(v):
-        if v is not None and v not in ("invite", "open", "closed"):
-            _bad("registration must be invite, open, closed or null.")
+        if v is not None and v not in ("invite", "approval", "open", "closed"):
+            _bad("registration must be invite, approval, open, closed or null.")
         return v
 
     return {"registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,

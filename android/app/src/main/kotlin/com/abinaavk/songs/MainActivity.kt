@@ -22,8 +22,6 @@ import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.playback.PlaybackService
 import com.abinaavk.songs.ui.SongsRoot
 import com.abinaavk.songs.ui.SongsTheme
-import com.abinaavk.songs.upload.PickedFile
-import com.abinaavk.songs.upload.Uploads
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -31,11 +29,10 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
 
-    /** Things that came in from outside (shared files, notification taps) for the screens to act on. */
+    /** Things that came in from outside (notification taps, Google sign-in) for the screens to act on. */
     val incoming = MutableSharedFlow<Incoming>(replay = 1, extraBufferCapacity = 4)
 
     sealed class Incoming {
-        data class Upload(val files: List<PickedFile>) : Incoming()
         data object OpenPlayer : Incoming()
         data class SignInError(val message: String) : Incoming()
     }
@@ -94,24 +91,8 @@ class MainActivity : ComponentActivity() {
             finishGoogleSignIn(data)
             return
         }
-        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
-            val uris = sharedUris(intent)
-            setIntent(Intent(this, MainActivity::class.java))
-            if (uris.isNotEmpty()) lifecycleScope.launch {
-                val files = Uploads.copyIn(this@MainActivity, uris)
-                if (files.isEmpty()) graph.toast("Couldn't read the shared file.") else incoming.emit(Incoming.Upload(files))
-            }
-        }
     }
 
-    @Suppress("DEPRECATION")
-    private fun sharedUris(intent: Intent): List<Uri> = when (intent.action) {
-        Intent.ACTION_SEND -> listOfNotNull(
-            if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        )
-        else -> (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
-    }
 
     private fun finishGoogleSignIn(data: Uri) {
         val error = data.getQueryParameter("error")

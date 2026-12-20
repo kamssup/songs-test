@@ -54,9 +54,9 @@ val LightEcho = Echo(
 )
 
 val DarkEcho = LightEcho.copy(
-    bg = Color(0xFF1C1511), panel = Color(0xFF261C16), elev = Color(0xFF30241C), elev2 = Color(0xFF3F3026),
-    text = Color(0xFFF3E7D3), muted = Color(0xFFC6B198), line = Color(0x1FF3E7D3),
-    player = Color(0xFF0F0A07), playerTrack = Color(0xFF3A2B21), danger = Color(0xFFFF8A7A), ok = Color(0xFF8FD19E), dark = true,
+    bg = Color(0xFF121010), panel = Color(0xFF1D1917), elev = Color(0xFF2A2522), elev2 = Color(0xFF39322D),
+    text = Color(0xFFF6F0E6), muted = Color(0xFFB2A797), line = Color(0x1FF6F0E6),
+    player = Color(0xFF0C0A09), playerTrack = Color(0x4DF6F0E6), danger = Color(0xFFFF8A7A), ok = Color(0xFF8FD19E), dark = true,
 )
 
 val LocalEcho = staticCompositionLocalOf { LightEcho }
@@ -67,19 +67,23 @@ private fun workSans(w: Int) = Font(R.font.worksans, FontWeight(w), variationSet
 val Display = FontFamily(fraunces(400), fraunces(600), fraunces(700), fraunces(800))
 val Body = FontFamily(workSans(400), workSans(500), workSans(600), workSans(700))
 
+/** Clean sans headings (Work Sans) like most music apps; Fraunces stays for the Songs wordmark. */
 private fun typography(): Typography {
     val base = Typography()
     fun TextStyle.body() = copy(fontFamily = Body)
-    fun TextStyle.display() = copy(fontFamily = Display, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    fun TextStyle.heading() = copy(fontFamily = Body, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
     return Typography(
-        displayLarge = base.displayLarge.display(), displayMedium = base.displayMedium.display(), displaySmall = base.displaySmall.display(),
-        headlineLarge = base.headlineLarge.display(), headlineMedium = base.headlineMedium.display(), headlineSmall = base.headlineSmall.display(),
-        titleLarge = base.titleLarge.display(), titleMedium = base.titleMedium.body().copy(fontWeight = FontWeight.SemiBold),
-        titleSmall = base.titleSmall.body().copy(fontWeight = FontWeight.SemiBold),
-        bodyLarge = base.bodyLarge.body(), bodyMedium = base.bodyMedium.body(), bodySmall = base.bodySmall.body(),
+        displayLarge = base.displayLarge.heading(), displayMedium = base.displayMedium.heading(), displaySmall = base.displaySmall.heading(),
+        headlineLarge = base.headlineLarge.heading(), headlineMedium = base.headlineMedium.heading().copy(fontSize = 26.sp),
+        headlineSmall = base.headlineSmall.heading().copy(fontSize = 22.sp),
+        titleLarge = base.titleLarge.heading().copy(fontSize = 20.sp), titleMedium = base.titleMedium.body().copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = base.titleSmall.body().copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+        bodyLarge = base.bodyLarge.body(), bodyMedium = base.bodyMedium.body(), bodySmall = base.bodySmall.body().copy(fontSize = 13.sp),
         labelLarge = base.labelLarge.body().copy(fontWeight = FontWeight.SemiBold), labelMedium = base.labelMedium.body(), labelSmall = base.labelSmall.body(),
     )
 }
+
+private val TYPOGRAPHY by lazy { typography() }
 
 @Composable
 fun SongsTheme(theme: String, content: @Composable () -> Unit) {
@@ -97,7 +101,7 @@ fun SongsTheme(theme: String, content: @Composable () -> Unit) {
         outline = e.line, outlineVariant = e.line, error = e.danger,
     )
     CompositionLocalProvider(LocalEcho provides e) {
-        MaterialTheme(colorScheme = scheme, typography = typography(), content = content)
+        MaterialTheme(colorScheme = scheme, typography = TYPOGRAPHY, content = content)
     }
 }
 

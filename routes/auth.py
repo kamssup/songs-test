@@ -34,6 +34,10 @@ def me():
     return jsonify(user=auth.user_public(g.user))
 
 
+APPROVAL_PENDING = ("Thanks for signing up. An admin needs to approve your account before your first sign-in. "
+                    "Once it is approved you can sign in any time.")
+
+
 def _login_response(user, status=200):
     raw = auth.create_session(user["id"])
     resp = jsonify(user=auth.user_public(user))
@@ -62,6 +66,8 @@ def login():
         core.audit(d, "login_failed", email, {"ip": ip})
         raise ApiError(401, "invalid_credentials", "Incorrect email or password.")
     core.rate_clear(d, key)
+    if not u["approved"]:
+        raise ApiError(403, "approval_pending", APPROVAL_PENDING)
     core.log_activity(d, u["id"], "login", {"via": "password"})
     return _login_response(u)
 
@@ -91,6 +97,7 @@ def register():
             raise ApiError(403, "invalid_invite", "A valid invite code is required.")
     if d.one("SELECT 1 FROM users WHERE email=?", (email,)):
         raise ApiError(409, "email_taken", "That email is already registered.")
+    waits = mode == "approval" and not inv
     with d.tx():
         if inv:
             cur = d.x("UPDATE invites SET uses=uses+1 WHERE id=? AND uses<max_uses", (inv["id"],))
@@ -98,8 +105,12 @@ def register():
                 raise ApiError(403, "invalid_invite", "Invite already used.")
         role = inv["role"] if inv else "user"
         uid = auth.create_user(d, email, b.get("password"), clean_str(b.get("display_name"), 60), role)
-    core.log_activity(d, uid, "register", {"invite": bool(inv)})
-    core.audit(d, "register", uid, {"email": email}, user_id=uid)
+        if waits:
+            d.x("UPDATE users SET approved=0 WHERE id=?", (uid,))
+    core.log_activity(d, uid, "register", {"invite": bool(inv), "waiting": waits})
+    core.audit(d, "register", uid, {"email": email, "waiting": waits}, user_id=uid)
+    if waits:
+        return jsonify(pending=True, message=APPROVAL_PENDING), 202
     return _login_response(d.one("SELECT * FROM users WHERE id=?", (uid,)), 201)
 
 

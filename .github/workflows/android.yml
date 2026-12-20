@@ -83,14 +83,28 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           disable-animations: true
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
           working-directory: android
           script: |
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.songsServer=http://10.0.2.2:8765 || { find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} \; | head -150; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|Songs|ExoPlayer|AudioTrack|MediaSession" | tail -200; exit 1; }
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.songsServer=http://10.0.2.2:8765; s=$?; adb pull /sdcard/Download/songs-shots "$RUNNER_TEMP/shots" || true; if [ $s -ne 0 ]; then find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} \; | head -150; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|Songs|ExoPlayer|AudioTrack|MediaSession" | tail -200; exit 1; fi
       - if: failure()
         run: tail -60 "$RUNNER_TEMP/e2e.log"
+      # Screenshots of each screen, for checking the design by eye. Printed as base64 between markers so they can be
+      # read from the job log, and kept as an artifact.
+      - name: Screenshots
+        if: always()
+        run: |
+          ls "$RUNNER_TEMP/shots" 2>/dev/null || { echo "No screenshots"; exit 0; }
+          for f in "$RUNNER_TEMP"/shots/*.png; do
+            n=$(basename "$f" .png)
+            echo "SHOT-BEGIN $n"; base64 -w 0 "$f"; echo; echo "SHOT-END $n"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: "${{ runner.temp }}/shots", if-no-files-found: ignore }
 
   app:
     name: Build the app

@@ -21,6 +21,8 @@ android {
         versionName = version.getProperty("versionName")
         buildConfigField("int", "MIN_SUPPORTED_VERSION_CODE", version.getProperty("minSupportedVersionCode"))
         manifestPlaceholders["authScheme"] = "songs"
+        // The one Songs server the app talks to. Tests point the app elsewhere with AppGraph.setServer.
+        buildConfigField("String", "DEFAULT_SERVER", "\"https://songs.abinaavk.com/\"")
         resValue("string", "app_name", "Songs")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -103,7 +105,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.5")
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")   // compiles the libraries' startup profiles on sideloaded installs
+    implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("androidx.browser:browser:1.8.0")
 
     val media3 = "1.5.1"

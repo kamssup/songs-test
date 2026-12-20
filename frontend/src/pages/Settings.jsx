@@ -8,7 +8,7 @@ import { useDownloads, removeDownload, clearAll, offlineSupported } from '../lib
 import Icon from '../components/Icon';
 import { Confirm } from '../components/Modal';
 import { installStore, installMode, installSteps } from '../lib/install';
-import { startInstall, InstallSteps } from '../shell/InstallDialog';
+import { startInstall, InstallSteps, ApkButton, useAndroidApp } from '../shell/InstallDialog';
 import './pages.css';
 
 const CAPS = [[256, '256 MB'], [512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [5120, '5 GB'], [10240, '10 GB']];
@@ -109,7 +109,22 @@ function AppSection() {
       </div>
       {mode === 'steps' && <InstallSteps />}
       {mode === 'none' && <p className="muted">{installSteps()[0]}</p>}
+      <AndroidRow />
     </Section>
+  );
+}
+
+function AndroidRow() {
+  const app = useAndroidApp();
+  if (!app) return null;
+  return (
+    <div className="set-row" data-testid="settings-apk">
+      <span className="set-label">
+        <span>Android app</span>
+        <span className="hint muted">Version {app.version_name}. Open the APK on your Android phone to install it; after that it updates itself.</span>
+      </span>
+      <ApkButton className="btn btn-primary" testid="settings-apk-btn" />
+    </div>
   );
 }
 

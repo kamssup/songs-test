@@ -4,8 +4,11 @@ import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -16,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performTextInput
@@ -24,6 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -85,22 +88,57 @@ class SmokeTest {
         "$local; $server; loginError=$loginError"
     }.getOrElse { "(state unavailable: $it)" }
 
+    private val device: UiDevice get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    /** Saves a screenshot to /sdcard/Download/songs-shots (CI pulls them, to check the screens by eye). */
+    private fun shot(name: String) {
+        dismissSystemDialogs()
+        compose.waitForIdle()
+        Thread.sleep(700)   // let images and fades finish
+        if (dismissSystemDialogs()) Thread.sleep(500)
+        device.executeShellCommand("mkdir -p /sdcard/Download/songs-shots")
+        device.executeShellCommand("screencap -p /sdcard/Download/songs-shots/$name.png")
+    }
+
+    /** A slow emulator sometimes shows "Pixel Launcher isn't responding"; it isn't our app, so wait it out. */
+    private fun dismissSystemDialogs(): Boolean {
+        var any = false
+        repeat(3) {
+            if (device.findObject(By.textContains("isn't responding")) == null) return any
+            val wait = device.findObject(By.text("Wait")) ?: return any
+            wait.click()
+            any = true
+            device.waitForIdle()
+            Thread.sleep(300)
+        }
+        return any
+    }
+
     @Test
     fun signInPlayBrowseDownloadAndKeepPlayingInBackground() {
+        onMain { graph.settings.setTheme("dark") }
+        dismissSystemDialogs()
         if (onMain { graph.user.value } != null) { onMain { graph.signOut() }; waitFor("signed out") { onMain { graph.user.value } == null } }
 
-        // Sign in
-        compose.onNode(hasSetTextAction() and hasText("Server address")).performTextInput(server)
-        compose.onNodeWithText("Continue").performScrollTo().performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Email"), 20_000)
+        // Sign in. The app has its server built in; the test points it at the test server instead.
+        onMain { graph.setServer(server) }
+        waitFor("sign-in screen", 20_000) {
+            compose.onAllNodes(hasSetTextAction() and hasText("Email")).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithTag("use-email").fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("01-login")
+        // With Google sign-in on, email and password sit behind "Use email and password instead".
+        if (compose.onAllNodesWithTag("use-email").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("use-email").performClick()
+        compose.waitUntilAtLeastOneExists(hasSetTextAction() and hasText("Email"), 10_000)
         compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("user@example.com")
         compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput(password)
         // The keyboard's Done key signs in, the same as the button, which the keyboard may cover
         compose.onNode(hasSetTextAction() and hasText("Password")).performImeAction()
         waitFor("signed in", 30_000) { onMain { graph.user.value } != null }
         assertEquals("user@example.com", onMain { graph.user.value?.email })
-        compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 30_000)
+        compose.waitUntilAtLeastOneExists(hasText("Liked Songs"), 30_000)
         waitFor("player ready") { onMain { graph.player.ui.value.ready && graph.player.ui.value.connected } }
+        shot("02-home")
 
         // Play a song from Home: ExoPlayer plays it and the server says this phone is playing
         compose.onNodeWithTag("home-list").performScrollToNode(hasText("Slow Tide"))
@@ -111,39 +149,76 @@ class SmokeTest {
         assertEquals(describe(), me, st.active_device_id)
         assertTrue(st.is_playing)
         assertEquals("Slow Tide", st.track?.title)
+        compose.onNodeWithTag("home-list").performScrollToIndex(0)
+        shot("03-home-playing")
 
-        // Skip to the next song
+        // Open the full player and skip to the next song
+        compose.onNodeWithTag("mini-player").performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close player"), 10_000)
+        shot("04-player")
         val before = onMain { graph.player.engine.track?.id }
-        compose.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        compose.onNode(hasContentDescription("Next") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("next song plays", 20_000) { onMain { graph.player.engine.track?.id } != before && onMain { graph.player.exo.isPlaying } }
 
-        // Full-screen player, queue and lyrics open without trouble
-        compose.onNodeWithContentDescription("Pause").performClick()
+        // Pause and play again
+        compose.onNode(hasContentDescription("Pause") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("paused here") { !onMain { graph.player.exo.playWhenReady } }
         waitFor("paused on the server") { !runBlocking { graph.api.playerState() }.is_playing }
-        compose.onNodeWithContentDescription("Play").performClick()
+        compose.onNode(hasContentDescription("Play") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("plays again", 20_000) { onMain { graph.player.exo.isPlaying } }
 
+        // Devices sheet and the song menu
+        compose.onNode(hasContentDescription("Devices") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Play on"), 10_000)
+        shot("05-devices")
+        device.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close player").performClick()
+        compose.waitForIdle()
+
         // Browse every tab
-        for (tab in listOf("search", "library", "downloads", "home")) {
-            compose.onNodeWithTag("tab-$tab").performClick()
-            compose.waitForIdle()
-        }
+        compose.onNodeWithTag("tab-search").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Browse all"), 10_000)
+        shot("06-search")
+        compose.onNodeWithTag("tab-downloads").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("tab-library").performClick()
         compose.waitUntilAtLeastOneExists(hasText("All songs"), 20_000)
+        shot("07-library")
         compose.onNodeWithTag("pill-Songs").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Aurora Drift"), 20_000)
 
         // Download a song from its menu; it ends up in Downloads
         compose.onNodeWithTag("tab-home").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Fresh on the shelf"), 20_000)
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
+        compose.onNodeWithTag("home-list").performScrollToIndex(0)
+        compose.waitUntilAtLeastOneExists(hasText("Liked Songs"), 20_000)
         compose.onNodeWithTag("home-list").performScrollToNode(hasContentDescription("More for Aurora Drift"))
         compose.onAllNodesWithContentDescription("More for Aurora Drift").onFirst().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Download"), 10_000)
+        shot("08-song-menu")
         compose.onNodeWithText("Download").performClick()
         waitFor("download finishes", 60_000) { onMain { graph.downloads.songs.value.values.any { it.track.title == "Aurora Drift" && it.done } } }
+        compose.onNodeWithTag("tab-downloads").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Aurora Drift"), 10_000)
+        shot("09-downloads")
+
+        // An album page and Settings
+        compose.onNodeWithTag("tab-home").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("home-list"), 20_000)
+        compose.onNodeWithTag("home-list").performScrollToIndex(0)
+        compose.waitUntilAtLeastOneExists(hasText("Liked Songs"), 20_000)
+        compose.onAllNodesWithText("Liked Songs").onFirst().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Playlist", substring = true), 10_000)
+        shot("10-liked")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("avatar").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Streaming quality"), 10_000)
+        shot("11-settings")
+        compose.onNodeWithContentDescription("Back").performClick()
 
         // Leave the app: music keeps playing, with a media session for the lock screen and Bluetooth
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.pressHome()
         Thread.sleep(6_000)
         assertTrue("still playing in the background. ${describe()}", onMain { graph.player.exo.isPlaying })

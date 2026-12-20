@@ -1,13 +1,14 @@
 package com.abinaavk.songs.ui
 
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,15 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -60,15 +61,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import androidx.palette.graphics.Palette
+import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.abinaavk.songs.core.ApiException
-import com.abinaavk.songs.core.Fmt
 import com.abinaavk.songs.core.Track
 import com.abinaavk.songs.graph
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // ---------------------------------------------------------------------- loading
 sealed interface Load<out T> {
@@ -81,20 +87,36 @@ class Loader<T>(val state: Load<T>, val reload: () -> Unit) {
     val value: T? get() = (state as? Load.Ok<T>)?.value
 }
 
-/** Loads data for a screen; reloads when [keys] change, when the library changes, or on [Loader.reload]. */
+/** The last data each screen showed, so going back to a screen shows it at once while it refreshes. */
+private object ScreenCache {
+    private val map = object : LinkedHashMap<String, Any>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > 60
+    }
+    @Synchronized fun get(k: String): Any? = map[k]
+    @Synchronized fun put(k: String, v: Any) { map[k] = v }
+}
+
+/**
+ * Loads data for a screen; reloads when [keys] change, when the library changes, or on [Loader.reload].
+ * A screen seen before opens with its last data straight away and updates when the fresh data arrives.
+ */
+@Suppress("UNCHECKED_CAST")
 @Composable
 fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Loader<T> {
     val graph = LocalContext.current.graph
     val libVersion by graph.libraryVersion.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
-    var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
+    val cacheKey = remember(*keys) { "${graph.user.value?.id}|" + keys.joinToString("|") }
+    var state by remember(*keys) { mutableStateOf<Load<T>>((ScreenCache.get(cacheKey) as T?)?.let { Load.Ok(it) } ?: Load.Loading) }
     LaunchedEffect(*keys, tick, libVersion) {
         if (state !is Load.Ok) state = Load.Loading
-        state = try {
-            Load.Ok(block())
+        try {
+            val v = block()
+            if (v != null) ScreenCache.put(cacheKey, v)
+            state = Load.Ok(v)
         } catch (e: ApiException) {
             if (e.isAuth) graph.sessionEnded()
-            Load.Err(e.message, e.isNetwork)
+            if (state !is Load.Ok) state = Load.Err(e.message, e.isNetwork)
         }
     }
     return Loader(state) { tick++ }
@@ -103,7 +125,9 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Loader<T> {
 @Composable
 fun <T> LoadBox(loader: Loader<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     when (val s = loader.state) {
-        Load.Loading -> Box(modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Load.Loading -> Box(modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = LocalEcho.current.muted, strokeWidth = 3.dp)
+        }
         is Load.Err -> ErrorState(s.message, s.offline, loader.reload, modifier)
         is Load.Ok -> content(s.value)
     }
@@ -116,7 +140,7 @@ fun ErrorState(message: String, offline: Boolean, retry: () -> Unit, modifier: M
         title = if (offline) "You're offline" else "Something went wrong",
         text = if (offline) "Downloaded songs still play. Open Downloads, or try again when you're back online." else message,
         modifier = modifier,
-    ) { OutlinedButton(onClick = retry) { Text("Try again") } }
+    ) { OutlinedButton(onClick = retry) { Text("Try again", color = LocalEcho.current.text) } }
 }
 
 @Composable
@@ -125,46 +149,91 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, tint = e.muted, modifier = Modifier.size(44.dp))
         Spacer(Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = e.text)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = e.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = e.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = e.muted, textAlign = TextAlign.Center)
         if (action != null) { Spacer(Modifier.height(16.dp)); action() }
     }
 }
 
 // ---------------------------------------------------------------------- covers
+/**
+ * A cover image. The coloured placeholder sits underneath, so a song without art (or still loading) shows a
+ * tinted tile with a note instead of a blank box. Uses the light AsyncImage, which keeps long lists smooth.
+ */
 @Composable
-fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 10.dp, label: String? = null) {
-    val graph = LocalContext.current.graph
-    val url = graph.api.coverUrl(coverId, size)
-    val shape = RoundedCornerShape(corner)
-    val fallback = @Composable {
-        val c = hashColor(key)
-        Box(
-            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c.copy(alpha = 0.85f), c))),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (label != null) Text(label.take(2).uppercase(), color = Color(0xFFF8EFE0), fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-            else Icon(Icons.Rounded.MusicNote, null, tint = Color(0xCCF8EFE0), modifier = Modifier.fillMaxSize(0.4f))
+fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 8.dp, label: String? = null) {
+    val ctx = LocalContext.current
+    val graph = ctx.graph
+    val request = remember(coverId, size) {
+        graph.api.coverUrl(coverId, size)?.let { ImageRequest.Builder(ctx).data(it).size(size).crossfade(120).build() }
+    }
+    val brush = remember(key) { val c = hashColor(key); Brush.linearGradient(listOf(lerp(c, Color.White, 0.12f), lerp(c, Color.Black, 0.25f))) }
+    Box(modifier.clip(RoundedCornerShape(corner)).background(brush), contentAlignment = Alignment.Center) {
+        if (label != null && label.isNotBlank()) {
+            Text(label.trim().take(1).uppercase(), color = Color(0xE6FFFFFF), fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        } else {
+            Icon(Icons.Rounded.MusicNote, null, tint = Color(0xB3FFFFFF), modifier = Modifier.fillMaxSize(0.38f))
         }
+        if (request != null) AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
-    Box(modifier.clip(shape)) {
-        if (url == null) fallback() else SubcomposeAsyncImage(
-            model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-            loading = { fallback() }, error = { fallback() },
-        )
+}
+
+/** Colours worked out from cover art, kept so each cover is read once. */
+private object CoverColors {
+    val cache = android.util.LruCache<Long, Int>(300)
+}
+
+/**
+ * The main colour of a cover, for the tinted backgrounds of the player and album pages.
+ * Gives [fallback] until the colour is known (and for songs without art).
+ */
+@Composable
+fun rememberCoverColor(coverId: Long?, fallback: Color): Color {
+    val ctx = LocalContext.current
+    val graph = ctx.graph
+    var found by remember(coverId) { mutableStateOf(coverId?.let { CoverColors.cache.get(it) }?.let { Color(it) }) }
+    LaunchedEffect(coverId) {
+        if (coverId == null || found != null) return@LaunchedEffect
+        val url = graph.api.coverUrl(coverId, 96) ?: return@LaunchedEffect
+        val result = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(64).allowHardware(false).build()) }.getOrNull()
+        val bmp = (result?.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val argb = withContext(Dispatchers.Default) {
+            runCatching {
+                val p = Palette.from(bmp).maximumColorCount(16).generate()
+                p.getVibrantColor(p.getMutedColor(p.getDominantColor(0)))
+            }.getOrDefault(0)
+        }
+        if (argb != 0) { CoverColors.cache.put(coverId, argb); found = Color(argb) }
     }
+    val animated by animateColorAsState(found ?: fallback, tween(400), label = "cover")
+    return animated
 }
 
 /** Two-by-two cover grid for playlists and mixes. */
 @Composable
-fun MosaicCover(ids: List<Long>, key: String, modifier: Modifier = Modifier, corner: Dp = 12.dp, label: String? = null) {
+fun MosaicCover(ids: List<Long>, key: String, modifier: Modifier = Modifier, corner: Dp = 8.dp, label: String? = null) {
     if (ids.size < 4) { Cover(ids.firstOrNull(), key, modifier, corner = corner, label = label); return }
     Column(modifier.clip(RoundedCornerShape(corner))) {
         for (r in 0..1) Row(Modifier.weight(1f)) {
-            for (c in 0..1) Cover(ids[r * 2 + c], "$key$r$c", Modifier.weight(1f).fillMaxSize(), size = 96, corner = 0.dp)
+            for (c in 0..1) Cover(ids[r * 2 + c], "$key$r$c", Modifier.weight(1f).fillMaxSize(), size = 150, corner = 0.dp)
         }
     }
+}
+
+/** A tile with an icon on a gradient, for Liked Songs, All songs and Downloaded. */
+@Composable
+fun IconTile(icon: ImageVector, colors: List<Color>, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
+    Box(modifier.clip(RoundedCornerShape(corner)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.fillMaxSize(0.42f))
+    }
+}
+
+/** Artist names for a subtitle; empty instead of "Unknown artist" (the album name stands in when there is one). */
+fun artistLine(t: Track): String {
+    val names = t.artistNames
+    if (names != "Unknown artist") return names
+    return t.album?.title?.takeIf { it.isNotBlank() && it != t.title }.orEmpty()
 }
 
 // ---------------------------------------------------------------------- rows
@@ -183,13 +252,15 @@ fun TrackRow(
 ) {
     val e = LocalEcho.current
     val app = LocalApp.current
-    val ui by app.graph.player.ui.collectAsState()
-    val saved by app.graph.downloads.songs.collectAsState()
+    // Each row watches only what changes it: the song playing, this song's download, and the connection.
+    val nowState = app.graph.nowPlaying.collectAsState()
+    val current by remember(track.id) { derivedStateOf { nowState.value.trackId == track.id } }
+    val playing by remember(track.id) { derivedStateOf { nowState.value.trackId == track.id && nowState.value.playing } }
+    val savedState = app.graph.downloads.songs.collectAsState()
+    val s by remember(track.id) { derivedStateOf { savedState.value[track.id] } }
     val online by app.graph.online.collectAsState()
-    val current = ui.state?.track?.id == track.id
-    val playing = current && ui.state?.is_playing == true
-    val s = saved[track.id]
     val gray = dimmed ?: (!online && s?.done != true && !current)
+    val sub = subtitle ?: artistLine(track)
     Row(
         modifier
             .fillMaxWidth()
@@ -198,21 +269,21 @@ fun TrackRow(
                 onLongClick = { app.trackMenu(track) },
             )
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-            .alpha(if (gray) 0.45f else 1f)
+            .alpha(if (gray) 0.4f else 1f)
             .semantics { contentDescription = "${track.title} by ${track.artistNames}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (number != null) {
-            Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
                 if (current) Icon(Icons.Rounded.GraphicEq, null, tint = e.accent, modifier = Modifier.size(18.dp))
-                else Text("$number", color = e.muted, style = MaterialTheme.typography.bodySmall)
+                else Text("$number", color = e.muted, style = MaterialTheme.typography.bodyMedium)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         if (showCover) {
             Box {
-                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(48.dp), size = 96, corner = 8.dp)
-                if (current && number == null) Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+                Cover(track.cover_id, (track.album?.id ?: track.id).toString(), Modifier.size(50.dp), size = 120, corner = 4.dp)
+                if (current && number == null) Box(Modifier.size(50.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
                     Icon(if (playing) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
@@ -220,60 +291,111 @@ fun TrackRow(
         }
         Column(Modifier.weight(1f)) {
             Text(
-                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 16.sp),
                 color = if (current) e.accent else e.text,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                if (s?.done == true) { Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = e.accent, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)) }
+                else if (s?.pending == true) { Icon(Icons.Rounded.Downloading, "Downloading", tint = e.muted, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)) }
                 if (track.explicit) {
                     Text("E", fontSize = 9.sp, color = e.bg, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(e.muted).padding(horizontal = 4.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(e.muted).padding(horizontal = 4.dp))
                     Spacer(Modifier.width(5.dp))
                 }
-                if (s?.done == true) { Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = e.teal, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
-                else if (s?.pending == true) { Icon(Icons.Rounded.Downloading, "Downloading", tint = e.muted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
-                Text(subtitle ?: track.artistNames, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
+                if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
             }
         }
-        if (track.liked) Icon(Icons.Rounded.Favorite, "Liked", tint = e.accent, modifier = Modifier.padding(horizontal = 4.dp).size(16.dp))
-        Text(Fmt.duration(track.duration_ms), style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.padding(horizontal = 6.dp))
         if (trailing != null) trailing() else IconButton(onClick = { app.trackMenu(track) }) {
             Icon(Icons.Rounded.MoreVert, "More for ${track.title}", tint = e.muted)
         }
     }
 }
 
+/** A row for a playlist, album or artist in Library and search. */
+@Composable
+fun ListRow(
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    titleColor: Color? = null,
+    cover: @Composable (Modifier) -> Unit,
+) {
+    val e = LocalEcho.current
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        cover(Modifier.size(60.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 16.sp), color = titleColor ?: e.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+/** A compact tile for the two-column grid at the top of Home. */
+@Composable
+fun QuickTile(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, cover: @Composable (Modifier) -> Unit) {
+    val e = LocalEcho.current
+    Row(
+        modifier.height(56.dp).clip(RoundedCornerShape(6.dp)).background(e.elev).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        cover(Modifier.size(56.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = e.text, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+    }
+}
+
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier, small: String? = null, action: (@Composable () -> Unit)? = null) {
     val e = LocalEcho.current
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp), color = e.text)
+    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 24.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
         if (small != null) { Spacer(Modifier.width(8.dp)); Text(small, style = MaterialTheme.typography.bodySmall, color = e.muted) }
-        Spacer(Modifier.weight(1f))
         action?.invoke()
     }
 }
 
-/** The big "Play" (mustard) and "Shuffle" buttons on album, playlist and other pages. */
+/** The round play button (mustard, like the website's). */
 @Composable
-fun PlayShuffle(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
+fun PlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = false, size: Dp = 56.dp, description: String? = null) {
     val e = LocalEcho.current
-    Row(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = onPlay, colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk), contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
-            Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play")
-        }
-        OutlinedButton(onClick = onShuffle) { Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle", color = e.text) }
-        extra?.invoke()
+    Box(modifier.size(size).clip(CircleShape).background(e.mustard).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, description ?: if (playing) "Pause" else "Play", tint = e.mustardInk,
+            modifier = Modifier.size(size * 0.55f))
     }
 }
 
+/** Actions under a collection's title: extras on the left, Shuffle and the round Play button on the right. */
+@Composable
+fun PlayShuffle(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
+    val e = LocalEcho.current
+    Row(modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        extra?.invoke()
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = e.text, modifier = Modifier.size(28.dp)) }
+        Spacer(Modifier.width(8.dp))
+        PlayButton(onPlay)
+    }
+}
+
+/** A filter chip. */
 @Composable
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
     val e = LocalEcho.current
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) e.bg else e.text,
-        modifier = Modifier.testTag("pill-$text").clip(CircleShape).background(if (selected) e.text else e.elev).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        color = if (selected) e.mustardInk else e.text,
+        modifier = Modifier.testTag("pill-$text").clip(CircleShape).background(if (selected) e.mustard else e.elev).clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
@@ -283,12 +405,12 @@ fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 148.dp, cover: @Composable (Modifier) -> Unit) {
+fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 150.dp, cover: @Composable (Modifier) -> Unit) {
     val e = LocalEcho.current
-    Column(modifier.width(width).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(6.dp)) {
+    Column(modifier.width(width).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(6.dp)) {
         cover(Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(8.dp))
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, color = e.text)
-        if (!subtitle.isNullOrBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
+        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = e.text)
+        if (!subtitle.isNullOrBlank()) Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
     }
 }
