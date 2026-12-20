@@ -219,6 +219,7 @@ Back up `data/gaia.db` first. See CHANGELOG.md.
 | Google button missing | Both Google variables must be set; restart. |
 | Port already in use | `python install.py --port 8010` or set `GSONGS_PORT`. |
 | Admin > Navidrome or Add songs says it could not start | The message says what is missing (for example `git` or `ffmpeg`). The log at the bottom of the page has details. A failed download is tried again every five minutes. |
+| Find in Add songs fails with a Downtify sign-in error | Songs signs in to Downtify again by itself. If it keeps failing, press **Set up Downtify again** at the bottom of Admin > Add songs. It resets only Downtify's own account; songs and downloads stay. |
 | An app can't sign in to Navidrome | Use the address ending in `/navidrome`, the username shown in Account > Other music apps and a password made there (not your Songs password). |
 
 ## Known limits

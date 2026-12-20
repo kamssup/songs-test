@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 20, Downtify sign-in)
+- After the many-process start-up, Downtify could refuse Songs' saved token, so Find said "Downtify refused Songs' token" and pointed to a button that did not exist. Songs now signs in to Downtify again by itself and repeats the request. If the saved password no longer works either, Songs resets Downtify's own account database (kept as `data/downtify/data-before-reset-<time>`) and sets Downtify up afresh; the library, the list of added songs and Downtify's downloads are not touched. A busy or rate-limited Downtify is never reset.
+- Admin > Add songs now always has a Downtify card with **Set up Downtify again**, **Restart Downtify** and Downtify's log, in every server process.
+
 ### Fixed (Dec 20, Navidrome and Downtify)
 - With several server processes (gunicorn workers), each started its own Downtify and Navidrome, so all but one failed on "address already in use" in a loop. Now only one process runs them (a lock in the data folder) and the others use them; if that process ends, another takes over.
 - A copy left running by an earlier start is stopped before starting again; a port held by some other program is named on the Admin page instead of looping. Helpers run in their own process group and the whole group is stopped. After 5 crashes in a row at start, Songs stops trying until Restart.

@@ -75,6 +75,7 @@ export default function AddSongs() {
     } catch (e) { toastError(e); }
   };
   const restart = async () => { try { await post('/api/admin/downtify/restart'); toast('Starting Downtify again', 'success'); load(); } catch (e) { toastError(e); } };
+  const setup = async () => { try { await post('/api/admin/downtify/setup'); toast('Setting Downtify up again. This takes up to a minute.', 'success'); load(); } catch (e) { toastError(e); } };
 
   if (err && !info) return <div><PageTitle title="Add songs" /><ErrorState error={err} onRetry={load} /></div>;
   if (!info) return <div><PageTitle title="Add songs" /><SkeletonRows /></div>;
@@ -190,12 +191,21 @@ export default function AddSongs() {
         </ul>
       </section>
 
-      {info.log && info.log.length > 0 && (
-        <details className="card">
-          <summary>Downtify's log</summary>
-          <pre className="adm-log">{info.log.join('\n')}</pre>
-          {info.ready && <button className="btn btn-sm" onClick={restart}>Restart Downtify</button>}
-        </details>
+      {info.available && (
+        <section className="card" data-testid="downtify-tools">
+          <h3 style={{ marginTop: 0 }}>Downtify</h3>
+          <p className="muted small">If Find keeps failing, set Downtify up again. Songs signs in to Downtify afresh and resets Downtify's own account if it has to. Your library and the songs you added are not touched.</p>
+          <div className="row wrap">
+            <button className="btn btn-sm" onClick={setup} data-testid="downtify-setup">Set up Downtify again</button>
+            <button className="btn btn-sm" onClick={restart}>Restart Downtify</button>
+          </div>
+          {info.log && info.log.length > 0 && (
+            <details style={{ marginTop: 12 }}>
+              <summary>Downtify's log</summary>
+              <pre className="adm-log">{info.log.join('\n')}</pre>
+            </details>
+          )}
+        </section>
       )}
     </div>
   );
