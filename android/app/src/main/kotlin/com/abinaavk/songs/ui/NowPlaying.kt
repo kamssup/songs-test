@@ -182,7 +182,7 @@ fun NowPlaying(app: AppUi) {
     })
     val base = rememberCoverColor(t?.cover_id, parseColor(t?.color) ?: hashColor((t?.album?.id ?: t?.id ?: 0).toString()))
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player)).background(rememberDotMatrix())
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .clickable(enabled = false) {}.testTag("now-playing"),
     ) {
@@ -207,7 +207,7 @@ fun NowPlaying(app: AppUi) {
                     if (jam != null) {
                         Spacer(Modifier.height(2.dp))
                         JamPill(jam.code, onClick = { app.jamOpen = true })
-                    } else Text(s.context?.title ?: "Your queue", color = White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    } else Text(contextTitle(s), color = White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { openContext(app, s) })
                 }
                 IconButton(onClick = { app.trackMenu(t) }) { Icon(Icons.Rounded.MoreVert, "More", tint = White) }
@@ -315,7 +315,22 @@ fun NowPlaying(app: AppUi) {
     }
 }
 
-private fun contextLabel(s: PlayerState): String = when (s.context?.type) {
+/** Where the song playing now came from: Autoplay and songs added to the queue aren't part of the album or playlist. */
+private fun currentSource(s: PlayerState): String? = s.queue.getOrNull(s.queue_index)?.source
+
+private fun contextTitle(s: PlayerState): String = when (currentSource(s)) {
+    "autoplay" -> s.context?.title?.let { "Songs like $it" } ?: "Songs like what you played"
+    "queue" -> "Your queue"
+    else -> s.context?.title ?: "Your queue"
+}
+
+private fun contextLabel(s: PlayerState): String = when (currentSource(s)) {
+    "autoplay" -> "Autoplay"
+    "queue" -> "Playing from"
+    else -> contextKind(s)
+}
+
+private fun contextKind(s: PlayerState): String = when (s.context?.type) {
     "album" -> "Playing from album"
     "playlist" -> "Playing from playlist"
     "artist" -> "Playing from artist"
@@ -781,5 +796,21 @@ private fun SleepSheet(app: AppUi, onClose: () -> Unit) {
         SheetItem("End of track", Icons.Rounded.Bedtime) { sync.setSleep(null, endOfTrack = true); onClose() }
         if (cur != null) SheetItem("Turn off", Icons.Rounded.Close) { sync.setSleep(null); onClose() }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+
+/** The website's fine dot pattern over the player's colour (6 dp apart, white at 5%), drawn from one small repeated tile. */
+@Composable
+private fun rememberDotMatrix(): Brush {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    return remember(density) {
+        val step = (6 * density).toInt().coerceAtLeast(4)
+        val tile = androidx.compose.ui.graphics.ImageBitmap(step, step)
+        val canvas = androidx.compose.ui.graphics.Canvas(tile)
+        val paint = androidx.compose.ui.graphics.Paint().apply { color = Color.White.copy(alpha = 0.05f); isAntiAlias = true }
+        canvas.drawCircle(androidx.compose.ui.geometry.Offset(step / 2f, step / 2f), density, paint)
+        androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(tile,
+            androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated))
     }
 }

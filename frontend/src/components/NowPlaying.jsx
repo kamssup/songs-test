@@ -53,12 +53,16 @@ export default function NowPlaying() {
       <Lyrics track={t} />
     </section>
   );
-  const from = s.context?.title || t.album?.title || 'Your queue';
+  // Autoplay and songs added to the queue aren't part of the album or playlist that started playing.
+  const src = (s.queue || [])[s.queue_index]?.source;
+  const from = src === 'autoplay' ? (s.context?.title ? `Songs like ${s.context.title}` : 'Songs like what you played')
+    : src === 'queue' ? 'Your queue' : (s.context?.title || t.album?.title || 'Your queue');
+  const fromLabel = src === 'autoplay' ? 'Autoplay' : 'Playing from';
   const stage = (
     <>
       <div className="np-top" {...(phone ? headSwipe : {})}>
         <button className="icon-btn" onClick={close} aria-label="Close now playing"><Icon name="chevdown" size={26} /></button>
-        <div className="np-from"><small>Playing from</small><b className="ell">{from}</b><JamPill onOpen={() => openJam()} /></div>
+        <div className="np-from"><small>{fromLabel}</small><b className="ell">{from}</b><JamPill onOpen={() => openJam()} /></div>
         <button className="icon-btn" aria-label={`More options for ${t.title}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(e, trackMenuItems(t, { sleep: () => setTimeout(() => openMenuAt(r.right - 240, r.bottom, sleepItems()), 0) }), { anchor: true, alignRight: true }); }}><Icon name="more" size={24} /></button>
       </div>
       <div className="np-body">

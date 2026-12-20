@@ -139,6 +139,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -175,6 +178,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var newPlaylist by mutableStateOf(false)
     /** The profile drawer (opened from the avatar). */
     var drawerOpen by mutableStateOf(false)
+    /** Home's search field was tapped: the Search tab opens with its field ready to type in. */
+    var focusSearch by mutableStateOf(false)
     /** A sheet to open over the full player: lyrics, queue, devices or sleep. */
     var playerSheet by mutableStateOf<String?>(null)
     /** The Jam sheet (listen together), opened from the player, the profile menu or an invite link. */
@@ -526,6 +531,8 @@ private fun TopBar(app: AppUi) {
     val canGoBack = !root && app.nav.previousBackStackEntry != null
     // Song-list pages (playlists, albums, Liked Songs...) draw their own bar over the cover, so the page starts at the top.
     if (!root && COLLECTION_ROUTES.any { route.startsWith(it) }) return
+    // Home has the website's header: the Songs logo and name, the profile picture, and the search field.
+    if (root && full.startsWith("home")) { HomeTopBar(app); return }
     val title = when {
         root && full.startsWith("home") -> greeting()
         root && full.startsWith("search") -> "Search"
@@ -558,10 +565,57 @@ private fun TopBar(app: AppUi) {
     }
 }
 
+/** Home's header, the same as the website's on a phone. */
 @Composable
-private fun AvatarMenu(app: AppUi) {
+private fun HomeTopBar(app: AppUi) {
+    val e = LocalEcho.current
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            SongsLogo(34.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Songs", color = e.text, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            AvatarMenu(app, 42)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp).height(50.dp).clip(CircleShape)
+                .border(2.dp, e.text.copy(alpha = 0.9f), CircleShape)
+                .clickable(onClickLabel = "Search your library") { app.focusSearch = true; app.tab("search") }
+                .testTag("home-search").padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, null, tint = e.muted, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("Search your library", color = e.muted, fontSize = 16.sp, maxLines = 1)
+        }
+    }
+}
+
+/** The Songs radio, drawn like the website's logo: outline in the text colour, the dial in the accent colour. */
+@Composable
+fun SongsLogo(size: androidx.compose.ui.unit.Dp) {
+    val e = LocalEcho.current
+    val parts = remember {
+        listOf(
+            "M11,12h26a8,8 0,0 1,8 8v14a8,8 0,0 1,-8 8h-26a8,8 0,0 1,-8 -8v-14a8,8 0,0 1,8 -8z",
+            "M28,22h11M28,27h11M28,32h7M14,12l14,-9",
+        ).map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() }
+    }
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val k = this.size.minDimension / 48f
+        androidx.compose.ui.graphics.drawscope.scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            val line = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            for (p in parts) drawPath(p, e.text, style = line)
+            drawCircle(e.mustard, radius = 7f, center = androidx.compose.ui.geometry.Offset(16f, 27f))
+            drawCircle(e.text, radius = 7f, center = androidx.compose.ui.geometry.Offset(16f, 27f), style = line)
+        }
+    }
+}
+
+@Composable
+private fun AvatarMenu(app: AppUi, sizeDp: Int = 36) {
     val user by app.graph.user.collectAsState()
-    Avatar((user?.display_name?.ifBlank { null } ?: user?.email ?: "?"), 36,
+    Avatar((user?.display_name?.ifBlank { null } ?: user?.email ?: "?"), sizeDp,
         Modifier.clip(CircleShape).clickable { app.drawerOpen = true }.testTag("avatar"), avatarId = user?.avatar_id)
 }
 
