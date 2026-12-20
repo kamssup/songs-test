@@ -13,11 +13,13 @@ import Settings from './Settings';
 import Audit from './Audit';
 import Activity from './Activity';
 import Jobs from './Jobs';
+import AddSongs from './AddSongs';
+import Navidrome from './Navidrome';
 
 const NAV = [
-  ['dashboard', 'Dashboard'], ['upload', 'Upload'], ['tracks', 'Tracks'], ['albums', 'Albums'], ['artists', 'Artists'],
+  ['dashboard', 'Dashboard'], ['upload', 'Upload'], ['add-songs', 'Add songs'], ['tracks', 'Tracks'], ['albums', 'Albums'], ['artists', 'Artists'],
   ['submissions', 'Submissions'], ['users', 'Users'], ['tokens', 'API tokens'], ['settings', 'Settings'],
-  ['audit', 'Audit log'], ['activity', 'Activity'], ['jobs', 'Jobs'],
+  ['navidrome', 'Navidrome'], ['audit', 'Audit log'], ['activity', 'Activity'], ['jobs', 'Jobs'],
 ];
 
 export default function AdminRoutes() {
@@ -40,6 +42,7 @@ export default function AdminRoutes() {
         <Route index element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="upload" element={<Upload />} />
+        <Route path="add-songs" element={<AddSongs />} />
         <Route path="tracks" element={<Tracks />} />
         <Route path="albums" element={<Albums />} />
         <Route path="artists" element={<Artists />} />
@@ -47,6 +50,7 @@ export default function AdminRoutes() {
         <Route path="users" element={<Users />} />
         <Route path="tokens" element={<Tokens />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="navidrome" element={<Navidrome />} />
         <Route path="audit" element={<Audit />} />
         <Route path="activity" element={<Activity />} />
         <Route path="jobs" element={<Jobs />} />

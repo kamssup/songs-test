@@ -1,7 +1,7 @@
 /* Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
    connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
    always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
-const VERSION = 'songs-shell-v6';
+const VERSION = 'songs-shell-v7';
 // The icon and manifest addresses carry ?v=5 exactly as index.html asks for them, so a new icon shows at once.
 const SHELL = ['/', '/manifest.webmanifest?v=5', '/favicon.svg?v=5', '/favicon.ico', '/icons/favicon-32.png?v=5',
   '/icons/apple-touch-icon.png?v=5', '/icons/icon-192.png?v=5', '/icons/icon-512.png?v=5',
@@ -38,6 +38,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/api') return; // never cache or intercept the API
+  if (url.pathname.startsWith('/navidrome/') || url.pathname === '/navidrome') return; // Navidrome's own pages
   if (req.mode === 'navigate') {
     // SPA navigation: network first, fall back to the cached shell when offline.
     e.respondWith(fetch(req).then((r) => { if (r.ok && url.pathname === '/') { const c = r.clone(); caches.open(VERSION).then((x) => x.put('/', c)); } return r; })

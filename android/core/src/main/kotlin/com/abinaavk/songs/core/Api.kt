@@ -217,6 +217,9 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     suspend fun sessions() = call("GET", "api/me/sessions", ListSerializer(Session.serializer()))
     /** Signs another device out (ends that session on the server). */
     suspend fun endSession(id: Long) = send("DELETE", "api/me/sessions/$id")
+    suspend fun otherApps() = call("GET", "api/me/navidrome", OtherApps.serializer())
+    suspend fun newOtherAppsPassword() = call("POST", "api/me/navidrome/password", OtherAppsPassword.serializer())
+    suspend fun turnOffOtherApps() = send("DELETE", "api/me/navidrome")
     suspend fun updateProfile(displayName: String) = send("PATCH", "api/me", buildJsonObject { put("display_name", displayName) })
     suspend fun changePassword(current: String, new: String) =
         send("POST", "api/me/password", buildJsonObject { put("current", current); put("new", new) })

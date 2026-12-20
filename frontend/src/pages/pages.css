@@ -100,3 +100,9 @@
 /* "Sort by" above a song list */
 .sort-select { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .sort-select .select { min-height: 34px; padding: 4px 10px; font-size: 14px; }
+
+/* Account > Other music apps */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 8px 0; align-items: center; }
+.kv dt { color: var(--muted, #9aa); font-size: 0.9em; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.kv code { user-select: all; }

@@ -986,7 +986,8 @@ def _setting_checks():
 
     return {"registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
             "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,
-            "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean}
+            "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean,
+            "navidrome_enabled": boolean, "navidrome_write_tags": boolean, "downtify_enabled": boolean}
 
 
 def _settings_view(d):
@@ -1023,6 +1024,14 @@ def settings_put():
         if changed:
             _audit("settings.update", None, changes=changed)
             core.log_activity(d, _uid(), "settings_change", {"keys": sorted(changed)})
+    if changed:
+        import addons
+        a = addons.get(gs())
+        if a:
+            if {"navidrome_enabled", "navidrome_write_tags"} & set(changed):
+                a.nd_kick.set()
+            if "downtify_enabled" in changed:
+                a.dt_kick.set()
     return jsonify(_settings_view(d))
 
 

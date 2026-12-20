@@ -167,6 +167,54 @@ function Sessions() {
   );
 }
 
+// A password for apps like Symfonium or Feishin, which reach the library through Navidrome inside Songs.
+function OtherApps() {
+  const state = useApi('/api/me/navidrome');
+  const [shown, setShown] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    setBusy(true);
+    try { setShown(await post('/api/me/navidrome/password')); state.reload(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const off = async () => {
+    setBusy(true);
+    try { await del('/api/me/navidrome'); setShown(null); toast('Other apps can no longer sign in', 'success'); state.reload(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const copy = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copied', 'success'), () => {});
+  return (
+    <Section id="other-apps" title="Other music apps">
+      <Async state={state} skeleton={<Skeleton h={48} r={8} />}>
+        {(d) => {
+          if (!d.available) return <p className="muted" style={{ marginTop: 0 }}>Other music apps are turned off on this server.</p>;
+          const url = (shown && shown.url) || d.url;
+          return (
+            <div data-testid="account-other-apps">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Play your Songs library in apps that work with Subsonic or Navidrome servers, like Symfonium, Feishin, Tempo or DSub.
+                Use these details in the app.
+              </p>
+              <dl className="kv">
+                <dt>Server</dt><dd><code>{url}</code> <button type="button" className="btn btn-sm" onClick={() => copy(url)}>Copy</button></dd>
+                <dt>Username</dt><dd>{(shown && shown.username) || d.username || <span className="muted">Made when you get a password</span>}</dd>
+                {shown && <><dt>Password</dt><dd><code data-testid="account-app-password">{shown.password}</code> <button type="button" className="btn btn-sm" onClick={() => copy(shown.password)}>Copy</button></dd></>}
+              </dl>
+              {shown && <p className="small" role="status">This password is shown only now. It works only in other music apps, not for signing in here.</p>}
+              {!d.ready && <p className="muted small">Songs is still starting this part. Try again in a minute.</p>}
+              <div className="row wrap" style={{ marginTop: 12, gap: 8 }}>
+                <button className="btn btn-primary" onClick={make} disabled={busy || !d.ready} data-testid="account-app-password-btn">
+                  {d.username ? 'Get a new password' : 'Get a password'}
+                </button>
+                {d.username && <button className="btn" onClick={off} disabled={busy || !d.ready}>Turn off for my account</button>}
+                {d.ready && d.username && <a className="btn" href={`${url}/`} target="_blank" rel="noopener">Open the Navidrome web player</a>}
+              </div>
+            </div>
+          );
+        }}
+      </Async>
+    </Section>
+  );
+}
+
 function DeleteAccount({ user }) {
   const [open, setOpen] = useState(false);
   const [pw, setPw] = useState('');
@@ -209,6 +257,7 @@ export default function Account() {
       <Profile user={user} />
       <PasswordForm user={user} />
       {google && <GoogleLink user={user} />}
+      <OtherApps />
       <Sessions />
       <DeleteAccount user={user} />
     </div>

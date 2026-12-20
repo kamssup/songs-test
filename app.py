@@ -13,6 +13,7 @@ import logging
 import mimetypes
 import os
 import shutil
+import signal
 import socket
 import sqlite3
 import sys
@@ -26,7 +27,7 @@ import auth
 import core
 from core import ApiError, Config, GS
 
-BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android"]
+BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android", "integrations"]
 # Every open tab or phone keeps one live-update stream (one thread) open, and songs stream on more threads, so 16 ran out
 # with a few devices and the site froze. Threads are cheap; raise GSONGS_THREADS for a bigger household.
 THREADS = max(8, int(os.environ.get("GSONGS_THREADS") or 64))
@@ -106,6 +107,8 @@ def _install_hooks(app: Flask):
 
     @app.after_request
     def _headers(resp):
+        if request.path == "/navidrome" or request.path.startswith("/navidrome/"):
+            return resp   # Navidrome's own pages carry their own headers
         h = resp.headers
         h.setdefault("Content-Security-Policy", CSP)
         h.setdefault("X-Content-Type-Options", "nosniff")
@@ -238,6 +241,10 @@ def create_app(config=None) -> Flask:
         gs.jobs.start()
     if c.background and not c.testing:
         start_background(app, gs)
+    if c.addons:
+        import addons
+        gs.addons = addons.Addons(gs)
+        gs.addons.start()
     return app
 
 
@@ -275,6 +282,8 @@ def serve():
               file=sys.stderr)
         return 1
     app = create_app(c)
+    # systemd stops Songs with SIGTERM: exit normally so Navidrome and Downtify are stopped with it
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     from waitress import serve as wserve
     print(f"Songs {core.VERSION} listening on http://{c.host}:{c.port}  (data: {c.data})")
     if not c.ffmpeg:

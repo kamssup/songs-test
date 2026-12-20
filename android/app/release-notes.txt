@@ -1,1 +1,1 @@
-A new Settings with Data saver, Offline mode, Private session, fade between songs, mono audio, equalizer and storage; a profile menu; a heart beside every song; sorting; drag to reorder playlists; playlists that download new songs by themselves; a slimmer player with Next in queue and song credits; and cleaner names for downloads.
+Other music apps: play your Songs library in Symfonium, Feishin, Tempo and other Subsonic apps. Find it in Settings.

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -239,6 +240,12 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasText("Storage"), 10_000)
         Thread.sleep(800)
         shot("14-storage")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Other music apps"), 10_000)
+        compose.onNodeWithText("Other music apps").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Sign in with"), 10_000)
+        Thread.sleep(500)
+        shot("15-other-apps")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").performClick()

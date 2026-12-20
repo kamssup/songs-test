@@ -40,3 +40,13 @@ Notable actions append to `activity_log`; plays also write `play_history` (ms pl
 
 ## Contributions
 `POST /api/contribute` stores the file as a track in a non-public state with a `submissions` row and rights information. Conversion runs as a normal job. An admin edits metadata and approves (publishes) or rejects with a note. Non-admins only ever see `published` tracks.
+
+## Navidrome and Downtify (addons.py)
+Songs runs two helper programs as child processes, so there is still one service to run.
+
+- `bundled.py` fetches pinned versions into `GSONGS_DATA/bundled/`: Navidrome, Deno and uv as release archives checked against SHA-256 sums, and Downtify as a git clone checked against its commit id, installed into its own virtual environment by uv (which also fetches a suitable Python when the system one is outside 3.11 to 3.14).
+- `children.py` starts each program with its output in a log file, restarts it after a crash (5 s, doubling to 5 min), and stops it when Songs stops (SIGTERM is turned into a normal exit; on Linux `PR_SET_PDEATHSIG` also ends a helper if Songs is killed).
+- `addons.py` has one manager thread per helper: install, start, wait until it answers, set it up (`navidrome.Client.ensure_admin`, `downtify.Client.bootstrap`), then the loop. Admin > Settings switches are read on each loop.
+- Navidrome listens on 127.0.0.1 with base path `/navidrome`; `routes/integrations.py` serves it at `/navidrome` on the Songs address. Navidrome trusts 127.0.0.1 for `Remote-User`, which Songs sets only for same-site, non-`/rest` requests from a signed-in Songs user who has a Navidrome account (client-sent values are dropped). The Subsonic API (`/navidrome/rest`) always uses the app password.
+- Library sync (`navidrome.sync_library`, every 60 s and on demand) compares published songs with `navidrome_links` and makes hard links `Artist/Album/NN Title [id].ext` plus `cover.jpg`. When the names change it writes tags into the stored file (copy, tag, read back, atomic replace) and updates `track_files.size`. It then asks Navidrome for a scan.
+- Downtify listens on 127.0.0.1 only. Songs uses a device token (`GSONGS_DATA/downtify/songs-credentials.json`, mode 600). `downtify_imports` rows follow Downtify's queue; a finished file goes through `workers.submit_file` like an upload, and moves into the library.

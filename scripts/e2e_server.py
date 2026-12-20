@@ -179,7 +179,9 @@ def main():
     conf = {"DATA": str(data), "HOST": "127.0.0.1", "PORT": port, "REGISTRATION": "open", "WORKERS": 2, "FFMPEG": ff,
             "FFPROBE": str(ffprobe) if ffprobe.exists() else "",
             "GOOGLE_CLIENT_ID": GOOGLE_CLIENT_ID, "GOOGLE_CLIENT_SECRET": "e2e-secret",
-            "BASE_URL": f"http://127.0.0.1:{port}"}
+            "BASE_URL": f"http://127.0.0.1:{port}",
+            # Navidrome and Downtify are downloaded on first start; tests leave them off unless E2E_ADDONS=1
+            "ADDONS": os.environ.get("E2E_ADDONS") == "1"}
     app = appmod.create_app(core.Config(conf))
     # Every browser test signs up a fresh account from 127.0.0.1; the real limit (20 an hour per address) would stop
     # the suite half way. Only the test server lifts it.
