@@ -132,7 +132,8 @@ function Gate() {
     window.addEventListener('gs:library', on); window.addEventListener('gs:likes', on); window.addEventListener('online', on);
     return () => { clearTimeout(t); window.removeEventListener('gs:library', on); window.removeEventListener('gs:likes', on); window.removeEventListener('online', on); };
   }, [user]);
-  if (!loaded) return <div className="auth-wrap" role="status" aria-label="Loading"><SkeletonRows n={3} /></div>;
+  // Only on a first visit (no account kept in this browser yet): the Songs mark for the moment the server takes.
+  if (!loaded) return <div className="boot" role="status" aria-label="Opening Songs"><img src="/favicon.svg?v=5" alt="" width="64" height="64" /></div>;
   if (!user) return <Navigate to={`/login${loc.pathname !== '/' ? `?next=${encodeURIComponent(loc.pathname + loc.search)}` : ''}`} replace />;
   return <Shell />;
 }

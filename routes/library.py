@@ -39,6 +39,11 @@ def build_track_query(vis: str, args: dict, uid, extra_where=None, extra_args=()
     if args.get("liked") in ("1", "true", 1, True):
         where.append("EXISTS (SELECT 1 FROM likes l WHERE l.track_id=t.id AND l.user_id=?)")
         params.append(uid)
+    if args.get("ids"):
+        # A batch lookup (the app refreshing its downloads' details): up to 500 ids, comma-separated.
+        ids = [int(x) for x in str(args["ids"]).split(",")[:500] if x.strip().isdigit()]
+        where.append(f"t.id IN ({','.join('?' * len(ids))})" if ids else "0")
+        params.extend(ids)
     for key, col in (("artist_id", "t.artist_id"), ("album_id", "t.album_id")):
         if args.get(key):
             where.append(f"{col}=?")
@@ -456,20 +461,22 @@ def put_settings():
     if not isinstance(b, dict):
         raise ApiError(422, "bad_value", "Settings must be a JSON object.")
     d = db()
-    # Merge into what is saved, so the website and the app each keep the other's keys. null removes a key.
-    r = d.one("SELECT value FROM user_settings WHERE user_id=?", (_uid(),))
-    cur = jload(r["value"], {}) if r else {}
-    if not isinstance(cur, dict):
-        cur = {}
-    for k, v in b.items():
-        if v is None:
-            cur.pop(k, None)
-        else:
-            cur[k] = v
-    b = cur
-    s = jdump(b)
-    if len(s) > 32768:
-        raise ApiError(413, "too_large", "Settings blob too large.")
-    d.x("INSERT INTO user_settings(user_id,value) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET value=excluded.value", (_uid(), s))
+    # Merge into what is saved, so the website and the app each keep the other's keys. null removes a key. One write
+    # transaction, so two devices saving at the same moment each keep their own change.
+    with d.tx():
+        r = d.one("SELECT value FROM user_settings WHERE user_id=?", (_uid(),))
+        cur = jload(r["value"], {}) if r else {}
+        if not isinstance(cur, dict):
+            cur = {}
+        for k, v in b.items():
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
+        b = cur
+        s = jdump(b)
+        if len(s) > 32768:
+            raise ApiError(413, "too_large", "Settings blob too large.")
+        d.x("INSERT INTO user_settings(user_id,value) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET value=excluded.value", (_uid(), s))
     core.log_activity(d, _uid(), "settings_change", {"keys": sorted(b.keys())[:20]})
     return jsonify(b)

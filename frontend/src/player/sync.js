@@ -124,15 +124,31 @@ function reconcile(old, s) {
     const justAdvanced = now - lastAdvance.at < 4000;
     if (eng.track && justAdvanced && s.track.id === lastAdvance.prevId) return; // server has not caught up with our auto-advance yet
     if (eng.track && now - eng.advancedAt < 4000 && s.track.id === eng.track.id) return;
-    logPlay(eng.track, eng.getPosition(), false);
+    logPlay(eng.track, eng.meter.current(), false);
     eng.load(s.track, { position: s.is_playing ? expected : s.position_ms || 0, autoplay: !!s.is_playing });
     return;
   }
   if (s.is_playing && !eng.playing) eng.play();
   else if (!s.is_playing && eng.playing) eng.pause();
   const local = eng.getPosition();
-  const thr = s.is_playing ? 2000 : 400;
-  if (Math.abs(local - expected) > thr && !(old && old.version === s.version)) eng.seek(s.is_playing ? expected : (s.position_ms || 0));
+  const want = s.is_playing ? expected : (s.position_ms || 0);
+  if (shouldSeek(old, s, local, want, ps().buffering)) eng.seek(want);
+}
+
+/**
+ * Whether the playing device should jump to the server's position. Only for a real seek (someone moved the position
+ * on purpose, and the server raises seek_id for that), never because this device is a little behind the server's
+ * estimate: while a song loads on a slow connection the estimate runs ahead, and jumping to it threw the loaded audio
+ * away and started loading again, so the song stalled over and over. Servers without seek_id get the old rule, but
+ * not while loading and only for a bigger gap.
+ */
+export function shouldSeek(old, s, local, want, buffering) {
+  const gap = Math.abs(local - want);
+  if (s.seek_id != null && old && old.seek_id != null) return s.seek_id !== old.seek_id && gap > 1500;
+  if (s.seek_id != null && !old) return false;
+  if (buffering) return false;
+  if (old && old.version === s.version) return false;
+  return gap > (s.is_playing ? 4000 : 400);
 }
 
 // ---------------------------------------------------------------- history
@@ -147,13 +163,23 @@ export function setPrivateSession(on) {
   put('/api/settings', { privateUntil: until }).catch(() => {});
 }
 const logged = new Set();
-function logPlay(track, ms, completed) {
-  if (!track || !(completed || ms >= 30000 || ms >= (track.duration_ms || 1e9) * 0.5)) return;
-  if (privateSession()) return; // a private session keeps plays out of stats and history
-  const key = `${track.id}:${Math.floor(Date.now() / 20000)}`;
-  if (logged.has(key)) return;
+/**
+ * Adds a play to history. `played` is what the engine measured for that play ({ ms, occ }): the time the audio really
+ * played, so seeking ahead doesn't count as listening, and which play it was, so a song played twice counts twice
+ * while the same play is never sent twice.
+ */
+export function logPlay(track, played, completed, send = (b) => post('/api/history', b).catch(() => {})) {
+  if (!track || !played || (played.track && played.track.id !== track.id)) return false;
+  const ms = Math.max(0, Math.round(played.ms || 0));
+  const dur = track.duration_ms || 0;
+  // Counted after 30 s or half the song; a finished song counts if most of it was heard.
+  if (!(ms >= 30000 || (dur && ms >= dur * 0.5))) return false;
+  if (privateSession()) return false; // a private session keeps plays out of stats and history
+  const key = `${track.id}:${played.occ}`;
+  if (logged.has(key)) return false;
   logged.add(key);
-  post('/api/history', { track_id: track.id, ms_played: Math.round(ms), completed: !!completed }).catch(() => {});
+  send({ track_id: track.id, ms_played: dur ? Math.min(ms, dur) : ms, completed: !!completed });
+  return true;
 }
 
 // ---------------------------------------------------------------- commands
@@ -213,6 +239,19 @@ function setLocal(p) {
   if (old.track?.id !== next.track?.id || old.is_playing !== next.is_playing) updateMediaSession(next.track, next.is_playing);
   return next;
 }
+/** The items of `raw` that pass `keep`, and where the picked occurrence (`index` in raw) ended up. When the picked one
+ *  is dropped, the next one that stays is picked (or the last), and `gone` says to start it from the beginning. */
+export function pickPlayable(raw, index, keep) {
+  const list = []; let at = -1; let gone = false;
+  raw.forEach((x, j) => {
+    if (!keep(x)) return;
+    if (at < 0 && j >= index) { at = list.length; gone = j !== index; }
+    list.push(x);
+  });
+  if (at < 0) { at = Math.max(0, list.length - 1); gone = true; }
+  return { list, index: at, gone };
+}
+
 function localCmd(name, a = {}) {
   const s = ps().state || emptyState(ps().deviceId);
   const q = s.queue || [];
@@ -231,21 +270,23 @@ function localCmd(name, a = {}) {
   };
   switch (name) {
     case 'play': {
-      const asked = (a.track_ids || []).map((id) => known.get(id)).filter(Boolean);
-      if (!asked.length) { toast("You're offline. Open Downloads to play the songs saved on this device."); return null; }
-      const list = asked.filter(playable);
-      if (!list.length) { toast("That song isn't downloaded, so it can't play offline."); return null; }
+      // Keep each song's place in the list as asked, so the picked occurrence plays even when songs before it
+      // (or duplicates of it) aren't on this device.
+      const raw = (a.track_ids || []).map((id) => known.get(id) || null);
+      if (!raw.some(Boolean)) { toast("You're offline. Open Downloads to play the songs saved on this device."); return null; }
+      const keep = pickPlayable(raw, a.index || 0, (t) => !!t && playable(t));
+      if (!keep.list.length) { toast("That song isn't downloaded, so it can't play offline."); return null; }
+      const list = keep.list;
       if (a.shuffle) {
         // like the server: a random first song (unless one was picked), the rest mixed after it
-        const first = a.index != null ? Math.max(0, list.findIndex((t) => t.id === asked[a.index]?.id)) : Math.floor(Math.random() * list.length);
+        const first = a.index != null ? keep.index : Math.floor(Math.random() * list.length);
         const rest = list.filter((_, k) => k !== first);
         for (let k = rest.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [rest[k], rest[j]] = [rest[j], rest[k]]; }
         const mixed = [list[first], ...rest];
         return setLocal({ queue: mixed.map(entry), queue_index: 0, track: mixed[0], position_ms: 0, is_playing: true, shuffle: true, context: a.context || null });
       }
-      const want = asked[a.index || 0];
-      const i = Math.max(0, list.findIndex((t) => t.id === want?.id));
-      return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: a.position_ms || 0, is_playing: true, context: a.context || null });
+      const i = keep.index;
+      return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: keep.gone ? 0 : a.position_ms || 0, is_playing: true, context: a.context || null });
     }
     case 'pause': return setLocal({ is_playing: false, position_ms: pos() });
     case 'resume': return s.track ? setLocal({ is_playing: true, position_ms: pos() }) : null;
@@ -460,7 +501,7 @@ function startHere(track, target) {
   const me = ps().deviceId;
   if (!track || track.id == null || !me || target !== me || jamStore.get().active) return;
   const eng = getEngine();
-  if (eng.track && eng.track.id !== track.id) logPlay(eng.track, eng.getPosition(), false);
+  if (eng.track && eng.track.id !== track.id) logPlay(eng.track, eng.meter.current(), false);
   pending = { id: track.id, at: Date.now() };
   eng.load(track, { position: 0, autoplay: true });
 }
@@ -631,7 +672,7 @@ function wireEngine() {
       // `from` is the song that just finished. The server moves on only when told which song ended.
       const prev = o.from || lastTrackLogged;
       lastAdvance = { at: Date.now(), prevId: prev?.id };
-      if (prev) logPlay(prev, prev.duration_ms || 0, true);
+      if (prev) logPlay(prev, o.played, true);
       lastTrackLogged = info.track;
       skips = 0;
       reportNow(advanceReport(prev, info));
@@ -639,8 +680,8 @@ function wireEngine() {
       announce(`Now playing ${info.track.title} by ${info.track.artist?.name || 'unknown artist'}`);
     },
     onTrack: (t) => { if (!lastTrackLogged || lastTrackLogged.id !== t.id) lastTrackLogged = t; },
-    onQueueEnd: (t) => {
-      logPlay(t, t.duration_ms || 0, true);
+    onQueueEnd: (t, played) => {
+      logPlay(t, played, true);
       reportNow({ track_id: t.id, position_ms: t.duration_ms || 0, is_playing: false, ended: true });
     },
     onUnplayable: (t, why) => {

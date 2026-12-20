@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { qs, coverUrl, streamUrl } from './api';
+import { qs, coverUrl, streamUrl, setStreamFormats } from './api';
 import { dur, durLong, bytes, plural, clamp, hexToRgb, hashColor } from './fmt';
 
 describe('formatting helpers', () => {
@@ -20,6 +20,19 @@ describe('formatting helpers', () => {
     expect(qs({})).toBe('');
     expect(coverUrl(7, 96)).toBe('/api/covers/7?size=96');
     expect(coverUrl(null)).toBe(null);
+    expect(streamUrl(3, 'low')).toBe('/api/tracks/3/stream?quality=low');
+  });
+  it('asks for Opus copies only when the server makes them and the browser plays them', () => {
+    const yes = { canPlayType: () => 'probably' };
+    const no = { canPlayType: () => '' };
+    setStreamFormats(['opus'], yes);
+    expect(streamUrl(3, 'high', 'ab12')).toBe('/api/tracks/3/stream?quality=high&format=opus&v=ab12');
+    expect(streamUrl(3, 'normal')).toBe('/api/tracks/3/stream?quality=high&format=opus');
+    expect(streamUrl(3, 'low')).toBe('/api/tracks/3/stream?quality=low&format=opus');
+    expect(streamUrl(3, 'original')).toBe('/api/tracks/3/stream?quality=original');
+    setStreamFormats(['opus'], no);
+    expect(streamUrl(3, 'high')).toBe('/api/tracks/3/stream?quality=high');
+    setStreamFormats([], yes);
     expect(streamUrl(3, 'low')).toBe('/api/tracks/3/stream?quality=low');
   });
   it('misc', () => {

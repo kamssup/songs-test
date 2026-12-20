@@ -171,7 +171,8 @@ def test_export_m3u_sanitises_names_and_newlines(app, user_client):
     r = c.get(f"/api/playlists/{pid}/export.m3u")
     body = r.get_data(as_text=True)
     assert all(not l.startswith("#") or l.startswith(("#EXTM3U", "#PLAYLIST:", "#EXTINF:")) for l in body.splitlines())
-    assert "\n\n" not in body.strip() and "/" not in body.splitlines()[-1] and '"' not in r.headers["Content-Disposition"].split("filename=")[1].strip('"')
+    assert "\n\n" not in body.strip() and "/" not in body.splitlines()[-1] and '"' not in r.headers["Content-Disposition"].split('filename="')[1].split('"')[0] \
+        and "\n" not in r.headers["Content-Disposition"]
 
 
 def test_import_m3u_matches_library_and_reports_missing(seeded, user_client):

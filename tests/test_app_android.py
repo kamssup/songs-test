@@ -18,6 +18,17 @@ def pkce():
     return verifier, challenge
 
 
+def confirm(browser):
+    """Opens the confirm page and presses its button, as the person does."""
+    import re
+    r = browser.get("/api/auth/app/done")
+    if r.status_code == 302:
+        return r
+    assert r.status_code == 200 and b"Sign in to the Songs app?" in r.data, r.status_code
+    href = re.search(rb'href="(/api/auth/app/done\?confirm=[^"]+)"', r.data).group(1).decode().replace("&amp;", "&")
+    return browser.get(href)
+
+
 def app_redirect(r):
     assert r.status_code == 302, r.get_data(as_text=True)
     u = urlparse(r.headers["Location"])
@@ -121,7 +132,7 @@ def test_signed_in_browser_hands_a_code_to_the_app(app):
     browser = new_client(app, "user@example.com")
     r = browser.get(f"/api/auth/app/start?challenge={challenge}")
     assert r.status_code == 302 and r.headers["Location"].endswith("/api/auth/app/done")
-    q = app_redirect(browser.get("/api/auth/app/done"))
+    q = app_redirect(confirm(browser))
     phone = app.test_client()
     bad = phone.post("/api/auth/app/exchange", json={"code": q["code"], "verifier": "wrong" * 10})
     assert bad.status_code == 401
@@ -129,7 +140,7 @@ def test_signed_in_browser_hands_a_code_to_the_app(app):
     assert phone.post("/api/auth/app/exchange", json={"code": q["code"], "verifier": verifier}).status_code == 401
 
     browser.get(f"/api/auth/app/start?challenge={challenge}")
-    q = app_redirect(browser.get("/api/auth/app/done"))
+    q = app_redirect(confirm(browser))
     r = phone.post("/api/auth/app/exchange", json={"code": q["code"], "verifier": verifier, "device_name": "Pixel 8"})
     assert r.status_code == 200 and r.get_json()["user"]["email"] == "user@example.com"
     assert phone.get("/api/me").status_code == 200
@@ -142,7 +153,7 @@ def test_code_expires(app, monkeypatch):
     verifier, challenge = pkce()
     browser = new_client(app, "user@example.com")
     browser.get(f"/api/auth/app/start?challenge={challenge}")
-    q = app_redirect(browser.get("/api/auth/app/done"))
+    q = app_redirect(confirm(browser))
     t0 = core.now()
     monkeypatch.setattr(core, "_clock", lambda: t0 + app_android.CODE_TTL + 5)
     r = app.test_client().post("/api/auth/app/exchange", json={"code": q["code"], "verifier": verifier})
@@ -153,7 +164,7 @@ def test_test_build_gets_its_own_scheme(app):
     verifier, challenge = pkce()
     browser = new_client(app, "user@example.com")
     browser.get(f"/api/auth/app/start?challenge={challenge}&scheme=songs-debug")
-    r = browser.get("/api/auth/app/done")
+    r = confirm(browser)
     assert r.headers["Location"].startswith("songs-debug://auth?code=")
     assert browser.get(f"/api/auth/app/start?challenge={challenge}&scheme=evil").status_code == 422
 
@@ -179,7 +190,7 @@ def test_google_sign_in_returns_to_the_app(gapp, keypair, monkeypatch):  # noqa:
     q = gp.start(browser)
     r = gp.callback(browser, q, gp.token(q))
     assert r.status_code == 302 and r.headers["Location"].endswith("/api/auth/app/done")
-    code = app_redirect(browser.get("/api/auth/app/done"))["code"]
+    code = app_redirect(confirm(browser))["code"]
     phone = gapp.test_client()
     me = phone.post("/api/auth/app/exchange", json={"code": code, "verifier": verifier}).get_json()["user"]
     assert me["email"] == "gina@example.com" and me["google_linked"]
@@ -195,3 +206,14 @@ def test_google_failure_goes_back_to_the_app(gapp, keypair, monkeypatch):  # noq
     browser.get(f"/api/auth/app/start?challenge={challenge}")
     r = browser.get("/api/auth/google/callback", query_string={"error": "access_denied"})
     assert app_redirect(r) == {"error": "google_denied"}
+
+
+def test_a_signed_in_browser_asks_before_signing_the_app_in(app):
+    """Another app that opens the sign-in page with its own secret gets no code without the person's tap."""
+    _, challenge = pkce()
+    browser = new_client(app, "user@example.com")
+    browser.get(f"/api/auth/app/start?challenge={challenge}")
+    r = browser.get("/api/auth/app/done")
+    assert r.status_code == 200 and b"Sign in to the Songs app?" in r.data and b"user@example.com" in r.data
+    assert browser.get("/api/auth/app/done?confirm=guess").status_code == 200     # a wrong code just asks again
+    assert app_redirect(confirm(browser))["code"]

@@ -7,7 +7,7 @@ vi.mock('./engine', () => ({ getEngine: () => ({}) }));
 vi.mock('./mediasession', () => ({ updateMediaSession() {}, bindMediaActions() {}, setMediaPosition() {}, setPlaybackState() {} }));
 vi.mock('../lib/stores', () => ({ settingsStore: { get: () => ({}), subscribe: () => () => {} }, toast() {}, toastError() {}, announce() {}, setOnline() {} }));
 
-const { advanceReport, unplayableMessage } = await import('./sync');
+const { advanceReport, unplayableMessage, pickPlayable } = await import('./sync');
 
 describe('player sync helpers', () => {
   it('reports the song that finished, plus where the queue moved, when a song ends', () => {
@@ -19,5 +19,33 @@ describe('player sync helpers', () => {
     expect(unplayableMessage({ title: 'A' }, 'missing')).toMatch(/A/);
     expect(unplayableMessage({ title: 'A' }, 'missing')).not.toBe(unplayableMessage({ title: 'A' }, 'format'));
     expect(unplayableMessage({ title: 'A', codec: 'alac' }, 'format')).toMatch(/alac/i);
+  });
+});
+
+describe('shouldSeek', async () => {
+  const { shouldSeek } = await import('./sync.js');
+  it('jumps only for a real seek when the server counts seeks', () => {
+    const old = { seek_id: 3, version: 10, is_playing: true };
+    expect(shouldSeek(old, { seek_id: 3, version: 11, is_playing: true }, 10000, 16000, false)).toBe(false);
+    expect(shouldSeek(old, { seek_id: 4, version: 11, is_playing: true }, 10000, 60000, false)).toBe(true);
+    expect(shouldSeek(old, { seek_id: 4, version: 11, is_playing: true }, 10000, 10800, false)).toBe(false);
+  });
+  it('never jumps while loading on an older server', () => {
+    const old = { version: 10, is_playing: true };
+    expect(shouldSeek(old, { version: 11, is_playing: true }, 10000, 20000, true)).toBe(false);
+    expect(shouldSeek(old, { version: 11, is_playing: true }, 10000, 20000, false)).toBe(true);
+    expect(shouldSeek(old, { version: 11, is_playing: true }, 10000, 12500, false)).toBe(false);
+  });
+});
+
+describe('pickPlayable', () => {
+  const keep = (x) => x !== 'x';
+  it('keeps the picked occurrence when songs before it drop out', () => {
+    expect(pickPlayable(['x', 'A', 'B'], 1, keep)).toEqual({ list: ['A', 'B'], index: 0, gone: false });
+    expect(pickPlayable(['A', 'B', 'A', 'C'], 2, keep)).toEqual({ list: ['A', 'B', 'A', 'C'], index: 2, gone: false });
+  });
+  it('picks the next song when the picked one drops out', () => {
+    expect(pickPlayable(['A', 'x', 'B'], 1, keep)).toEqual({ list: ['A', 'B'], index: 1, gone: true });
+    expect(pickPlayable(['A', 'x'], 1, keep)).toEqual({ list: ['A'], index: 0, gone: true });
   });
 });

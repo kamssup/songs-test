@@ -76,11 +76,12 @@ test('playlist tools: find, select many and remove', async ({ page }, ti) => {
   await page.goto(`/playlist/${p.id}`);
   await expect(page.getByTestId('track-row')).toHaveCount(3);
   const first = (await page.getByTestId('track-row').first().locator('.tt-title').innerText()).split('\n')[0];
+  await page.getByTestId('list-find-btn').click();
   await page.getByTestId('playlist-find').fill(first.slice(0, 6));
   await expect(page.getByTestId('track-row').first()).toContainText(first);
   await shot(page, ti, 'playlist-find');
   await page.getByTestId('playlist-find').fill('');
-  await page.getByTestId('playlist-select').click();
+  await page.getByTestId('playlist-select').click();       // picking closes the find box
   await expect(page.getByTestId('select-list')).toBeVisible();
   await page.getByRole('option').nth(0).click();
   await page.getByRole('option').nth(1).click();

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Avatar } from '../shell/Header';
 import Modal from './Modal';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
@@ -53,7 +54,7 @@ export default function JamDialog({ code: preset = '' }) {
         <ul className="jam-members" data-testid="jam-members">
           {(j.members || []).map((m) => (
             <li key={m.id} className={m.online ? '' : 'away'}>
-              <span className="jam-av" aria-hidden="true">{(m.name || '?').slice(0, 1).toUpperCase()}</span>
+              <span className="jam-av-wrap" aria-hidden="true"><Avatar user={{ display_name: m.name, avatar_id: m.avatar_id }} size={32} /></span>
               <span className="jam-name ell">{m.name}{m.you ? ' (you)' : ''}</span>
               {m.host && <span className="badge">Host</span>}
               {!m.online && <span className="muted jam-away">away</span>}

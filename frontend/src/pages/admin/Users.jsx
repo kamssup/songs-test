@@ -1,3 +1,4 @@
+import { Avatar } from '../../shell/Header';
 import React, { useState } from 'react';
 import { Async, Empty, SkeletonRows } from '../../components/States';
 import { del, patch, post } from '../../lib/api';
@@ -76,7 +77,7 @@ export default function Users() {
                 <p className="muted small" style={{ margin: '0 0 10px' }}>Approve once and they can sign in any time after that.</p>
                 {waiting.map((u) => (
                   <div className="row adm-wait-row" key={u.id} style={{ gap: 10, alignItems: 'center', padding: '6px 0' }}>
-                    <span style={{ flex: 1, minWidth: 0 }}><strong>{u.display_name || u.email}</strong><div className="muted">{u.email} · asked {ago(u.created_at)}</div></span>
+                    <Avatar user={u} size={32} /><span style={{ flex: 1, minWidth: 0 }}><strong>{u.display_name || u.email}</strong><div className="muted">{u.email} · asked {ago(u.created_at)}</div></span>
                     <button className="btn btn-sm btn-primary" onClick={() => upd(u, { approved: true })} data-testid={`approve-${u.id}`}>Approve</button>
                     <button className="btn btn-sm" onClick={() => decline(u)}>Decline</button>
                   </div>
@@ -91,7 +92,7 @@ export default function Users() {
                     const disabled = !!(u.disabled || u.is_disabled || u.active === false);
                     return (
                       <tr key={u.id}>
-                        <td><strong>{u.display_name || u.email}</strong><div className="muted">{u.email}</div></td>
+                        <td><span className="row" style={{ gap: 10, alignItems: 'center' }}><Avatar user={u} size={32} /><span style={{ minWidth: 0 }}><strong>{u.display_name || u.email}</strong><div className="muted">{u.email}</div></span></span></td>
                         <td>
                           <select className="select" aria-label={`Role for ${u.email}`} value={u.role || 'user'} onChange={(e) => upd(u, { role: e.target.value })} style={{ width: 110 }}>
                             <option value="user">user</option><option value="admin">admin</option>

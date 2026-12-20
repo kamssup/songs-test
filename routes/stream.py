@@ -16,6 +16,24 @@ QUALITIES = ("original", "high", "normal", "low")
 
 def pick_file(gs, tid, quality, fmt=None):
     d = gs.db
+    if fmt == "opus" and quality != "original":
+        # the small streaming copies (streamcopy.py); "low" is for poor connections and data saver
+        order = ("low", "high") if quality == "low" else ("high", "low")
+        for tier in order:
+            r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='stream' AND tier=?", (tid, tier))
+            if r and core.data_path(gs.cfg, r["path"]).is_file():
+                return r
+        import streamcopy
+        if streamcopy.enabled(gs):
+            streamcopy.want(gs, tid)
+        r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='opus'", (tid,))
+        if r:
+            return r
+        # no copy yet: the uploaded file, never a conversion the listener would have to wait for
+        r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='main'", (tid,))
+        if not r:
+            raise ApiError(404, "no_audio", "Audio not available for this track.")
+        return r
     if fmt in ("opus", "flac"):
         r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind=?", (tid, fmt))
         if r:
@@ -47,6 +65,7 @@ def serve_track(tid, admin, quality, fmt=None):
     resp = send_file(path, mimetype=f["mime"], conditional=True, etag=f"{f['id']}-{st.st_size}-{int(st.st_mtime)}",
                      max_age=3600, last_modified=st.st_mtime)
     resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["X-Songs-Copy"] = f"stream-{f['tier']}" if f["kind"] == "stream" else f["kind"]
     resp.headers["Cache-Control"] = "private, max-age=3600"
     if t["replay_gain"] is not None:
         resp.headers["X-ReplayGain-dB"] = str(t["replay_gain"])
@@ -83,7 +102,17 @@ def _image_allowed(d, r, uid, admin) -> bool:
     if admin or r["owner_id"] == uid:
         return True
     if r["kind"] == "avatar":
-        return False
+        owner = r["owner_id"]
+        if d.one("SELECT 1 FROM jam_members a JOIN jam_members b ON a.code=b.code WHERE a.user_id=? AND b.user_id=? LIMIT 1",
+                 (uid, owner)):
+            return True
+        # the owner and the members of a collaborative playlist see each other
+        return bool(d.one("""SELECT 1 FROM playlists p WHERE p.collaborative=1 AND (
+                               (p.user_id=? AND EXISTS (SELECT 1 FROM playlist_members m WHERE m.playlist_id=p.id AND m.user_id=?))
+                            OR (p.user_id=? AND EXISTS (SELECT 1 FROM playlist_members m WHERE m.playlist_id=p.id AND m.user_id=?))
+                            OR (EXISTS (SELECT 1 FROM playlist_members m WHERE m.playlist_id=p.id AND m.user_id=?)
+                                AND EXISTS (SELECT 1 FROM playlist_members m WHERE m.playlist_id=p.id AND m.user_id=?)))
+                            LIMIT 1""", (uid, owner, owner, uid, uid, owner)))
     iid, vis = r["id"], core.VISIBLE
     if d.one(f"SELECT 1 FROM tracks t WHERE t.cover_id=? AND {vis} LIMIT 1", (iid,)):
         return True

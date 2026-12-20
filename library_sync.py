@@ -73,7 +73,9 @@ def after_request(resp):
         else:
             hub.publish(user["id"], "library", payload)
             # a change to a collaborative playlist reaches its owner and everyone who joined it
-            m = re.match(r"^/api/(?:v1/)?playlists/(\d+)(/|$)", request.path) if kind == "playlists" else None
+            for u in set(getattr(g, "sync_users", set())) - {user["id"]}:     # set by the playlist routes
+                hub.publish(u, "library", payload)
+            m = re.match(r"^/api/(?:v1/)?playlists/(\d+)(/|$)", request.path) if kind == "playlists" and not getattr(g, "sync_users", None) else None
             if m:
                 pid = int(m.group(1))
                 others = {r["user_id"] for r in gs.db.q("SELECT user_id FROM playlist_members WHERE playlist_id=?", (pid,))}
