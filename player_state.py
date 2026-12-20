@@ -9,6 +9,7 @@ import threading
 import uuid
 
 import core
+import shuffle
 from core import ApiError, jdump, jload, now
 
 DEVICE_TIMEOUT = 60.0     # active device without heartbeat for this long -> pause + unset (phones on patchy mobile data miss a few)
@@ -171,7 +172,7 @@ def load(gs, uid) -> dict:
     q = d.one("SELECT * FROM queue_state WHERE user_id=?", (uid,))
     return {
         "active": p["active_device_id"], "idx": p["queue_index"], "pos": p["position_ms"], "ts": p["server_ts"] or now(),
-        "playing": bool(p["is_playing"]), "volume": p["volume"], "shuffle": bool(p["shuffle"]), "repeat": p["repeat"],
+        "playing": bool(p["is_playing"]), "volume": p["volume"], "shuffle": {0: "off", 2: "smart"}.get(p["shuffle"] or 0, "on"), "repeat": p["repeat"],
         "context": jload(p["context"]), "version": p["version"], "seek_id": p["seek_id"] if "seek_id" in p.keys() else 0,
         "queue": jload(q["items"], []), "next_qid": q["next_qid"],
     }
@@ -182,7 +183,7 @@ def save(gs, uid, st):
     with d.tx():
         d.x("""UPDATE playback_state SET active_device_id=?, queue_index=?, position_ms=?, server_ts=?, is_playing=?, volume=?,
                shuffle=?, repeat=?, context=?, version=?, seek_id=? WHERE user_id=?""",
-            (st["active"], st["idx"], int(st["pos"]), st["ts"], int(st["playing"]), st["volume"], int(st["shuffle"]),
+            (st["active"], st["idx"], int(st["pos"]), st["ts"], int(st["playing"]), st["volume"], shuffle.as_int(shuffle.mode_of(st)),
              st["repeat"], jdump(st["context"]) if st["context"] else None, st["version"], int(st.get("seek_id") or 0), uid))
         d.x("UPDATE queue_state SET items=?, next_qid=? WHERE user_id=?", (jdump(st["queue"]), st["next_qid"], uid))
 
@@ -286,7 +287,7 @@ def state_out(gs, uid, st, t=None, is_admin=False) -> dict:
     return {
         "active_device_id": st["active"], "track": track,
         "position_ms": live_position(st, t, gs) if track else 0, "server_ts": t,
-        "is_playing": bool(st["playing"] and track), "volume": st["volume"], "shuffle": st["shuffle"], "repeat": st["repeat"],
+        "is_playing": bool(st["playing"] and track), "volume": st["volume"], "shuffle": shuffle.mode_of(st) != "off", "shuffle_mode": shuffle.mode_of(st), "repeat": st["repeat"],
         "queue": queue_out, "queue_index": new_idx if queue_out else -1, "context": st["context"],
         "devices": devices_out(gs, uid, st, t), "version": st["version"], "seek_id": int(st.get("seek_id") or 0),
     }
@@ -548,7 +549,7 @@ def _goto(st, idx, t, play=True):
     st["playing"] = play
 
 
-def _advance(st, t, natural=False):
+def _advance(st, t, natural=False, gs=None):
     """Move to the next track honouring repeat. natural=True when the track ended by itself."""
     n = len(st["queue"])
     if n == 0:
@@ -559,6 +560,11 @@ def _advance(st, t, natural=False):
     elif st["idx"] + 1 < n:
         _goto(st, st["idx"] + 1, t, True)
     elif st["repeat"] == "all":
+        if gs is not None and shuffle.mode_of(st) != "off" and n > 2:
+            # a new round in a new order, never starting with the song that just ended
+            last = st["queue"][-1]["track_id"]
+            st["queue"] = shuffle.shuffle_items(gs, [it for it in st["queue"] if it.get("source") != shuffle.SMART_SOURCE],
+                                                avoid_first=last)
         _goto(st, 0, t, True)
     else:   # end of queue
         st["pos"], st["ts"], st["playing"] = 0, t, False
@@ -736,19 +742,24 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
         if a.get("shuffle"):
-            # "Shuffle" buttons: turn shuffle on and start from a random song unless one was picked.
-            st["shuffle"] = True
+            # "Shuffle" buttons: turn shuffle on (keeping Smart Shuffle if it's on) and start from a random song
+            # unless one was picked.
+            if shuffle.mode_of(st) == "off":
+                st["shuffle"] = "on"
             if picked is None:
                 index, gone = random.randrange(len(ids)), False
         index = max(0, min(index, len(ids) - 1))
         ids, index = queue_window(ids, index, max_q)
-        st["queue"] = [_new_item(st, i, "context") for i in ids]
+        st["queue"] = shuffle.number([_new_item(st, i, "context") for i in ids])
         st["context"] = ctx
-        if st["shuffle"] and len(ids) > 1 and not a.get("keep_order"):
+        mode = shuffle.mode_of(st)
+        if mode != "off" and len(ids) > 1 and not a.get("keep_order"):
             cur = st["queue"].pop(index)
-            random.shuffle(st["queue"])
-            st["queue"].insert(0, cur)
+            st["queue"] = [cur] + shuffle.shuffle_items(gs, st["queue"])
             index = 0
+        if mode == "smart" and len(ids) > 1:
+            st["idx"] = index
+            shuffle.add_smart(gs, st, uid, admin, _new_item, max_q)
         start = 0 if gone else max(0, core.to_int(a.get("position_ms"), 0) or 0)
         st["idx"], st["pos"], st["ts"], st["playing"] = index, start, t, True
         _sought(st)
@@ -773,7 +784,7 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             st["pos"], st["ts"], st["playing"] = live_position(st, t, gs), t, False
         return
     if cmd == "next":
-        _advance(st, t)
+        _advance(st, t, gs=gs)
         return
     if cmd == "prev":
         if live_position(st, t, gs) > 3000 or st["idx"] == 0 and st["repeat"] != "all":
@@ -800,12 +811,9 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             st["volume"] = v
         return
     if cmd == "shuffle":
-        val = bool(a.get("value"))
-        if val and not st["shuffle"] and len(st["queue"]) > 2:
-            head, tail = st["queue"][:st["idx"] + 1], st["queue"][st["idx"] + 1:]
-            random.shuffle(tail)
-            st["queue"] = head + tail
-        st["shuffle"] = val
+        # "mode": off | on | smart. Older apps send "value": true/false.
+        want = shuffle.parse(a.get("mode", a.get("value")), shuffle.mode_of(st))
+        shuffle.set_mode(gs, st, uid, admin, want, _new_item, max_q)
         return
     if cmd == "repeat":
         if a.get("value") not in ("off", "all", "one"):
@@ -887,6 +895,6 @@ def _cmd_report(gs, st, uid, sender, a, t) -> bool:
         if at is not None:
             _goto(st, at, t, True)
         else:
-            _advance(st, t, natural=True)
+            _advance(st, t, natural=True, gs=gs)
         return True
     return _apply_report(gs, st, t, core.to_int(a.get("position_ms")), a.get("is_playing") if "is_playing" in a else None) and True

@@ -25,6 +25,7 @@ import secrets
 
 import core
 import player_state as ps
+import shuffle
 from core import ApiError, jdump, jload, now
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O or 1/I, so codes read out loud are typed right
@@ -70,15 +71,16 @@ def load_room(gs, code) -> dict | None:
     return {"code": r["code"], "host": r["host_user_id"], "control": r["control"], "queue": jload(r["queue"], []),
             "next_qid": r["next_qid"], "idx": r["queue_index"], "pos": r["position_ms"], "ts": r["server_ts"],
             "playing": bool(r["is_playing"]), "version": r["version"], "created_at": r["created_at"],
-            "updated_at": r["updated_at"]}
+            "updated_at": r["updated_at"],
+            "shuffle": {0: "off", 2: "smart"}.get((r["shuffle"] if "shuffle" in r.keys() else 0) or 0, "on")}
 
 
 def save_room(gs, room):
     room["version"] += 1
     gs.db.x("""UPDATE jam_rooms SET host_user_id=?, control=?, queue=?, next_qid=?, queue_index=?, position_ms=?, server_ts=?,
-               is_playing=?, version=?, updated_at=? WHERE code=?""",
+               is_playing=?, version=?, updated_at=?, shuffle=? WHERE code=?""",
             (room["host"], room["control"], jdump(room["queue"]), room["next_qid"], room["idx"], int(room["pos"]), room["ts"],
-             int(room["playing"]), room["version"], now(), room["code"]))
+             int(room["playing"]), room["version"], now(), shuffle.as_int(shuffle.mode_of(room)), room["code"]))
 
 
 def members(gs, code) -> list:
@@ -160,7 +162,7 @@ def apply_to_member(gs, uid, room, t, activate=None, force=False):
             ps._sought(st)
         st["ts"] = t
         st["playing"] = bool(room["playing"] and st["active"] and room["queue"])
-        st["shuffle"], st["repeat"] = False, "off"
+        st["shuffle"], st["repeat"] = shuffle.mode_of(room), "off"   # the Jam's shuffle; repeat is off in a Jam
         st["context"] = {"type": "jam", "id": room["code"], "title": "Jam"}
         st["version"] += 1
         ps.save(gs, uid, st)
@@ -320,8 +322,8 @@ def handle_command(gs, user, sender_id, cmd, a) -> dict | None:
     if not ps._device(gs, uid, sender_id):
         raise ApiError(400, "unknown_device", "Register this device first (POST /api/devices/register).")
     gs.db.x("UPDATE devices SET last_seen=? WHERE id=?", (t, sender_id))
-    if cmd in ("shuffle", "repeat"):
-        raise ApiError(409, "jam_mode", "Shuffle and repeat are off during a Jam.")
+    if cmd == "repeat":
+        raise ApiError(409, "jam_mode", "Repeat is off during a Jam.")
     with ps.user_lock(uid):
         mine = ps.load(gs, uid)
     target = a.get("target_device_id")
@@ -344,7 +346,7 @@ def handle_command(gs, user, sender_id, cmd, a) -> dict | None:
         room = load_room(gs, code)
         if not room:
             return None
-        if cmd in TRANSPORT and not can_control(room, uid):
+        if cmd in TRANSPORT | {"shuffle"} and not can_control(room, uid):
             if cmd == "play":
                 cmd, a = "queue_add", _chosen_as_add(gs, uid, a)
                 notice = "Added to the Jam's queue. Only the host controls playback."
@@ -391,6 +393,14 @@ def _advance(room, t):
 
 def _apply(gs, room, uid, cmd, a, t):
     q = room["queue"]
+    if cmd == "shuffle":
+        def new_item(_st, track_id, source):
+            it = _item(room, track_id, uid)
+            it["source"] = source if source == shuffle.SMART_SOURCE else "jam"
+            return it
+        want = shuffle.parse(a.get("mode", a.get("value")), shuffle.mode_of(room))
+        shuffle.set_mode(gs, room, uid, False, want, new_item, MAX_QUEUE)
+        return
     if cmd == "play":
         ids = a.get("track_ids")
         if a.get("context"):
@@ -403,13 +413,13 @@ def _apply(gs, room, uid, cmd, a, t):
         if a.get("shuffle") and picked is None:
             index = secrets.randbelow(len(ids))
         index = max(0, min(index, len(ids) - 1))
-        if a.get("shuffle"):
-            first = ids[index]
-            rest = ids[:index] + ids[index + 1:]
-            secrets.SystemRandom().shuffle(rest)
-            ids, index = [first] + rest, 0
+        if a.get("shuffle") and shuffle.mode_of(room) == "off":
+            room["shuffle"] = "on"
         ids, index = ps.queue_window(ids, index, MAX_QUEUE)
-        room["queue"] = [_item(room, i, uid) for i in ids]
+        room["queue"] = shuffle.number([_item(room, i, uid) for i in ids])
+        if shuffle.mode_of(room) != "off" and len(ids) > 1:
+            first = room["queue"].pop(index)
+            room["queue"], index = [first] + shuffle.shuffle_items(gs, room["queue"]), 0
         room["idx"], room["pos"], room["ts"], room["playing"] = index, 0 if _gone else max(0, core.to_int(a.get("position_ms"), 0) or 0), t, True
         return
     if cmd in ("resume", "toggle", "pause"):
