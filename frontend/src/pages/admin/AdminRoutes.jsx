@@ -15,9 +15,10 @@ import Activity from './Activity';
 import Jobs from './Jobs';
 import AddSongs from './AddSongs';
 import Navidrome from './Navidrome';
+import Recheck from './Recheck';
 
 const NAV = [
-  ['dashboard', 'Dashboard'], ['upload', 'Upload'], ['add-songs', 'Add songs'], ['tracks', 'Tracks'], ['albums', 'Albums'], ['artists', 'Artists'],
+  ['dashboard', 'Dashboard'], ['upload', 'Upload'], ['add-songs', 'Add songs'], ['tracks', 'Tracks'], ['recheck', 'Recheck songs'], ['albums', 'Albums'], ['artists', 'Artists'],
   ['submissions', 'Submissions'], ['users', 'Users'], ['tokens', 'API tokens'], ['settings', 'Settings'],
   ['navidrome', 'Navidrome'], ['audit', 'Audit log'], ['activity', 'Activity'], ['jobs', 'Jobs'],
 ];
@@ -44,6 +45,7 @@ export default function AdminRoutes() {
         <Route path="upload" element={<Upload />} />
         <Route path="add-songs" element={<AddSongs />} />
         <Route path="tracks" element={<Tracks />} />
+        <Route path="recheck" element={<Recheck />} />
         <Route path="albums" element={<Albums />} />
         <Route path="artists" element={<Artists />} />
         <Route path="submissions" element={<Submissions />} />

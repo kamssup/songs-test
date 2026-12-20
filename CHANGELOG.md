@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed (Dec 20, Add songs line)
+- Songs waiting in Add songs show their place in line ("Number 7 in line"). Downtify downloads 3 songs at a time, so a long playlist waits its turn; after a restart, Downtify picks its line back up within a few seconds.
+
+### Added (Dec 20, Recheck songs)
+- **Admin > Recheck songs** finds songs that are in the library more than once: the same file, the same sound, the same ISRC, the same song from Add songs, or the same title by the same artist at the same length (romanised spellings count as the same). It shows each group, which copy stays and why the others go, and removes the ticked ones with one button. The copy that stays is the published one with the better sound and more details; it takes over the others' likes, playlist places, plays, queue places and any cover, lyrics, album or year it lacked. Removed copies leave Navidrome too, and can be restored from Tracks for 30 days before their files are deleted.
+
 ### Changed (Dec 20, Add songs)
 - **Fewer "Could not find a YouTube match" failures.** When Downtify finds no match, Songs searches again with simpler words: the title without ' - From "Film"' and brackets, the main artist only, and the film name. It tries YouTube Music first, then plain YouTube, compares titles loosely (romanised spellings such as Ponaal / Ponal and Vandhu / Vanthu count as the same), checks the length, skips karaoke, remixes and covers, and hands Downtify the video it found. A song fails only after all of that, with a message that says to paste a YouTube link instead.
 - **Songs already in the library are skipped.** A song with the same ISRC, one added from Downtify before, or the same title by the same artist with about the same length is listed as "In library" and not downloaded again.

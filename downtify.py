@@ -512,6 +512,9 @@ def watch_once(gs, client: Client) -> int:
             except (TypeError, ValueError):
                 prog = None
             jmsg = str(j.get("message") or "")[:300] or None
+            if st == "queued" and not jmsg and j.get("position"):
+                # Downtify downloads a few songs at a time; the rest wait their turn
+                jmsg = f"Number {int(j['position'])} in line"
             if st != r["status"] or prog != r["progress"] or jmsg != r["message"]:
                 d.x("UPDATE downtify_imports SET status=?, progress=?, message=?, updated_at=? WHERE id=?",
                     (st, prog, jmsg, now(), r["id"]))
