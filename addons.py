@@ -620,6 +620,11 @@ class Addons:
         if not self.dt_client.token_works():
             log.warning("Downtify refused Songs' saved token; setting Downtify up again")
             self.dt_setup()
+        try:
+            # Songs' download settings, again on every start, so an earlier install gets newer ones too
+            self.dt_client.update_settings(downtify.SETTINGS)
+        except downtify.DowntifyError as e:
+            log.info("Downtify settings were not applied: %s", e)
         part.ready = True
         part.set("running")
 

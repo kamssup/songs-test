@@ -233,7 +233,8 @@ def admin_downtify():
                    ready=bool(a and a.dt.ready), status=a.dt.view() if a else {"state": "off"},
                    version=downtify.bundled_version(), ytdlp=bundled.ytdlp_version(c), waiting_files=left,
                    imports=downtify.imports_out(d),
-                   log=children.log_tail(downtify.home(c) / "downtify.log", 30))
+                   log=children.log_tail(downtify.home(c) / "downtify.log", 30),
+                   youtube_wait=_yt_wait(c))
 
 
 @bp.get("/api/admin/downtify/find")
@@ -326,6 +327,100 @@ def admin_downtify_setup():
     a.request("downtify-setup")
     _audit("downtify.setup")
     return jsonify(ok=True), 202
+
+
+def _yt_wait(c):
+    w = downtify.youtube_wait(c)
+    return {"until": w["until"]} if w.get("until", 0) > now() else None
+
+
+@bp.post("/api/admin/downtify/youtube-retry")
+@admin_required
+def admin_downtify_youtube_retry():
+    """Stop waiting out YouTube's bot check and try the held songs now."""
+    w = downtify.youtube_wait(cfg())
+    if w.get("until", 0) > now():
+        w["until"] = now()
+        downtify._set_wait(cfg(), w)
+    a = _addons()
+    a.dt_kick.set()
+    _audit("downtify.youtube_retry")
+    return jsonify(ok=True)
+
+
+# YouTube sign-in: a cookies.txt from a browser signed in to YouTube, which Downtify keeps and refreshes itself.
+# It goes straight to Downtify and is never stored or logged by Songs.
+@bp.get("/api/admin/downtify/cookies")
+@admin_required
+def admin_downtify_cookies():
+    a = _addons()
+    _dt_ready(a)
+    return jsonify(_cookie_view(_dt_call(a.dt_client.cookies)))
+
+
+def _cookie_view(st):
+    h = st.get("health") or {}
+    return {"configured": bool(st.get("configured")), "locked": bool(st.get("locked")),
+            "updated_at": st.get("updated_at"), "state": h.get("state") or "unknown",
+            "checked_at": h.get("checked_at"), "message": h.get("message"), "bot_check_at": h.get("bot_check_at")}
+
+
+@bp.post("/api/admin/downtify/cookies")
+@admin_required
+def admin_downtify_cookies_upload():
+    a = _addons()
+    _dt_ready(a)
+    data = request.get_data(cache=False, as_text=False)
+    if not data or len(data) > 2 * 1024 * 1024:
+        raise ApiError(422, "bad_file", "Choose the cookies.txt file you exported (at most 2 MB).")
+    head = data[:4096].decode("utf-8", "replace")
+    if "youtube.com" not in data.decode("utf-8", "replace") or "\t" not in head:
+        raise ApiError(422, "bad_file", "That isn't a cookies.txt with YouTube cookies in it. Export it again "
+                                        "with a cookies.txt exporter while signed in to YouTube.")
+    st = _dt_call(a.dt_client.upload_cookies, data)
+    _audit("downtify.cookies_upload")
+    out = _cookie_view(st)
+    out["warnings"] = [str(w)[:300] for w in (st.get("warnings") or [])][:5]
+    return jsonify(out)
+
+
+@bp.post("/api/admin/downtify/cookies/check")
+@admin_required
+def admin_downtify_cookies_check():
+    a = _addons()
+    _dt_ready(a)
+    return jsonify(_cookie_view(_dt_call(a.dt_client.check_cookies)))
+
+
+@bp.delete("/api/admin/downtify/cookies")
+@admin_required
+def admin_downtify_cookies_delete():
+    a = _addons()
+    _dt_ready(a)
+    _dt_call(a.dt_client.delete_cookies)
+    _audit("downtify.cookies_delete")
+    return jsonify(ok=True)
+
+
+# Audio sources: YouTube Music (with plain YouTube) always; SoundCloud as a second source when turned on.
+@bp.get("/api/admin/downtify/sources")
+@admin_required
+def admin_downtify_sources():
+    a = _addons()
+    _dt_ready(a)
+    prov = _dt_call(a.dt_client.settings).get("audio_providers") or ["youtube-music"]
+    return jsonify(soundcloud="soundcloud" in prov)
+
+
+@bp.post("/api/admin/downtify/sources")
+@admin_required
+def admin_downtify_sources_set():
+    a = _addons()
+    _dt_ready(a)
+    on = body().get("soundcloud") in (True, 1, "1", "true")
+    _dt_call(a.dt_client.update_settings, {"audio_providers": ["youtube-music", "soundcloud"] if on else ["youtube-music"]})
+    _audit("downtify.sources", None, soundcloud=on)
+    return jsonify(soundcloud=on)
 
 
 @bp.post("/api/admin/downtify/restart")

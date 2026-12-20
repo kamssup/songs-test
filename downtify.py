@@ -26,7 +26,9 @@ log = logging.getLogger("songs.downtify")
 DEFAULT_ADMIN = ("admin", "downtify")
 SETTINGS = {"format": "original", "generate_m3u": False, "download_cover_art": True, "download_cover_art_artist": False,
             "download_cover_art_playlists": False, "download_lyrics": True, "lyrics_lrc_beside": True,
-            "organize_by_artist": True, "organize_by_album": True}
+            "organize_by_artist": True, "organize_by_album": True,
+            # two at a time: fewer requests at once means YouTube's bot check comes less often
+            "max_parallel_downloads": 2}
 MAX_BATCH = 200
 
 
@@ -86,6 +88,9 @@ class TokenRefused(DowntifyError):
 
 
 REFUSED_MSG = ("Downtify keeps refusing Songs' sign-in. Use Set up Downtify again at the bottom of Admin > Add songs.")
+
+
+_ADMIN_LOCK = threading.Lock()
 
 
 class Client:
@@ -220,6 +225,65 @@ class Client:
 
     def queue(self) -> list[dict]:
         return self._req("GET", "/api/queue", timeout=20).json() or []
+
+    # Downtify keeps settings, the queue's pause and YouTube cookies for a signed-in admin browser, never a device
+    # token, so these sign in with Songs' saved password, as bootstrap does.
+    def _admin(self, method, path, _again=True, **kw):
+        import requests
+        origin = base_url(self.c)
+        kw.setdefault("timeout", self.timeout)
+        h = {"Origin": origin, "Referer": origin + "/", **(kw.pop("headers", {}) or {})}
+        with _ADMIN_LOCK:
+            s = getattr(self, "_session", None)
+            if s is None:
+                cr = self.creds() or {}
+                if not cr.get("password"):
+                    raise DowntifyError("Downtify is not set up yet. Songs is setting it up; try again in a minute.")
+                s = requests.Session()
+                try:
+                    r = s.post(origin + "/api/auth/login", json={"username": cr.get("username") or DEFAULT_ADMIN[0],
+                                                                  "password": cr["password"]}, timeout=self.timeout)
+                except requests.RequestException as e:
+                    raise DowntifyError(f"Downtify is not answering ({e.__class__.__name__}).")
+                if r.status_code != 200:
+                    raise DowntifyError(f"Downtify did not let Songs sign in (it answered {r.status_code}).")
+                self._session = s
+        try:
+            r = s.request(method, origin + path, headers=h, **kw)
+        except requests.RequestException as e:
+            raise DowntifyError(f"Downtify is not answering ({e.__class__.__name__}).")
+        if r.status_code == 401 and _again:
+            self._session = None  # the sign-in ran out: sign in once more
+            return self._admin(method, path, False, headers=h, **kw)
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail")
+            except ValueError:
+                detail = None
+            raise DowntifyError(str(detail or f"Downtify answered {r.status_code}."))
+        return r
+
+    def settings(self) -> dict:
+        return self._admin("GET", "/api/settings", timeout=20).json() or {}
+
+    def update_settings(self, values: dict) -> dict:
+        return self._admin("POST", "/api/settings/update", json=values, timeout=30).json() or {}
+
+    def pause(self, on: bool):
+        self._admin("POST", "/api/queue/pause" if on else "/api/queue/resume", timeout=20)
+
+    def cookies(self) -> dict:
+        return self._admin("GET", "/api/cookies", timeout=20).json() or {}
+
+    def upload_cookies(self, data: bytes) -> dict:
+        return self._admin("POST", "/api/cookies", data=data, headers={"Content-Type": "text/plain"},
+                           timeout=60).json()
+
+    def check_cookies(self) -> dict:
+        return self._admin("POST", "/api/cookies/check", timeout=60).json()
+
+    def delete_cookies(self) -> dict:
+        return self._admin("DELETE", "/api/cookies", timeout=20).json()
 
 
 # --------------------------------------------------------------------------- song rows
@@ -474,12 +538,94 @@ RESEND_AFTER = 30         # seconds a song may be missing from Downtify's queue 
 MAX_RESENDS = 3
 
 
+# --------------------------------------------------------------------------- YouTube's bot check
+# YouTube sometimes answers "Sign in to confirm you're not a bot" to a server that downloads a lot. More tries only
+# make it last longer, so Songs pauses Downtify, waits (20 minutes, then 40, 80... up to 3 hours), then gives the
+# songs back to Downtify. A download that works again ends the waiting. Signed-in cookies (Add songs > YouTube
+# sign-in) or SoundCloud as a second source avoid most of it.
+BOT_RE = __import__("re").compile(r"confirm you.re not a bot|sign in to confirm", 2)
+BOT_WAITS = (20 * 60, 40 * 60, 80 * 60, 160 * 60, 180 * 60)
+
+
+def _wait_path(c) -> Path:
+    return home(c) / "youtube-wait.json"
+
+
+def youtube_wait(c) -> dict:
+    """{"until": time, "level": n} while Songs waits out YouTube's bot check, else {}."""
+    try:
+        w = json.loads(_wait_path(c).read_text())
+    except (OSError, ValueError):
+        return {}
+    return w if isinstance(w, dict) else {}
+
+
+def _set_wait(c, w: dict):
+    p = _wait_path(c)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(w))
+    os.replace(tmp, p)
+
+
+def _bot_wait_starts(c, client: Client) -> dict:
+    w = youtube_wait(c)
+    if w.get("until", 0) > now():
+        return w                         # already waiting: the other songs that failed together join it
+    level = min(int(w.get("level") or 0), len(BOT_WAITS) - 1)
+    t = now()
+    w = {"until": t + BOT_WAITS[level], "level": level + 1, "since": t}
+    _set_wait(c, w)
+    try:
+        client.pause(True)
+    except DowntifyError as e:
+        log.info("Could not pause Downtify: %s", e)
+    log.warning("YouTube asked for a bot check; Songs pauses Downtify for %d minutes", BOT_WAITS[level] // 60)
+    return w
+
+
+def _bot_wait_over(gs, client: Client):
+    """After the wait: give the held songs back to Downtify and let it carry on."""
+    d, c = gs.db, gs.cfg
+    w = youtube_wait(c)
+    w["until"] = 0
+    _set_wait(c, w)                      # level stays, so a check that comes back waits longer
+    try:
+        client.pause(False)
+    except DowntifyError as e:
+        log.info("Could not resume Downtify: %s", e)
+    for r in d.q("SELECT * FROM downtify_imports WHERE status='queued' AND message LIKE ?", (BOT_HOLD + "%",)):
+        song = jload(r["song"], {})
+        if r["youtube_id"]:
+            song["youtube_id"] = r["youtube_id"]
+        try:
+            res = client.download_batch([song])
+        except DowntifyError as e:
+            log.info("Could not give %r back to Downtify: %s", r["title"], e)
+            continue
+        key = str((res.get("job_ids") or [r["job_key"]])[0])
+        d.x("UPDATE downtify_imports SET job_key=?, message=?, updated_at=? WHERE id=?",
+            (key, "Trying again after YouTube's bot check.", now(), r["id"]))
+    log.info("YouTube wait over; Downtify carries on")
+
+
+BOT_HOLD = "YouTube asked this server to prove it isn't a bot"
+
+
+def _hold_msg(until: float) -> str:
+    return f"{BOT_HOLD}. Songs tries again at {time.strftime('%H:%M', time.localtime(until))}."
+
+
 def watch_once(gs, client: Client) -> int:
     """Follow Downtify's queue for every song Songs is waiting on. Returns how many rows changed."""
     d, c = gs.db, gs.cfg
+    w = youtube_wait(c)
+    if w.get("until") and w["until"] <= now():
+        _bot_wait_over(gs, client)
     rows = d.q("SELECT * FROM downtify_imports WHERE status IN ('queued','downloading')")
     if not rows:
         return 0
+    waiting = youtube_wait(c).get("until", 0) > now()
     jobs = {}
     for j in client.queue():
         song = j.get("song") or {}
@@ -490,6 +636,8 @@ def watch_once(gs, client: Client) -> int:
     for r in rows:
         if r["id"] in _searching:
             continue
+        if waiting and (r["message"] or "").startswith(BOT_HOLD):
+            continue                         # held until the wait is over
         if r["search_step"] == 1:
             _start_search(gs, client, r["id"])     # Songs stopped while it was searching again
             continue
@@ -534,6 +682,13 @@ def watch_once(gs, client: Client) -> int:
                 n += 1
         elif st == "error":
             msg = str(j.get("message") or "Downtify could not download this song.")
+            if BOT_RE.search(msg):
+                wt = _bot_wait_starts(c, client)
+                waiting = True
+                d.x("UPDATE downtify_imports SET status='queued', progress=NULL, message=?, updated_at=? WHERE id=?",
+                    (_hold_msg(wt["until"]), now(), r["id"]))
+                n += 1
+                continue
             if NO_MATCH_RE.search(msg) and r["search_step"] == 0 and not r["youtube_id"]:
                 d.x("UPDATE downtify_imports SET status='downloading', search_step=1, progress=NULL, message=?, "
                     "updated_at=? WHERE id=?", ("Searching again with simpler words", now(), r["id"]))
@@ -566,6 +721,8 @@ def watch_once(gs, client: Client) -> int:
                 tid = import_file(gs, r, p)
                 d.x("UPDATE downtify_imports SET status='done', track_id=?, message=NULL, updated_at=? WHERE id=?",
                     (tid, now(), r["id"]))
+                if youtube_wait(c).get("level"):
+                    _set_wait(c, {})         # YouTube lets downloads through again
             except ApiError as e:
                 if e.code == "duplicate":
                     p.unlink(missing_ok=True)

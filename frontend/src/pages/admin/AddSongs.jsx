@@ -4,6 +4,7 @@ import { get, post, del } from '../../lib/api';
 import { ago, dur } from '../../lib/fmt';
 import { toast, toastError } from '../../lib/stores';
 import { PageTitle, Field, Check, LICENCES, usePoll } from './common';
+import YouTubeAccess from './YouTubeAccess';
 
 // Find songs by name or link with Downtify (which runs inside Songs) and add them to the library.
 const STATE_TEXT = {
@@ -126,6 +127,14 @@ export default function AddSongs() {
     <div data-testid="admin-add-songs">
       <PageTitle title="Add songs"><span className="muted small">Downtify {info.version}{info.ytdlp ? ` · yt-dlp ${info.ytdlp}` : ''}</span></PageTitle>
 
+      {info.youtube_wait && (
+        <section className="card warn row wrap" role="status" data-testid="youtube-wait">
+          <span>YouTube asked this server to prove it isn&apos;t a bot, so downloads are paused until {new Date(info.youtube_wait.until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Songs then tries the songs again by itself.</span>
+          <span className="spacer" />
+          <button className="btn btn-sm" onClick={async () => { try { await post('/api/admin/downtify/youtube-retry'); toast('Trying now', 'success'); load(); } catch (e) { toastError(e); } }}>Try now</button>
+        </section>
+      )}
+
       {!info.ready && (
         <section className={`card ${st.state === 'failed' ? 'warn' : ''}`} role="status" data-testid="downtify-status">
           <p style={{ marginTop: 0 }}><b>{STATE_TEXT[st.state] || 'Downtify is not running.'}</b></p>
@@ -215,6 +224,8 @@ export default function AddSongs() {
           {imports.map((i) => <ImportRow key={i.id} i={i} onRetry={retry} />)}
         </ul>
       </section>
+
+      <YouTubeAccess ready={info.ready} />
 
       {info.available && (
         <section className="card" data-testid="downtify-tools">
