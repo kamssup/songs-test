@@ -57,6 +57,13 @@ class Hub:
             except queue.Full:
                 s.closed = True
 
+    def broadcast(self, event, data):
+        """Sends an event to every connected device of every listener."""
+        with self.lock:
+            uids = list(self.subs.keys())
+        for uid in uids:
+            self.publish(uid, event, data)
+
     def connected_devices(self, uid) -> set:
         with self.lock:
             return {s.device_id for s in self.subs.get(uid, []) if not s.closed}

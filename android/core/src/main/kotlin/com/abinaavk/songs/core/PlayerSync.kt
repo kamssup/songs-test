@@ -92,6 +92,11 @@ data class SyncUi(
 sealed class SyncEvent {
     data class Message(val text: String, val error: Boolean = false) : SyncEvent()
     data object SignedOut : SyncEvent()
+    /**
+     * Something changed on another device (or this one) that screens show: [kind] is "likes", "playlists", "settings",
+     * "profile" or "catalog". A like carries the song and its new state. [fromHere] is true when this device made it.
+     */
+    data class Library(val kind: String, val trackId: Long? = null, val liked: Boolean? = null, val fromHere: Boolean = false) : SyncEvent()
 }
 
 /**
@@ -209,6 +214,7 @@ class PlayerSync(
         val did = r.device_id.ifBlank { id ?: throw ApiException(500, "bad_response", "The server didn't give this phone a device id.") }
         store.put(KEY_ID, did)
         set { it.copy(deviceId = did, deviceName = r.name ?: name) }
+        api.deviceId = did
         return did
     }
 
@@ -299,6 +305,14 @@ class PlayerSync(
                     if (o is JsonObject) ((o["message"] ?: o["text"]) as? JsonPrimitive)?.content else (o as? JsonPrimitive)?.content
                 }.getOrNull()
                 if (!text.isNullOrBlank()) say(text)
+            }
+            "library" -> {
+                val o = runCatching { SongsJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
+                val kind = (o["kind"] as? JsonPrimitive)?.content ?: return
+                val tid = (o["track_id"] as? JsonPrimitive)?.content?.toLongOrNull()
+                val liked = (o["liked"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+                val from = (o["device_id"] as? JsonPrimitive)?.content
+                _events.tryEmit(SyncEvent.Library(kind, tid, liked, fromHere = from != null && from == ps.deviceId))
             }
             "ping" -> {
                 val ts = runCatching { SongsJson.parseToJsonElement(data).jsonObject["ts"]?.jsonPrimitive?.doubleOrNull }.getOrNull() ?: return

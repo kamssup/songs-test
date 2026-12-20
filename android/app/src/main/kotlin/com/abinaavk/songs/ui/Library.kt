@@ -149,7 +149,7 @@ private fun PlaylistsTab() {
             }
         }
         item(key = "downloads") {
-            ListRow("Downloaded", Fmt.count(downloaded, "song") + " on this phone", onClick = { app.tab("downloads") }) {
+            ListRow("Downloaded", Fmt.count(downloaded, "song") + " on this phone", onClick = { app.go("downloads") }) {
                 IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF6FB7A8)), it, corner = 4.dp)
             }
         }
@@ -631,7 +631,7 @@ fun PlaylistScreen(id: Long) {
             confirmButton = { TextButton(onClick = {
                 deleting = false
                 app.graph.scope.launch {
-                    try { app.graph.api.deletePlaylist(id); app.graph.libraryChanged(); app.nav.popBackStack() } catch (e: ApiException) { app.graph.toast(e.message) }
+                    try { app.graph.api.deletePlaylist(id); app.graph.libraryChanged(); app.back() } catch (e: ApiException) { app.graph.toast(e.message) }
                 }
             }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },

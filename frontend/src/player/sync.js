@@ -1,6 +1,7 @@
 // Device sync (Spotify-Connect style). The server holds authoritative state; only the active device plays audio.
 import { createStore } from '../lib/store';
-import { get, post, patch } from '../lib/api';
+import { get, post, patch, put } from '../lib/api';
+import { handleLibraryEvent } from '../lib/livesync';
 import { settingsStore, toast, toastError, announce, setOnline } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
@@ -129,7 +130,10 @@ export const PRIVATE_MS = 6 * 60 * 60 * 1000;
 export function privateUntil() { try { return Number(localStorage.getItem('gs.privateUntil') || 0); } catch { return 0; } }
 export function privateSession() { return privateUntil() > Date.now(); }
 export function setPrivateSession(on) {
-  try { localStorage.setItem('gs.privateUntil', on ? String(Date.now() + PRIVATE_MS) : '0'); } catch { /* storage off */ }
+  const until = on ? Date.now() + PRIVATE_MS : 0;
+  try { localStorage.setItem('gs.privateUntil', String(until)); } catch { /* storage off */ }
+  // Shared with the phone app, which keeps plays private too.
+  put('/api/settings', { privateUntil: until }).catch(() => {});
 }
 const logged = new Set();
 function logPlay(track, ms, completed) {
@@ -566,6 +570,7 @@ function connect() {
     const v = c && (c.args?.value ?? c.value);
     if (c && c.cmd === 'volume' && v != null && isActive()) getEngine().setVolume(v / 100);
   });
+  source.addEventListener('library', (e) => { if (es !== source) return; lastEvent = Date.now(); handleLibraryEvent(js(e), ps().deviceId); });
   source.addEventListener('toast', (e) => { if (es !== source) return; lastEvent = Date.now(); const d = js(e); toast(d?.message || d?.text || String(d || '')); });
   source.addEventListener('ping', (e) => {
     if (es !== source) return;

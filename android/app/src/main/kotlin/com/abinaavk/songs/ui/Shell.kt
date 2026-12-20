@@ -2,6 +2,12 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -156,8 +162,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var playerSheet by mutableStateOf<String?>(null)
     /** The song whose details ("View credits") are showing. */
     var creditsTrack by mutableStateOf<Track?>(null)
-    /** Likes changed on this phone since the lists last loaded, so hearts update at once. */
-    val likes = mutableStateMapOf<Long, Boolean>()
+    /** Likes changed since the lists last loaded (on this phone or another device), so hearts update at once. */
+    val likes get() = graph.likes
 
     fun liked(t: Track): Boolean = likes[t.id] ?: t.liked
 
@@ -165,20 +171,39 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
 
     fun trackMenu(t: Track, extras: List<MenuExtra> = emptyList()) { menuTrack = t; menuExtras = extras }
 
+    /** The tab the page on screen belongs to: every tab keeps its own pages, so Back returns where you came from. */
+    val currentTab: String get() = tabOf(nav.currentBackStackEntry?.destination?.route)
+
+    /** Opens an inner page inside the current tab (Liked Songs opened from Library stays in Library). */
     fun go(route: String) {
         playerOpen = false
-        nav.navigate(route) { launchSingleTop = true }
+        drawerOpen = false
+        val tab = currentTab
+        if (tab == route) { nav.popBackStack(rootRoute(tab), inclusive = false); return }   // Downloads inside Downloads
+        nav.navigate("$tab/$route") { launchSingleTop = true }
     }
 
-    /** A bottom tab always opens that tab's first page, even from deep inside it (Liked Songs inside Library). */
-    fun tab(route: String) {
+    /**
+     * A bottom tab. Tapping another tab opens its first page (Home stays underneath, so Back from a tab's first page
+     * goes Home); tapping the tab you're on goes back to its first page.
+     */
+    fun tab(key: String) {
         playerOpen = false
-        val start = nav.graph.startDestinationId
-        if (route == "home") { nav.popBackStack(start, inclusive = false); return }
-        nav.navigate(route) {
+        drawerOpen = false
+        val start = nav.graph.findStartDestination().id
+        if (key == "home") { nav.popBackStack(start, inclusive = false); return }
+        if (key == currentTab) { nav.popBackStack(rootRoute(key), inclusive = false); return }
+        nav.navigate(rootRoute(key)) {
             popUpTo(start) { inclusive = false }
             launchSingleTop = true
         }
+    }
+
+    /** One step back: the drawer, then the page before this one in this tab, then Home. False at Home's first page. */
+    fun back(): Boolean {
+        if (drawerOpen) { drawerOpen = false; return true }
+        if (nav.previousBackStackEntry != null) { nav.popBackStack(); return true }
+        return false
     }
 
     fun like(t: Track, liked: Boolean) {
@@ -207,10 +232,24 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
 
     companion object {
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        val TAB_KEYS = listOf("home", "search", "library", "downloads")
+        /** "library/playlist/{id}" and "library?tab={tab}" both belong to the library tab. */
+        fun tabOf(route: String?): String = route?.substringBefore('?')?.substringBefore('/')?.takeIf { it in TAB_KEYS } ?: "home"
+        fun isRoot(route: String?): Boolean = route != null && !route.contains('/')
+        fun rootRoute(key: String): String = if (key == "library") "library?tab={tab}" else key
     }
 }
 
 val LocalApp = staticCompositionLocalOf<AppUi> { error("No AppUi") }
+
+/** The activity's Back dispatcher, given back to the pages (NavHost itself gets a private one). */
+private val LocalRealBack = staticCompositionLocalOf<OnBackPressedDispatcherOwner?> { null }
+
+@Composable
+private fun Page(content: @Composable () -> Unit) {
+    val real = LocalRealBack.current
+    if (real != null) CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides real, content = content) else content()
+}
 
 @Composable
 fun SongsRoot(activity: MainActivity) {
@@ -273,10 +312,16 @@ private fun MainScaffold(activity: MainActivity) {
     LaunchedEffect(app.drawerOpen) { if (app.drawerOpen) drawer.open() else drawer.close() }
     LaunchedEffect(drawer.currentValue) { if (drawer.currentValue == DrawerValue.Closed) app.drawerOpen = false }
     // Inner pages slide in a little from the right; tabs cross-fade. Short, so taps never feel slow.
-    val tabs = remember { TABS.map { it.route } }
-    fun isTab(route: String?) = route != null && tabs.any { route.startsWith(it) }
+    fun isTab(route: String?) = AppUi.isRoot(route)
 
-    CompositionLocalProvider(LocalApp provides app, LocalReduceMotion provides reduce) {
+    val realBackOwner = LocalOnBackPressedDispatcherOwner.current
+    val navBackOwner = remember(activity) {
+        object : OnBackPressedDispatcherOwner {
+            override val onBackPressedDispatcher = OnBackPressedDispatcher()
+            override val lifecycle: Lifecycle get() = activity.lifecycle
+        }
+    }
+    CompositionLocalProvider(LocalApp provides app, LocalReduceMotion provides reduce, LocalRealBack provides realBackOwner) {
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = drawer.isOpen,
@@ -303,6 +348,9 @@ private fun MainScaffold(activity: MainActivity) {
                     }
                 },
             ) { pad ->
+                // The pages get the real Back dispatcher (for the editors and sheets inside them), but NavHost gets a
+                // private one, so its own Back handling never competes with the one below: one rule decides Back.
+                CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides navBackOwner) {
                 NavHost(
                     nav, startDestination = "home", modifier = Modifier.padding(pad),
                     enterTransition = {
@@ -322,28 +370,37 @@ private fun MainScaffold(activity: MainActivity) {
                         }
                     },
                 ) {
-                    composable("home") { HomeScreen() }
-                    composable("search") { SearchScreen() }
+                    composable("home") { Page { HomeScreen() } }
+                    composable("search") { Page { SearchScreen() } }
                     composable("library?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-                        LibraryScreen(it.arguments?.getString("tab"))
+                        Page { LibraryScreen(it.arguments?.getString("tab")) }
                     }
-                    composable("downloads") { DownloadsScreen() }
-                    composable("album/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { AlbumScreen(it.arguments?.getLong("id") ?: 0) }
-                    composable("artist/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { ArtistScreen(it.arguments?.getLong("id") ?: 0) }
-                    composable("playlist/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { PlaylistScreen(it.arguments?.getLong("id") ?: 0) }
-                    composable("liked") { LikedScreen() }
-                    composable("songs") { AllSongsScreen() }
-                    composable("genre/{name}", arguments = listOf(navArgument("name") { type = NavType.StringType })) { GenreScreen(it.arguments?.getString("name").orEmpty()) }
-                    composable("mix/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { MixScreen(it.arguments?.getString("id").orEmpty()) }
-                    composable("account") { AccountScreen() }
-                    composable("settings") { SettingsScreen() }
-                    composable("settings/{section}", arguments = listOf(navArgument("section") { type = NavType.StringType })) {
-                        SettingsSection(it.arguments?.getString("section").orEmpty())
+                    composable("downloads") { Page { DownloadsScreen() } }
+                    // Every tab has its own copy of the inner pages, so each tab keeps its own history.
+                    for (p in AppUi.TAB_KEYS) {
+                        composable("$p/album/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { Page { AlbumScreen(it.arguments?.getLong("id") ?: 0) } }
+                        composable("$p/artist/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { Page { ArtistScreen(it.arguments?.getLong("id") ?: 0) } }
+                        composable("$p/playlist/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { Page { PlaylistScreen(it.arguments?.getLong("id") ?: 0) } }
+                        composable("$p/liked") { Page { LikedScreen() } }
+                        composable("$p/songs") { Page { AllSongsScreen() } }
+                        if (p != "downloads") composable("$p/downloads") { Page { DownloadsScreen() } }
+                        composable("$p/genre/{name}", arguments = listOf(navArgument("name") { type = NavType.StringType })) { Page { GenreScreen(it.arguments?.getString("name").orEmpty()) } }
+                        composable("$p/mix/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { Page { MixScreen(it.arguments?.getString("id").orEmpty()) } }
+                        composable("$p/account") { Page { AccountScreen() } }
+                        composable("$p/settings") { Page { SettingsScreen() } }
+                        composable("$p/settings/{section}", arguments = listOf(navArgument("section") { type = NavType.StringType })) {
+                            Page { SettingsSection(it.arguments?.getString("section").orEmpty()) }
+                        }
+                        composable("$p/stats") { Page { StatsScreen() } }
+                        composable("$p/recent") { Page { RecentsScreen() } }
                     }
-                    composable("stats") { StatsScreen() }
-                    composable("recent") { RecentsScreen() }
+                }
                 }
             }
+            // Back (button or swipe) always goes one page back in this tab, then Home. The player, sheets and editors
+            // register their own Back later, so they still close first.
+            val backEntry by nav.currentBackStackEntryAsState()
+            BackHandler(enabled = app.drawerOpen || (backEntry != null && nav.previousBackStackEntry != null)) { app.back() }
             AnimatedVisibility(
                 app.playerOpen,
                 enter = if (reduce) fadeIn(tween(1)) else slideInVertically(tween(280)) { it } + fadeIn(tween(200)),
@@ -385,7 +442,7 @@ private fun ProfileDrawer(app: AppUi) {
         HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 6.dp))
         DrawerItem(Icons.Rounded.BarChart, "Listening stats") { go("stats") }
         DrawerItem(Icons.Rounded.History, "Recents") { go("recent") }
-        DrawerItem(Icons.Rounded.DownloadForOffline, "Downloads") { app.drawerOpen = false; app.tab("downloads") }
+        DrawerItem(Icons.Rounded.DownloadForOffline, "Downloads") { go("downloads") }
         DrawerItem(Icons.Rounded.Settings, "Settings and privacy", Modifier.testTag("drawer-settings")) { go("settings") }
         Spacer(Modifier.weight(1f))
         Text("Songs ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = e.muted,
@@ -417,14 +474,17 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
 private fun TopBar(app: AppUi) {
     val e = LocalEcho.current
     val back by app.nav.currentBackStackEntryAsState()
-    val route = back?.destination?.route.orEmpty()
-    val tab = TABS.firstOrNull { route.startsWith(it.route) }
-    val canGoBack = tab == null && app.nav.previousBackStackEntry != null
+    val full = back?.destination?.route.orEmpty()
+    val root = AppUi.isRoot(full)
+    val tab = if (root) TABS.firstOrNull { it.route == AppUi.tabOf(full) } else null
+    val route = if (root) full else full.substringAfter('/')
+    val canGoBack = !root && app.nav.previousBackStackEntry != null
     val title = when {
-        route.startsWith("home") -> greeting()
-        route.startsWith("search") -> "Search"
-        route.startsWith("library") -> "Your Library"
-        route.startsWith("downloads") -> "Downloads"
+        root && full.startsWith("home") -> greeting()
+        root && full.startsWith("search") -> "Search"
+        root && full.startsWith("library") -> "Your Library"
+        root && full.startsWith("downloads") -> "Downloads"
+        route == "downloads" -> "Downloads"
         route == "settings" -> "Settings"
         route == "account" -> "Account"
         route == "stats" -> "Your stats"
@@ -437,7 +497,7 @@ private fun TopBar(app: AppUi) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canGoBack) {
-            IconButton(onClick = { app.nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = e.text) }
+            IconButton(onClick = { app.back() }, modifier = Modifier.testTag("back")) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = e.text) }
             Spacer(Modifier.width(4.dp))
         } else {
             AvatarMenu(app)
@@ -446,7 +506,7 @@ private fun TopBar(app: AppUi) {
         if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = if (tab != null) 24.sp else 20.sp),
             color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         else Spacer(Modifier.weight(1f))
-        if (route.startsWith("library")) IconButton(onClick = { app.newPlaylist = true }) { Icon(Icons.Rounded.Add, "New playlist", tint = e.text, modifier = Modifier.size(28.dp)) }
+        if (root && full.startsWith("library")) IconButton(onClick = { app.newPlaylist = true }) { Icon(Icons.Rounded.Add, "New playlist", tint = e.text, modifier = Modifier.size(28.dp)) }
     }
 }
 
@@ -461,10 +521,10 @@ private fun AvatarMenu(app: AppUi) {
 private fun BottomTabs(app: AppUi) {
     val e = LocalEcho.current
     val back by app.nav.currentBackStackEntryAsState()
-    val route = back?.destination?.route.orEmpty()
+    val current = AppUi.tabOf(back?.destination?.route)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
         for (t in TABS) {
-            val on = route.startsWith(t.route) && !app.playerOpen
+            val on = current == t.route && !app.playerOpen
             Column(
                 Modifier.weight(1f).testTag("tab-${t.route}").clickable { app.tab(t.route) }.padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

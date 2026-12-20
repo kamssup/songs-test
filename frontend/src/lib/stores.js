@@ -72,14 +72,16 @@ export function updateSettings(patch, { remote = true } = {}) {
     saveTimer = setTimeout(() => { put('/api/settings', settingsStore.get()).catch(() => {}); }, 600);
   }
 }
-async function loadServerSettings() {
+export async function loadServerSettings() {
   try {
     const s = await get('/api/settings');
     const blob = s && (s.settings || s);
     if (blob && typeof blob === 'object') {
       const clean = {};
       Object.keys(SETTING_DEFAULTS).forEach((k) => { if (blob[k] !== undefined) clean[k] = blob[k]; });
-      if (Object.keys(clean).length) { settingsStore.set(migrate({ ...settingsStore.get(), ...clean })); LSset('gs.settings', settingsStore.get()); }
+      if (Object.keys(clean).length) { settingsStore.set(migrate({ ...settingsStore.get(), ...clean })); LSset('gs.settings', settingsStore.get()); applyTheme(); }
+      // A private session started on another device (the phone) counts here too.
+      if (blob.privateUntil !== undefined) { try { localStorage.setItem('gs.privateUntil', String(Number(blob.privateUntil) || 0)); } catch { /* storage off */ } }
     }
   } catch { /* ignore */ }
 }

@@ -86,6 +86,8 @@ class AppSettings(private val store: PrefsStore) {
         val until = if (on) System.currentTimeMillis() + PRIVATE_MS else 0L
         update("set.privateUntil", until.toString()) { it.copy(privateUntil = until) }
     }
+    /** A private session's end time from the account (started or stopped on the website). */
+    fun setPrivateUntil(until: Long) = update("set.privateUntil", until.toString()) { it.copy(privateUntil = until) }
     fun setReduceMotion(v: Boolean) = update("set.reduceMotion", v.toString()) { it.copy(reduceMotion = v) }
     fun setCoverCacheMb(v: Int) { val mb = v.coerceIn(50, 2000); update("set.coverCache", mb.toString()) { it.copy(coverCacheMb = mb) } }
     fun setKeepScreenOn(v: Boolean) = update("set.keepScreenOn", v.toString()) { it.copy(keepScreenOn = v) }

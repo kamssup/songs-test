@@ -403,10 +403,21 @@ def put_settings():
     b = request.get_json(silent=True)
     if not isinstance(b, dict):
         raise ApiError(422, "bad_value", "Settings must be a JSON object.")
+    d = db()
+    # Merge into what is saved, so the website and the app each keep the other's keys. null removes a key.
+    r = d.one("SELECT value FROM user_settings WHERE user_id=?", (_uid(),))
+    cur = jload(r["value"], {}) if r else {}
+    if not isinstance(cur, dict):
+        cur = {}
+    for k, v in b.items():
+        if v is None:
+            cur.pop(k, None)
+        else:
+            cur[k] = v
+    b = cur
     s = jdump(b)
     if len(s) > 32768:
         raise ApiError(413, "too_large", "Settings blob too large.")
-    d = db()
     d.x("INSERT INTO user_settings(user_id,value) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET value=excluded.value", (_uid(), s))
     core.log_activity(d, _uid(), "settings_change", {"keys": sorted(b.keys())[:20]})
     return jsonify(b)

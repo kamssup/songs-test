@@ -133,6 +133,7 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
                     when (e) {
                         is SyncEvent.Message -> graph.toast(e.text)
                         SyncEvent.SignedOut -> graph.sessionEnded()
+                        is SyncEvent.Library -> graph.onLibraryEvent(e)
                     }
                 }
             },
