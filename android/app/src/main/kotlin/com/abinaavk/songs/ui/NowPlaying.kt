@@ -2,6 +2,8 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.material.icons.rounded.Lyrics
+
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
@@ -180,7 +182,9 @@ fun NowPlaying(app: AppUi) {
                 IconButton(onClick = { app.trackMenu(t) }) { Icon(Icons.Rounded.MoreVert, "More", tint = White) }
             }
             Spacer(Modifier.height(28.dp))
-            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.fillMaxWidth().aspectRatio(1f).then(dragClose).shadow(24.dp, RoundedCornerShape(8.dp)),
+            // Tap the cover for the lyrics (when the song has them).
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.fillMaxWidth().aspectRatio(1f).then(dragClose).shadow(24.dp, RoundedCornerShape(20.dp))
+                .clickable(enabled = t.has_lyrics, onClickLabel = "Show lyrics") { openSheet("lyrics") }.testTag("player-cover"),
                 size = if (settings.dataSaver) 500 else 900, corner = 20.dp)
             Spacer(Modifier.height(32.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -228,6 +232,7 @@ fun NowPlaying(app: AppUi) {
                     }
                 }
                 if (ui.sleep != null) IconButton(onClick = { openSheet("sleep") }) { Icon(Icons.Rounded.Bedtime, "Sleep timer on", tint = e.teal) }
+                if (t.has_lyrics) IconButton(onClick = { openSheet("lyrics") }, modifier = Modifier.testTag("lyrics-btn")) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = WhiteMuted) }
                 IconButton(onClick = { app.share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = WhiteMuted) }
                 IconButton(onClick = { openSheet("queue") }, modifier = Modifier.testTag("queue-btn")) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = WhiteMuted) }
             }
