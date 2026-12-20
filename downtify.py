@@ -76,25 +76,50 @@ class DowntifyError(Exception):
     pass
 
 
+class SignInLost(DowntifyError):
+    """Neither the saved password nor Downtify's default one works, so only resetting Downtify's account helps."""
+
+
+class TokenRefused(DowntifyError):
+    pass
+
+
+REFUSED_MSG = ("Downtify keeps refusing Songs' sign-in. Use Set up Downtify again at the bottom of Admin > Add songs.")
+
+
 class Client:
     def __init__(self, c, timeout=30):
         self.c, self.timeout = c, timeout
+        # Set by the add-ons manager: called with the token Downtify refused; returns True once a new one is saved.
+        self.recover = None
 
-    def _req(self, method, path, token=True, **kw):
+    def token(self) -> str:
+        return str((self.creds() or {}).get("token") or "")
+
+    def _req(self, method, path, token=True, _retry=True, **kw):
         import requests
         kw.setdefault("timeout", self.timeout)
         h = dict(kw.pop("headers", {}) or {})
+        used = ""
         if token:
-            cr = self.creds()
-            if not cr:
-                raise DowntifyError("Downtify is not set up yet.")
-            h["Authorization"] = "Bearer " + cr["token"]
+            used = self.token()
+            if not used:
+                if _retry and self.recover and self.recover(""):
+                    return self._req(method, path, token, False, headers=h, **kw)
+                raise DowntifyError("Downtify is not set up yet. Songs is setting it up; try again in a minute.")
+            h["Authorization"] = "Bearer " + used
         try:
             r = requests.request(method, base_url(self.c) + path, headers=h, **kw)
         except requests.RequestException as e:
             raise DowntifyError(f"Downtify is not answering ({e.__class__.__name__}).")
         if r.status_code == 401 and token:
-            raise DowntifyError("Downtify refused Songs' token. Use Set up again in Admin > Add songs.")
+            # Downtify no longer knows Songs' token: sign in again by itself and try once more, no step for the admin.
+            if _retry and self.recover:
+                log.warning("Downtify refused Songs' token; setting Downtify up again")
+                if self.recover(used):
+                    h.pop("Authorization", None)
+                    return self._req(method, path, token, False, headers=h, **kw)
+            raise TokenRefused(REFUSED_MSG)
         if r.status_code >= 400:
             try:
                 detail = r.json().get("detail")
@@ -123,25 +148,33 @@ class Client:
             json.dump(cr, fh)
         os.replace(p.with_suffix(".tmp"), p)
 
-    def bootstrap(self, force=False) -> dict:
-        """First run: secure Downtify's admin account, get a device token and apply Songs' download settings."""
+    def bootstrap(self, force=False, first_setup=True) -> dict:
+        """First run: secure Downtify's admin account, get a device token and apply Songs' download settings.
+
+        first_setup=False only signs in again with the saved password (for Songs processes that don't run Downtify,
+        so two processes never both change Downtify's default password)."""
         import requests
         cr = self.creds()
-        if cr and not force:
+        if cr and cr.get("token") and not force:
             return cr
         origin = base_url(self.c)
         s = requests.Session()
         pw = (cr or {}).get("password")
         user, default_pw = DEFAULT_ADMIN
         logged = False
-        for candidate in [p for p in (pw, default_pw) if p]:
-            r = s.post(origin + "/api/auth/login", json={"username": user, "password": candidate}, timeout=self.timeout)
+        for candidate in [p for p in (pw, default_pw if first_setup else None) if p]:
+            try:
+                r = s.post(origin + "/api/auth/login", json={"username": user, "password": candidate}, timeout=self.timeout)
+            except requests.RequestException as e:
+                raise DowntifyError(f"Downtify is not answering ({e.__class__.__name__}).")
             if r.status_code == 200:
                 logged, pw = True, candidate
                 break
+            if r.status_code != 401:
+                # Busy, rate limited or broken: not a wrong password, so never a reason to reset Downtify's account.
+                raise DowntifyError(f"Downtify did not let Songs sign in (it answered {r.status_code}).")
         if not logged:
-            raise DowntifyError("Songs could not sign in to Downtify. If you changed Downtify's admin password, remove "
-                                "the folder downtify/data in Songs' data folder so Songs can set Downtify up again.")
+            raise SignInLost("Songs could not sign in to Downtify with its saved password.")
         hdr = {"Origin": origin, "Referer": origin + "/"}
         if pw == default_pw:
             new = secrets.token_urlsafe(24)
@@ -163,6 +196,16 @@ class Client:
         self._save_creds(cr)
         log.info("Downtify is set up for Songs")
         return cr
+
+    def token_works(self) -> bool:
+        """True when Downtify accepts the saved token (asks once, without setting anything up again)."""
+        if not self.token():
+            return False
+        try:
+            self._req("GET", "/api/queue", _retry=False, timeout=10)
+            return True
+        except TokenRefused:
+            return False
 
     # API -----------------------------------------------------------------------
     def search(self, q) -> list[dict]:
