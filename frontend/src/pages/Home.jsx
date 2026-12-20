@@ -27,6 +27,7 @@ export function quickPicks(shelves, max = 8) {
   const liked = (it) => it.type === 'likes' || it.id === 'liked';
   // Liked Songs and All songs lead, wherever the server put them.
   of((s) => s.kind === 'playlists').filter(([, it]) => liked(it)).forEach(([k, it]) => add(k, it));
+  if (!seen.has('/liked')) add('playlists', { type: 'likes', id: 'liked', name: 'Liked Songs' });   // always there, like the app
   of((s) => s.kind === 'playlists').filter(([, it]) => it.type === 'library').forEach(([k, it]) => add(k, it));
   of((s) => s.id === 'jump_back_in' || s.kind === 'mixes').forEach(([k, it]) => add(k, it));
   of((s) => s.kind === 'playlists').forEach(([k, it]) => add(k, it));

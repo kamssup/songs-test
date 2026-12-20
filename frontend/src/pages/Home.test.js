@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../components/Cards', () => ({
-  itemInfo: (kind, it) => ({ to: it.to, title: it.title || it.name }),
+  itemInfo: (kind, it) => ({ to: it.to || (it.type === 'likes' ? '/liked' : undefined), title: it.title || it.name }),
   Shelf: () => null,
   Mosaic: () => null,
 }));
@@ -23,6 +23,6 @@ describe('Home quick picks', () => {
     ];
     expect(quickPicks(shelves).map((f) => f.title)).toEqual(['Liked Songs', 'All songs', 'Glass Horizons', 'Folk Mix', 'Road']);
     expect(quickPicks(shelves, 2)).toHaveLength(2);
-    expect(quickPicks([])).toEqual([]);
+    expect(quickPicks([]).map((f) => f.title)).toEqual(['Liked Songs']);   // shown even before the first like
   });
 });
