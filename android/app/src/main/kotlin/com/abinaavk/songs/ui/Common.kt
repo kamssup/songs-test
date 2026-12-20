@@ -224,6 +224,7 @@ fun GeneratedArt(key: String, label: String? = null, modifier: Modifier = Modifi
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
 /** A click that also shrinks the item a little while it is pressed, so taps feel physical. */
+@OptIn(ExperimentalFoundationApi::class)
 fun Modifier.pressable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null, scaleTo: Float = 0.96f): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
