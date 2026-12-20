@@ -32,7 +32,7 @@ journalctl -u gaia-songs -f
 ```
 Example `/etc/gaia-songs.env`:
 ```
-GSONGS_BASE_URL=https://songs.gaiasentinel.online
+GSONGS_BASE_URL=https://songs.abinaavk.com
 GSONGS_SECURE_COOKIE=1
 GSONGS_TRUST_PROXY=1
 GSONGS_REGISTRATION=invite
@@ -41,7 +41,7 @@ Run the unit as exactly one instance.
 
 ## 4. Exposing it
 Pick one.
-- cloudflared: `deploy/cloudflared.example.yml` maps `songs.gaiasentinel.online` to `http://127.0.0.1:8004`. Run `cloudflared tunnel run`.
+- cloudflared: `deploy/cloudflared.example.yml` maps `songs.abinaavk.com` to `http://127.0.0.1:8004`. Run `cloudflared tunnel run`.
 - nginx: `deploy/nginx.example.conf`. Required: `proxy_buffering off` (audio and SSE), forward `Range`, long `proxy_read_timeout` (the realtime stream stays open), `client_max_body_size 500m`.
 
 Only set `GSONGS_TRUST_PROXY=1` when the app is reachable solely through that proxy; otherwise clients could spoof their IP.

@@ -82,9 +82,38 @@ def android_latest():
     return jsonify(rel)
 
 
-@bp.get("/api/app/android/songs.apk")
+LINK_TTL = 30 * 60
+
+
+@bp.post("/api/app/android/link")
 @login_required
+def android_link():
+    """A download link that works without the login cookie, for 30 minutes. The site's "Android app (APK)" button
+    uses it, because Android's download manager (and some browsers) fetch downloads without the site's cookies;
+    with a cookie-only address they saved the "Sign in required" error as the APK, which then wouldn't install."""
+    if not latest_release():
+        raise ApiError(404, "not_found", "This server has no Android app yet.")
+    d = db()
+    token = secrets.token_urlsafe(32)
+    d.x("DELETE FROM apk_links WHERE created_at<?", (now() - LINK_TTL,))
+    d.x("INSERT INTO apk_links(token_hash,user_id,created_at) VALUES (?,?,?)", (sha256_hex(token), g.user["id"], now()))
+    return jsonify(url=f"/api/app/android/songs.apk?t={token}", expires_in=LINK_TTL)
+
+
+def _link_ok(token: str) -> bool:
+    if not token or len(token) > 100:
+        return False
+    row = db().one("SELECT l.created_at, u.disabled FROM apk_links l JOIN users u ON u.id=l.user_id WHERE l.token_hash=?",
+                   (sha256_hex(token),))
+    return bool(row) and row["created_at"] >= now() - LINK_TTL and not row["disabled"]
+
+
+@bp.get("/api/app/android/songs.apk")
 def android_apk():
+    if not g.get("user") and not _link_ok(request.args.get("t", "")):
+        if "text/html" in request.headers.get("Accept", ""):
+            return redirect("/login?next=/settings", 302)      # a person opened an old link: sign in first
+        raise ApiError(401, "unauthorized", "Sign in required.")
     rel = latest_release()
     if not rel:
         raise ApiError(404, "not_found", "This server has no Android app yet.")

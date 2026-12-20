@@ -55,7 +55,23 @@ class AppGraph(val app: SongsApp) {
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build()) }
         .build()
 
-    private val _server = MutableStateFlow(prefs.get(KEY_SERVER)?.toHttpUrlOrNull() ?: BuildConfig.DEFAULT_SERVER.toHttpUrlOrNull())
+    private val _server = MutableStateFlow(initialServer())
+
+    /**
+     * Release builds always use songs.abinaavk.com. Version 1.0.0 let people type an address (often the old
+     * songs.gaiasentinel.online) and 1.1.0 kept it, so a phone that still has another address saved moves to
+     * the built-in one. Its login cookie belongs to the old address, so the person signs in again once.
+     * Debug builds keep a saved address so tests can point the app at a test server.
+     */
+    private fun initialServer(): HttpUrl? {
+        val builtIn = BuildConfig.DEFAULT_SERVER.toHttpUrlOrNull()
+        val saved = prefs.get(KEY_SERVER)?.toHttpUrlOrNull()
+        if (BuildConfig.DEBUG || saved == null || saved == builtIn) return saved ?: builtIn
+        prefs.put(KEY_SERVER, null)
+        cookies.clear()
+        prefs.put(KEY_USER, null)
+        return builtIn
+    }
     val server: StateFlow<HttpUrl?> = _server.asStateFlow()
 
     /** The API of the chosen server (a placeholder address until one is chosen). */

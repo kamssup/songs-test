@@ -28,11 +28,11 @@ Grant only what the agent needs. An agent that recommends music needs `library:r
 
 ## Example
 ```bash
-curl -s -H "Authorization: Bearer $GSONGS_TOKEN" https://songs.gaiasentinel.online/api/v1/tracks?limit=3
+curl -s -H "Authorization: Bearer $GSONGS_TOKEN" https://songs.abinaavk.com/api/v1/tracks?limit=3
 ```
 ```python
 import os, requests
-r = requests.get("https://songs.gaiasentinel.online/api/v1/tracks",
+r = requests.get("https://songs.abinaavk.com/api/v1/tracks",
                  headers={"Authorization": "Bearer " + os.environ["GSONGS_TOKEN"]}, params={"limit": 3}, timeout=15)
 print(r.status_code, r.json())
 ```

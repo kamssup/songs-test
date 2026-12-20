@@ -64,6 +64,33 @@ def test_release_needs_sign_in_and_matches_file(app, client, release):
     assert cfg == {"version_code": 7, "version_name": "1.3.0", "min_version_code": 2}
 
 
+def test_download_link_works_without_the_cookie_and_expires(app, client, release, monkeypatch):
+    meta = release(code=7, name="1.3.0")
+    assert client.post("/api/app/android/link").status_code == 401
+    c = new_client(app, "user@example.com")
+    url = c.post("/api/app/android/link").get_json()["url"]
+    assert url.startswith("/api/app/android/songs.apk?t=")
+    phone = app.test_client()                      # Android's download manager: no cookie
+    apk = phone.get(url)
+    assert apk.status_code == 200 and hashlib.sha256(apk.data).hexdigest() == meta["sha256"]
+    assert phone.get(url).status_code == 200         # retries and resumes keep working
+    assert phone.get("/api/app/android/songs.apk?t=made-up").status_code == 401
+    # a person opening an old link in a browser is sent to sign in, not shown an error
+    r = phone.get("/api/app/android/songs.apk?t=made-up", headers={"Accept": "text/html"})
+    assert r.status_code == 302 and r.headers["Location"].startswith("/login")
+    later = core.now() + app_android.LINK_TTL + 5
+    monkeypatch.setattr(app_android, "now", lambda: later)
+    assert phone.get(url).status_code == 401
+
+
+def test_download_link_stops_for_a_disabled_account(app, release):
+    release()
+    c = new_client(app, "user@example.com")
+    url = c.post("/api/app/android/link").get_json()["url"]
+    app.extensions["gs"].db.x("UPDATE users SET disabled=1 WHERE email=?", ("user@example.com",))
+    assert app.test_client().get(url).status_code == 401
+
+
 @pytest.mark.parametrize("meta", ["not json", json.dumps({"version_code": 0, "sha256": "a" * 64}),
                                   json.dumps({"version_code": 3, "sha256": "short"}), json.dumps([1, 2])])
 def test_broken_release_files_mean_no_release(app, release, meta):
