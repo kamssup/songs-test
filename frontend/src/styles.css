@@ -935,3 +935,12 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
   .list-acts { gap: 2px; margin: 2px 0 10px; }
   .list-play { width: 52px; height: 52px; }
 }
+.crop-box { position: relative; overflow: hidden; border-radius: 16px; background: #000; margin: 0 auto; touch-action: none; cursor: grab; user-select: none; }
+.crop-box:active { cursor: grabbing; }
+.crop-box:focus-visible { outline: 3px solid var(--mustard); outline-offset: 3px; }
+.crop-box img { position: absolute; left: 50%; top: 50%; max-width: none; pointer-events: none; }
+.crop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .55); border: 2px solid rgba(255, 255, 255, .85); pointer-events: none; }
+.av-stack { display: inline-flex; vertical-align: middle; margin-right: 8px; }
+.av-stack .avatar { border: 2px solid var(--bg); margin-left: -6px; }
+.av-stack .avatar:first-child { margin-left: 0; }
+.jam-av-wrap { display: inline-flex; }

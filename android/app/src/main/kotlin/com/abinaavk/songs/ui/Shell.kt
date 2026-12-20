@@ -468,7 +468,7 @@ private fun ProfileDrawer(app: AppUi) {
                 Modifier.fillMaxWidth().clickable { go("account") }.padding(horizontal = 20.dp, vertical = 14.dp).testTag("drawer-profile"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(u.display_name.ifBlank { u.email }, 52)
+                Avatar(u.display_name.ifBlank { u.email }, 52, avatarId = u.avatar_id)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -562,7 +562,7 @@ private fun TopBar(app: AppUi) {
 private fun AvatarMenu(app: AppUi) {
     val user by app.graph.user.collectAsState()
     Avatar((user?.display_name?.ifBlank { null } ?: user?.email ?: "?"), 36,
-        Modifier.clip(CircleShape).clickable { app.drawerOpen = true }.testTag("avatar"))
+        Modifier.clip(CircleShape).clickable { app.drawerOpen = true }.testTag("avatar"), avatarId = user?.avatar_id)
 }
 
 @Composable

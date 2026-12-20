@@ -285,7 +285,7 @@ private fun InJam(app: AppUi, jam: JamInfo, busy: Boolean, act: (suspend (Player
 private fun MemberRow(m: JamMember) {
     val e = LocalEcho.current
     Row(Modifier.fillMaxWidth().alpha(if (m.online) 1f else 0.45f).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(m.name.ifBlank { "?" }, 36)
+        Avatar(m.name.ifBlank { "?" }, 36, avatarId = m.avatar_id)
         Spacer(Modifier.width(12.dp))
         Text(
             m.name.ifBlank { "Someone" } + if (m.you) " (you)" else "",

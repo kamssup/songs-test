@@ -1,5 +1,7 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.rounded.Shuffle
@@ -864,6 +866,15 @@ fun PlaylistScreen(id: Long) {
                     kicker = if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative playlist" else "Playlist",
                     coverId = p.cover_id ?: tracks.firstOrNull { it.cover_id != null }?.cover_id,
                     autoKey = "playlist:$id", tools = tools, defaultSortLabel = "Custom order", findHint = "Find in playlist", menu = menu)
+                if (p.collaborative && p.members.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // who's in it: a row of their pictures
+                    for ((k, m) in p.members.take(6).withIndex()) {
+                        Avatar(m.name, 28, Modifier.padding(start = if (k == 0) 0.dp else 0.dp).offset(x = (-8 * k).dp)
+                            .border(2.dp, LocalEcho.current.bg, CircleShape), avatarId = m.avatar_id)
+                    }
+                    Text(p.members.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall, color = LocalEcho.current.muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(x = (-8 * (p.members.take(6).size - 1) + 8).dp))
+                }
                 if (!p.description.isNullOrBlank()) Text(p.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted, modifier = Modifier.padding(horizontal = 16.dp))
                 if (tools.selecting) ListSelectBar(app, tools, shown, ::keyOf, extra = if (canEdit) listOf("Remove" to { chosen: List<Track> ->
                     app.graph.scope.launch {

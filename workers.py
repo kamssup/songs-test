@@ -358,6 +358,11 @@ def process_image(gs, data: bytes, kind="cover", owner_id=None, crop=None) -> in
         raise
     except (UnidentifiedImageError, Exception):
         raise ApiError(415, "invalid_image", "File is not a valid image.")
+    try:
+        from PIL import ImageOps
+        im = ImageOps.exif_transpose(im)      # phone photos: turn them the way they're shown, as the crop was chosen
+    except Exception:
+        pass
     im = im.convert("RGB")
     d, c = gs.db, gs.cfg
     sha = hashlib.sha256(data).hexdigest()

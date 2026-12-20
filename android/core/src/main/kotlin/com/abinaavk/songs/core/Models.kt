@@ -143,6 +143,9 @@ data class Playlist(
     val public: Boolean = false,
     val owner_id: Long? = null,
     val owner_name: String? = null,
+    val owner_avatar_id: Long? = null,
+    /** On a collaborative playlist: the owner and everyone who joined. */
+    val members: List<PlaylistMember> = emptyList(),
     val mine: Boolean = true,
     val track_count: Int = 0,
     val duration_ms: Long = 0,
@@ -208,6 +211,9 @@ data class HomeCard(
 
 @Serializable
 data class Home(val greeting: String = "", val shelves: List<Shelf> = emptyList())
+
+@Serializable
+data class PlaylistMember(val id: Long = 0, val name: String = "", val avatar_id: Long? = null)
 
 @Serializable
 data class User(

@@ -6,6 +6,7 @@ import { useApi, useDocTitle } from '../lib/hooks';
 import { ago } from '../lib/fmt';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
+import AvatarCrop from '../components/AvatarCrop';
 import { Async, Skeleton } from '../components/States';
 import './pages.css';
 
@@ -27,14 +28,25 @@ function Profile({ user }) {
     setBusy(true);
     try { await patch('/api/me', { display_name: name.trim() }); await refreshMe(); toast('Name saved', 'success'); } catch (err) { toastError(err); } finally { setBusy(false); }
   };
-  const upload = async (e) => {
+  const [picked, setPicked] = useState(null);
+  const choose = (e) => {
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    if (!/^image\//.test(f.type)) { toastError(new Error('Choose a photo (JPEG, PNG, WebP or GIF).')); return; }
+    if (f.size > 12 * 1024 * 1024) { toastError(new Error('That photo is over 12 MB. Choose a smaller one.')); return; }
+    setPicked(f);
+  };
+  const upload = async (f, crop) => {
     const form = new FormData();
     form.append('file', f);
+    form.append('crop_x', String(crop.x)); form.append('crop_y', String(crop.y)); form.append('crop_size', String(crop.size));
     setBusy(true);
-    try { await api('/api/me/avatar', { method: 'POST', form }); setBad(false); await refreshMe(); toast('Photo updated', 'success'); } catch (err) { toastError(err); } finally { setBusy(false); }
+    try { await api('/api/me/avatar', { method: 'POST', form }); setBad(false); setPicked(null); await refreshMe(); toast('Profile picture updated', 'success'); } catch (err) { toastError(err); } finally { setBusy(false); }
+  };
+  const removePhoto = async () => {
+    setBusy(true);
+    try { await del('/api/me/avatar'); await refreshMe(); toast('Profile picture removed'); } catch (err) { toastError(err); } finally { setBusy(false); }
   };
   const initial = (user.display_name || user.email || '?').trim().charAt(0).toUpperCase();
   return (
@@ -47,10 +59,12 @@ function Profile({ user }) {
               : <span aria-hidden="true">{initial}</span>}
           </div>
           <label className="btn btn-sm file-btn">
-            <Icon name="upload" size={14} /> Change photo
-            <input type="file" accept="image/*" onChange={upload} disabled={busy} data-testid="account-avatar-input" />
+            <Icon name="upload" size={14} /> {user.avatar_id ? 'Change picture' : 'Add a picture'}
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={choose} disabled={busy} data-testid="account-avatar-input" />
           </label>
+          {user.avatar_id && <button className="btn btn-sm btn-ghost" onClick={removePhoto} disabled={busy} data-testid="account-avatar-remove">Remove</button>}
         </div>
+        {picked && <AvatarCrop file={picked} busy={busy} onSave={upload} onClose={() => setPicked(null)} />}
         <form onSubmit={save} style={{ flex: '1 1 240px', minWidth: 0, maxWidth: 420 }}>
           <label className="field">Display name
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required data-testid="account-name" autoComplete="name" />

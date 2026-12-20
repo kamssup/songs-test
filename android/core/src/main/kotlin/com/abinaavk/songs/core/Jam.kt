@@ -14,6 +14,7 @@ data class JamMember(
     val host: Boolean = false,
     val online: Boolean = true,
     val you: Boolean = false,
+    val avatar_id: Long? = null,
 )
 
 /**

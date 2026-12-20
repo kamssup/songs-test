@@ -6,6 +6,7 @@ import { Async, Empty, ErrorState, SkeletonRows } from '../components/States';
 import { PageHeader, PlayButton, Shelf, Mosaic } from '../components/Cards';
 import Cover from '../components/Cover';
 import Icon from '../components/Icon';
+import { Avatar } from '../shell/Header';
 import TrackTable from '../components/TrackTable';
 import { useListTools, applyTools, ListActions, ListFind } from '../components/ListTools';
 import { Confirm } from '../components/Modal';
@@ -212,7 +213,10 @@ function PlaylistView({ id }) {
   return (
     <>
       <PageHeader kind={p.is_smart ? 'Smart playlist' : p.collaborative ? 'Collaborative playlist' : 'Playlist'} title={p.name} onPlay={tracks.length ? play : null} playing={playing}
-        meta={<>{p.description ? <div>{p.description}</div> : null}{p.collaborative && p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
+        meta={<>{p.description ? <div>{p.description}</div> : null}{p.collaborative && (p.members || []).length > 0 && (
+          <span className="av-stack" aria-label={`In this playlist: ${p.members.map((m) => m.name).join(', ')}`}>
+            {p.members.slice(0, 5).map((m) => <Avatar key={m.id} user={{ display_name: m.name, avatar_id: m.avatar_id }} size={24} />)}
+          </span>)}{p.collaborative && p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
         cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic ids={tracks.map((t) => t.cover_id)} label={p.name} />} />
       <div className="page">
         <ListActions onPlay={play} playing={playing} onShuffle={tracks.length > 1 ? () => shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name }) : null}

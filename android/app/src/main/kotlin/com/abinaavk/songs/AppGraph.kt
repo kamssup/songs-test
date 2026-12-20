@@ -215,6 +215,13 @@ class AppGraph(val app: SongsApp) {
         updater.checkSoon()
     }
 
+    /** The server sent the account back changed (a new name or picture). */
+    fun userUpdated(u: User) {
+        if (_user.value?.id != u.id) return
+        prefs.put(KEY_USER, SongsJson.encodeToString(User.serializer(), u))
+        _user.value = u
+    }
+
     /** Re-reads the account from the server; a 401 means the session ended. */
     suspend fun refreshMe() {
         try {

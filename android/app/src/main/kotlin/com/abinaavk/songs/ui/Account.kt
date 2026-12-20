@@ -196,12 +196,7 @@ private fun NavRow(icon: ImageVector, title: String, hint: String, onClick: () -
 }
 
 @Composable
-fun Avatar(name: String, size: Int, modifier: Modifier = Modifier) {
-    val e = LocalEcho.current
-    Box(modifier.size(size.dp).clip(CircleShape).background(e.teal), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.42f).sp)
-    }
-}
+fun Avatar(name: String, size: Int, modifier: Modifier = Modifier, avatarId: Long? = null) = AvatarImage(name, avatarId, size, modifier)
 
 /** One of the three switches at the top of Settings. */
 @Composable
@@ -247,7 +242,7 @@ fun SettingsScreen() {
                 Modifier.fillMaxWidth().clickable { app.go("account") }.padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(u.display_name.ifBlank { u.email }, 52)
+                Avatar(u.display_name.ifBlank { u.email }, 52, avatarId = u.avatar_id)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = e.text,
@@ -629,7 +624,7 @@ fun AccountScreen() {
     val scope = rememberCoroutineScope()
     Page {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(u.display_name.ifBlank { u.email }, 96)
+            ProfilePictureEditor(u.display_name.ifBlank { u.email }, u.avatar_id)
             Spacer(Modifier.height(12.dp))
             Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.headlineSmall, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (u.isAdmin) Text("Admin", style = MaterialTheme.typography.labelMedium, color = e.mustard)

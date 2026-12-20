@@ -258,6 +258,20 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     suspend fun newOtherAppsPassword() = call("POST", "api/me/navidrome/password", OtherAppsPassword.serializer())
     suspend fun turnOffOtherApps() = send("DELETE", "api/me/navidrome")
     suspend fun updateProfile(displayName: String) = send("PATCH", "api/me", buildJsonObject { put("display_name", displayName) })
+
+    /** Sets the profile picture: [image] (JPEG, PNG, WebP or GIF) cropped to the square at [x], [y] with side [size],
+     *  as fractions of the image's width (x, size) and height (y). Returns the account with its new picture. */
+    suspend fun uploadAvatar(image: ByteArray, mime: String, x: Double, y: Double, size: Double): User? {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("file", "avatar", image.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("crop_x", x.toString()).addFormDataPart("crop_y", y.toString()).addFormDataPart("crop_size", size.toString())
+            .build()
+        val text = io { rawIo("POST", "api/me/avatar", body).use { it.body?.string().orEmpty() } }
+        return SongsJson.decodeFromString(MeResponse.serializer(), text).user
+    }
+
+    /** Back to initials. */
+    suspend fun removeAvatar(): User? = call("DELETE", "api/me/avatar", MeResponse.serializer()).user
     suspend fun changePassword(current: String, new: String) =
         send("POST", "api/me/password", buildJsonObject { put("current", current); put("new", new) })
 
