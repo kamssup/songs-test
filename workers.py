@@ -342,7 +342,7 @@ def shrink_on_load(im):
             pass
 
 
-def process_image(gs, data: bytes, kind="cover", owner_id=None) -> int:
+def process_image(gs, data: bytes, kind="cover", owner_id=None, crop=None) -> int:
     """Validate with Pillow, re-encode (strips metadata/polyglots), write 96/300/800 JPEGs. Returns image id."""
     from PIL import Image, UnidentifiedImageError
     if len(data) > MAX_IMAGE_BYTES:
@@ -358,6 +358,11 @@ def process_image(gs, data: bytes, kind="cover", owner_id=None) -> int:
         raise
     except (UnidentifiedImageError, Exception):
         raise ApiError(415, "invalid_image", "File is not a valid image.")
+    try:
+        from PIL import ImageOps
+        im = ImageOps.exif_transpose(im)      # phone photos: turn them the way they're shown, as the crop was chosen
+    except Exception:
+        pass
     im = im.convert("RGB")
     d, c = gs.db, gs.cfg
     sha = hashlib.sha256(data).hexdigest()
@@ -368,7 +373,15 @@ def process_image(gs, data: bytes, kind="cover", owner_id=None) -> int:
     folder = c.data / rel
     folder.mkdir(parents=True, exist_ok=True)
     side = min(im.width, im.height)
-    sq = im.crop(((im.width - side) // 2, (im.height - side) // 2, (im.width + side) // 2, (im.height + side) // 2)) if kind in ("avatar", "artist") else im
+    if crop and kind in ("avatar", "artist"):
+        # crop = (x, y, size) as fractions of the image's width (x, size) and height (y): the square the person chose
+        cx, cy, cs = crop
+        side = max(1, min(int(round(cs * im.width)), im.width, im.height))
+        left = max(0, min(int(round(cx * im.width)), im.width - side))
+        top = max(0, min(int(round(cy * im.height)), im.height - side))
+        sq = im.crop((left, top, left + side, top + side))
+    else:
+        sq = im.crop(((im.width - side) // 2, (im.height - side) // 2, (im.width + side) // 2, (im.height + side) // 2)) if kind in ("avatar", "artist") else im
     for s in IMG_SIZES:
         t = sq.copy()
         t.thumbnail((s, s), Image.LANCZOS)

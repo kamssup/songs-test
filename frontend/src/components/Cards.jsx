@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Cover from './Cover';
 import Icon, { Equalizer } from './Icon';
@@ -9,6 +9,7 @@ import { openMenu, trackMenuItems } from './ContextMenu';
 import { go } from '../lib/nav';
 import { dur } from '../lib/fmt';
 import { useLiked } from '../lib/likes';
+import { StickyTitle } from './ListTools';
 
 const nm = (x) => (x == null ? '' : typeof x === 'string' ? x : x.name || x.title || '');
 
@@ -117,10 +118,13 @@ export function Shelf({ title, kind, items, to, scroll = false, id }) {
  * Page header: the artwork, a small line saying what the page is, the title, details and the page's main actions,
  * on a soft wash of the item's colour that fades into the page (like the app).
  */
-export function PageHeader({ kind, title, meta, cover, color, children, actions }) {
+export function PageHeader({ kind, title, meta, cover, color, children, actions, onPlay, playing }) {
   useEffect(() => { setHeaderColor(color || null); return () => setHeaderColor(null); }, [color]);
+  const ref = useRef(null);
   return (
-    <header className="feat page-hdr" style={color ? { '--fc': color } : undefined}>
+    <>
+    <StickyTitle title={title} onPlay={onPlay} playing={playing} watch={ref} />
+    <header className="feat page-hdr" ref={ref} style={color ? { '--fc': color } : undefined}>
       <div className="feat-art">{cover}</div>
       <div className="ftext">
         <p className="kicker">{kind}</p>
@@ -130,6 +134,7 @@ export function PageHeader({ kind, title, meta, cover, color, children, actions 
         {actions && <div className="feat-acts">{actions}</div>}
       </div>
     </header>
+    </>
   );
 }
 

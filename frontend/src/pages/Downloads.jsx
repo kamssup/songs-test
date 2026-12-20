@@ -84,7 +84,7 @@ export default function Downloads() {
             emptyMessage={<Empty icon="search" title="No matches">No downloaded song matches “{q}”.</Empty>} />
         </>
       )}
-      {confirm && <Confirm title="Remove all downloads?" danger confirmLabel="Remove all" message="Every downloaded song is removed from this device. Your library on the server is not affected."
+      {confirm && <Confirm title="Remove all downloads?" danger confirmLabel="Remove all" message="Every downloaded song is removed from this device, and automatic downloads turn off so they don't come back. Your library on the server is not affected."
         onClose={() => setConfirm(false)} onConfirm={() => clearAll().then(() => toast('Downloads removed')).catch(toastError)} />}
     </div>
   );

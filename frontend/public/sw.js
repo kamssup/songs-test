@@ -1,11 +1,11 @@
 /* Songs service worker: caches the app itself (page, scripts, styles, fonts, icons) so it opens without a
    connection and downloaded songs can play. It never touches /api, streams, covers or any non-GET request; those
    always go to the network. Downloaded songs live in their own cache, managed by the page (lib/offline.js). */
-const VERSION = 'songs-shell-v7';
+const VERSION = 'songs-shell-v8';
 // The icon and manifest addresses carry ?v=5 exactly as index.html asks for them, so a new icon shows at once.
 const SHELL = ['/', '/manifest.webmanifest?v=5', '/favicon.svg?v=5', '/favicon.ico', '/icons/favicon-32.png?v=5',
   '/icons/apple-touch-icon.png?v=5', '/icons/icon-192.png?v=5', '/icons/icon-512.png?v=5',
-  '/fonts/fraunces-normal-latin.woff2', '/fonts/worksans-normal-latin.woff2'];
+  '/fonts/fraunces-normal-latin.woff2', '/fonts/worksans-normal-latin.woff2', '/theme-boot.js?v=1'];
 const SHELL_PATHS = SHELL.map((u) => u.split('?')[0]);
 
 // The built scripts and styles have hashed names: read them from the page so a fresh install works offline at once.
@@ -40,9 +40,24 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith('/api/') || url.pathname === '/api') return; // never cache or intercept the API
   if (url.pathname.startsWith('/navidrome/') || url.pathname === '/navidrome') return; // Navidrome's own pages
   if (req.mode === 'navigate') {
-    // SPA navigation: network first, fall back to the cached shell when offline.
-    e.respondWith(fetch(req).then((r) => { if (r.ok && url.pathname === '/') { const c = r.clone(); caches.open(VERSION).then((x) => x.put('/', c)); } return r; })
-      .catch(() => caches.match('/').then((r) => r || new Response('Offline', { status: 503 }))));
+    // SPA navigation: the kept page at once (the app then shows what it kept too), refreshed behind it for next
+    // time. Without a kept page, the network; and offline with nothing kept, a short note.
+    const fresh = fetch('/', { cache: 'no-store' }).then((r) => {
+      if (r.ok && r.headers.get('content-type')?.includes('text/html')) {
+        // keep the new page only together with its scripts and styles, so a kept page always has what it needs
+        const c = r.clone();
+        c.text().then(async (html) => {
+          const x = await caches.open(VERSION);
+          const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+          const got = await Promise.allSettled(assets.map((u) => x.match(u).then((hit) => hit || x.add(u))));
+          if (got.every((g) => g.status === 'fulfilled')) await x.put('/', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+        }).catch(() => {});
+      }
+      return r;
+    });
+    e.waitUntil(fresh.catch(() => {}));
+    e.respondWith(caches.match('/').then((hit) => hit || fresh.then((r) => (r.ok ? r : fetch(req)))
+      .catch(() => new Response('Offline', { status: 503 }))));
     return;
   }
   if (!isShellAsset(url)) return;

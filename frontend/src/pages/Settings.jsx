@@ -88,7 +88,7 @@ function Offline({ s }) {
       <div className="row" style={{ marginTop: 12 }}>
         <button className="btn btn-danger" disabled={!list.length} onClick={() => setConfirm(true)} data-testid="settings-clear-downloads">Clear all downloads</button>
       </div>
-      {confirm && <Confirm title="Clear all downloads" danger confirmLabel="Clear all" message="Remove every downloaded track from this device? Your library is not affected."
+      {confirm && <Confirm title="Clear all downloads" danger confirmLabel="Clear all" message="Remove every downloaded song from this device? Automatic downloads turn off too, so they don't come back. Your library is not affected."
         onClose={() => setConfirm(false)} onConfirm={() => clearAll().then(() => toast('Downloads cleared', 'success')).catch(toastError)} />}
     </Section>
   );

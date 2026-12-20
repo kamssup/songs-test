@@ -82,7 +82,7 @@ def save_room(gs, room):
 
 
 def members(gs, code) -> list:
-    return gs.db.q("""SELECT m.user_id, m.joined_at, u.display_name, u.email FROM jam_members m JOIN users u ON u.id=m.user_id
+    return gs.db.q("""SELECT m.user_id, m.joined_at, u.display_name, u.email, u.avatar_id FROM jam_members m JOIN users u ON u.id=m.user_id
                       WHERE m.code=? ORDER BY m.joined_at, m.user_id""", (code,))
 
 
@@ -115,7 +115,7 @@ def info(gs, uid) -> dict:
     t = now()
     out = []
     for m in members(gs, code):
-        out.append({"id": m["user_id"], "name": _name(m), "host": m["user_id"] == room["host"],
+        out.append({"id": m["user_id"], "name": _name(m), "avatar_id": m["avatar_id"], "host": m["user_id"] == room["host"],
                     "online": _online(gs, m["user_id"], t), "you": m["user_id"] == uid})
     return {"active": True, "code": code, "link": f"/jam/{code}", "control": room["control"],
             "host_user_id": room["host"], "you_are_host": room["host"] == uid, "can_control": can_control(room, uid),
@@ -147,10 +147,17 @@ def apply_to_member(gs, uid, room, t, activate=None, force=False):
             dev = ps._device(gs, uid, st["active"])
             if not dev or t - dev["last_seen"] > ps.DEVICE_TIMEOUT:
                 st["active"] = None
+        same_song = (st["idx"] == room["idx"] and 0 <= st["idx"] < len(st["queue"]) and 0 <= room["idx"] < len(room["queue"])
+                     and st["queue"][st["idx"]].get("qid") == room["queue"][room["idx"]].get("qid"))
+        was = ps.live_position(st, t, gs) if same_song else None
         st["queue"] = [{"qid": it["qid"], "track_id": it["track_id"], "source": it.get("source", "jam")} for it in room["queue"]]
         st["next_qid"] = room["next_qid"]
         st["idx"] = room["idx"]
         st["pos"] = live_pos(gs, room, t)
+        # a jump in the Jam (or a member far out of step) moves the member's device; a member a little behind because
+        # their song is still loading is left alone, so it doesn't throw the loaded audio away and stall again
+        if was is None or abs(was - st["pos"]) > 3000:
+            ps._sought(st)
         st["ts"] = t
         st["playing"] = bool(room["playing"] and st["active"] and room["queue"])
         st["shuffle"], st["repeat"] = False, "off"
@@ -388,15 +395,14 @@ def _apply(gs, room, uid, cmd, a, t):
         ids = a.get("track_ids")
         if a.get("context"):
             ids, _title = ps.resolve_context(gs, uid, False, a["context"])
-            ids = [i for i in ids if i]
-        else:
-            ids = ps._visible_ids(gs, uid, ids or [], False)
+        picked = core.to_int(a.get("index"))
+        # songs that can't play are dropped without moving the pick to another song
+        ids, index, _gone = ps._playable_with_index(gs, uid, False, ids or [], max(0, picked or 0), bool(a.get("context")))
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
-        index = core.to_int(a.get("index"))
-        if a.get("shuffle") and index is None:
+        if a.get("shuffle") and picked is None:
             index = secrets.randbelow(len(ids))
-        index = max(0, min(index or 0, len(ids) - 1))
+        index = max(0, min(index, len(ids) - 1))
         if a.get("shuffle"):
             first = ids[index]
             rest = ids[:index] + ids[index + 1:]
@@ -404,7 +410,7 @@ def _apply(gs, room, uid, cmd, a, t):
             ids, index = [first] + rest, 0
         ids, index = ps.queue_window(ids, index, MAX_QUEUE)
         room["queue"] = [_item(room, i, uid) for i in ids]
-        room["idx"], room["pos"], room["ts"], room["playing"] = index, max(0, core.to_int(a.get("position_ms"), 0) or 0), t, True
+        room["idx"], room["pos"], room["ts"], room["playing"] = index, 0 if _gone else max(0, core.to_int(a.get("position_ms"), 0) or 0), t, True
         return
     if cmd in ("resume", "toggle", "pause"):
         want = {"resume": True, "pause": False, "toggle": not room["playing"]}[cmd]

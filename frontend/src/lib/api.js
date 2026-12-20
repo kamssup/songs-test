@@ -85,5 +85,21 @@ export function resolveQuality(quality, conn = typeof navigator !== 'undefined' 
   if (conn.type === 'cellular' || conn.effectiveType === '3g') return 'normal';
   return 'high';
 }
-export const streamUrl = (id, quality = 'high') => `/api/tracks/${id}/stream?quality=${resolveQuality(quality)}`;
+let opus = false;
+/** The server lists the small streaming copies it makes (stream_formats); use Opus when this browser can play it. */
+export function setStreamFormats(list, el = typeof Audio !== 'undefined' ? new Audio() : null) {
+  let can = false;
+  try { can = !!el && el.canPlayType('audio/ogg; codecs="opus"') !== ''; } catch { can = false; }
+  opus = can && Array.isArray(list) && list.includes('opus');
+}
+/** The stream address. `version` (a track's audio_v) changes when the song's file changes, so an old saved copy is never played. */
+export function streamUrl(id, quality = 'high', version) {
+  let q = resolveQuality(quality);
+  // Opus copies come in two sizes and don't need the server to make quality tiers.
+  if (opus && q === 'original' && quality !== 'original') q = quality === 'low' ? 'low' : 'high';
+  if (opus && q === 'normal') q = 'high';
+  const fmt = opus && q !== 'original' ? '&format=opus' : '';
+  const v = version ? `&v=${encodeURIComponent(version)}` : '';
+  return `/api/tracks/${id}/stream?quality=${q}${fmt}${v}`;
+}
 export const friendly = (e) => (e && e.message) || 'Something went wrong.';

@@ -1,9 +1,13 @@
 {
-  "version": "1.6.1",
+  "version": "1.7.0",
   "date": "2026-12-20",
   "whats_new": [
-    "Songs keep playing on a slow or patchy connection: no more stopping, starting and jumping back to the start.",
-    "The next song starts by itself again when the connection drops for a moment.",
-    "The app looks for updates each time you open it."
+    "Pages open at once from what was saved last time, and work without a connection.",
+    "Songs you played lately and your playlists stay on the phone, and play offline.",
+    "Smaller audio that adjusts to your connection, so songs start faster on mobile data.",
+    "Control the volume of another device from here, also with your phone's volume buttons.",
+    "New playlist, album and Liked Songs pages with one row of actions.",
+    "Profile pictures: upload, crop and remove, shown everywhere.",
+    "Lyrics follow the song smoothly."
   ]
 }

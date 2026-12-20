@@ -1,0 +1,92 @@
+import React, { useEffect, useRef, useState } from 'react';
+import Icon from './Icon';
+import { openMenu, artistNames } from './ContextMenu';
+import { sortTracks } from './TrackTable';
+import { togglePlay } from '../player/sync';
+
+/** Find, sort and select for a page of songs, the same on every playlist, album and Liked Songs page. */
+export function useListTools(defaultSort = 'default') {
+  const [sort, setSort] = useState(defaultSort);
+  const [find, setFind] = useState('');
+  const [finding, setFinding] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const q = find.trim().toLowerCase();
+  return {
+    sort, setSort, find, setFind, finding, selecting, q, defaultSort,
+    plain: sort === defaultSort && !q,
+    toggleFind: () => { setSelecting(false); setFinding((v) => { if (v) setFind(''); return !v; }); },
+    toggleSelect: () => { setFinding(false); setFind(''); setSelecting((v) => !v); },
+    endSelect: () => setSelecting(false),
+  };
+}
+
+/** The songs that match the find text, in the chosen order. */
+export function applyTools(tracks, tools) {
+  const found = tools.q ? tracks.filter((t) => [t.title, artistNames(t), t.album && t.album.title].some((x) => x && x.toLowerCase().includes(tools.q))) : tracks;
+  return tools.sort === 'default' ? found : sortTracks(found, tools.sort);
+}
+
+export const defaultSortOptions = (label) => [
+  ['default', label], ['reverse', `${label}, reversed`], ['title', 'Title'], ['artist', 'Artist'], ['album', 'Album'], ['duration', 'Length'],
+];
+
+/**
+ * One row of actions on every song-list page: play, shuffle, download, then sort, find, select and ⋮.
+ *  download: the page's DownloadButton (or null)   menu: items for the ⋮ menu   sortOptions: [[key, label]]
+ */
+export function ListActions({ onPlay, playing, onShuffle, download, tools, sortOptions, defaultSortLabel = 'Custom order', menu = [], canPlay = true, shuffleId = 'shuffle-all' }) {
+  const opts = sortOptions || defaultSortOptions(defaultSortLabel);
+  const sortMenu = (e) => openMenu(e, opts.map(([k, label]) => ({ label, icon: k === tools.sort ? 'check' : undefined, onClick: () => tools.setSort(k) })), { anchor: true, title: 'Sort by' });
+  return (
+    <div className="list-acts" role="toolbar" aria-label="Actions for this list">
+      {canPlay && (
+        <button className="list-play" onClick={playing ? togglePlay : onPlay} aria-label={playing ? 'Pause' : 'Play'} data-testid="play-all">
+          <Icon name={playing ? 'pause' : 'play'} size={26} />
+        </button>
+      )}
+      {canPlay && onShuffle && <button className="icon-btn big" onClick={onShuffle} aria-label="Shuffle" title="Shuffle" data-testid={shuffleId}><Icon name="shuffle" size={24} /></button>}
+      {download}
+      {tools && canPlay && (
+        <>
+          <button className={`icon-btn ${tools.plain || tools.q ? '' : 'on'}`} onClick={sortMenu} aria-haspopup="menu" data-testid="list-sort"
+            aria-label={`Sort: ${(opts.find((o) => o[0] === tools.sort) || opts[0])[1]}`} title="Sort"><Icon name="sort" size={20} /></button>
+          <button className={`icon-btn ${tools.finding ? 'on' : ''}`} onClick={tools.toggleFind} aria-pressed={tools.finding} aria-label="Find in this list" title="Find" data-testid="list-find-btn"><Icon name="search" size={20} /></button>
+          <button className={`icon-btn ${tools.selecting ? 'on' : ''}`} onClick={tools.toggleSelect} aria-pressed={tools.selecting} aria-label="Select songs" title="Select" data-testid="playlist-select"><Icon name="check" size={20} /></button>
+        </>
+      )}
+      {menu.length > 0 && <button className="icon-btn" aria-label="More options" aria-haspopup="menu" data-testid="playlist-menu" onClick={(e) => openMenu(e, menu, { anchor: true })}><Icon name="more" /></button>}
+    </div>
+  );
+}
+
+/** The find box, shown under the actions while finding. */
+export function ListFind({ tools, hint = 'Find in this list' }) {
+  const ref = useRef(null);
+  useEffect(() => { if (tools.finding) ref.current?.focus(); }, [tools.finding]);
+  if (!tools.finding) return null;
+  return (
+    <div className="list-tools">
+      <label className="find"><Icon name="search" size={16} /><span className="sr-only">{hint}</span>
+        <input ref={ref} value={tools.find} onChange={(e) => tools.setFind(e.target.value)} placeholder={hint} data-testid="playlist-find" type="search"
+          onKeyDown={(e) => { if (e.key === 'Escape') tools.toggleFind(); }} /></label>
+    </div>
+  );
+}
+
+/** A slim bar that takes the page's title (and a play button) once the header scrolls out of sight. */
+export function StickyTitle({ title, onPlay, playing, watch }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const el = watch?.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([e]) => setShown(!e.isIntersecting), { rootMargin: '-120px 0px 0px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [watch]);
+  return (
+    <div className={`coll-bar ${shown ? 'on' : ''}`} aria-hidden={!shown} data-testid="coll-bar">
+      {onPlay && <button className="list-play small" tabIndex={shown ? 0 : -1} onClick={playing ? togglePlay : onPlay} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={18} /></button>}
+      <span className="ell">{title}</span>
+    </div>
+  );
+}

@@ -16,6 +16,9 @@ whole chunk (or file) in RAM, whatever the chunk size the client picks.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -94,6 +97,23 @@ def status(up):
     return jsonify(received=r["received"], size=r["size"], filename=r["filename"])
 
 
+@contextlib.contextmanager
+def _locked(c, up):
+    """One writer at a time for an upload (chunks, abort, finish), across threads and server processes."""
+    lock = c.data / f"uploads/{up}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "a+b") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _drop_lock(c, up):
+    (c.data / f"uploads/{up}.lock").unlink(missing_ok=True)
+
+
 def put_chunk(up):
     d, c = db(), cfg()
     r = row(d, up)
@@ -112,38 +132,54 @@ def put_chunk(up):
         if offset + declared > r["size"]:
             raise ApiError(413, "too_large", "Chunk exceeds the declared file size.")
     limit = min(MAX_CHUNK, r["size"] - offset)
-    path = path_of(c, r)
-    stream = request.stream
-    n = 0
-    with open(path, "r+b" if path.exists() else "w+b") as fh:
-        fh.seek(offset)
-        try:
-            while True:
-                buf = stream.read(COPY_BUF)
-                if not buf:
-                    break
-                n += len(buf)
-                if n > limit:
-                    code, msg = ("chunk_too_large", f"Chunks must be at most {MAX_CHUNK} bytes.") if n > MAX_CHUNK \
-                        else ("too_large", "Chunk exceeds the declared file size.")
-                    raise ApiError(413, code, msg)
-                fh.write(buf)
-        except BaseException:
-            fh.truncate(offset)           # never keep half a chunk: the client resumes from 'received'
-            raise
-        fh.truncate(offset + n)
-    if n == 0:
-        raise ApiError(400, "empty_chunk", "Empty chunk.")
-    received = offset + n
-    d.x("UPDATE uploads SET received=? WHERE id=?", (received, up))
+    # Read the whole chunk first, so a slow connection never holds the upload's lock.
+    with tempfile.SpooledTemporaryFile(max_size=4 * 1024 * 1024, dir=c.data / "uploads") as tmp:
+        n = 0
+        stream = request.stream
+        while True:
+            buf = stream.read(COPY_BUF)
+            if not buf:
+                break
+            n += len(buf)
+            if n > limit:
+                code, msg = ("chunk_too_large", f"Chunks must be at most {MAX_CHUNK} bytes.") if n > MAX_CHUNK \
+                    else ("too_large", "Chunk exceeds the declared file size.")
+                raise ApiError(413, code, msg)
+            tmp.write(buf)
+        if n == 0:
+            raise ApiError(400, "empty_chunk", "Empty chunk.")
+        tmp.seek(0)
+        with _locked(c, up):
+            # Another request (a retry of this chunk, say) may have written while this one was reading: go by the
+            # offset as it is now, and leave the file alone when this chunk is no longer the next one.
+            r = row(d, up)
+            if offset != r["received"]:
+                raise ApiError(409, "offset_mismatch", "Offset does not match bytes received; resume from 'received'.", received=r["received"])
+            path = path_of(c, r)
+            with open(path, "r+b" if path.exists() else "w+b") as fh:
+                fh.seek(offset)
+                try:
+                    while True:
+                        buf = tmp.read(COPY_BUF)
+                        if not buf:
+                            break
+                        fh.write(buf)
+                except BaseException:
+                    fh.truncate(offset)           # never keep half a chunk: the client resumes from 'received'
+                    raise
+                fh.truncate(offset + n)
+            received = offset + n
+            d.x("UPDATE uploads SET received=? WHERE id=?", (received, up))
     return jsonify(received=received)
 
 
 def abort(up):
     d, c = db(), cfg()
-    r = row(d, up)
-    path_of(c, r).unlink(missing_ok=True)
-    d.x("DELETE FROM uploads WHERE id=?", (up,))
+    with _locked(c, up):
+        r = row(d, up)
+        path_of(c, r).unlink(missing_ok=True)
+        d.x("DELETE FROM uploads WHERE id=?", (up,))
+    _drop_lock(c, up)
     return jsonify(ok=True)
 
 
@@ -158,11 +194,13 @@ def require_complete(d, c, up) -> dict:
 def take_complete(d, c, up) -> tuple[dict, Path]:
     """Check an upload is whole and move it to a staged path with its real extension.
     The uploads row is deleted; the caller owns the staged file from here on."""
-    r = require_complete(d, c, up)
-    path = path_of(c, r)
-    staged = path.with_name(up + common.audio_ext(r["filename"]))
-    path.rename(staged)
-    d.x("DELETE FROM uploads WHERE id=?", (up,))
+    with _locked(c, up):
+        r = require_complete(d, c, up)
+        path = path_of(c, r)
+        staged = path.with_name(up + common.audio_ext(r["filename"]))
+        path.rename(staged)
+        d.x("DELETE FROM uploads WHERE id=?", (up,))
+    _drop_lock(c, up)
     return dict(r), staged
 
 

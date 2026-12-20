@@ -6,8 +6,8 @@ GET /api/app/android/songs.apk. These files live outside dist/, so only signed-i
 
 Google sign-in for the app (Google refuses sign-in inside an app's web view, so the app uses the phone's browser):
   1. The app opens  GET /api/auth/app/start?challenge=<base64url sha256 of a secret>  in a browser tab.
-  2. The browser signs in (with an existing session, or through Google) and lands on GET /api/auth/app/done,
-     which redirects to  songs://auth?code=<one-time code>.
+  2. The browser signs in (with an existing session, or through Google) and lands on GET /api/auth/app/done, which
+     asks the person to confirm, then redirects to  songs://auth?code=<one-time code>.
   3. The app posts {code, verifier: the secret} to POST /api/auth/app/exchange and gets its own session cookie.
 The code is single use, expires after two minutes and only works with the secret (PKCE), so a code caught by
 another app is useless.
@@ -21,7 +21,7 @@ import re
 import secrets
 from pathlib import Path
 
-from flask import Blueprint, g, jsonify, redirect, request, send_file
+from flask import Blueprint, Response, g, jsonify, redirect, request, send_file
 
 import auth
 import core
@@ -126,8 +126,14 @@ def android_apk():
 # --------------------------------------------------------------------------- app sign-in through the browser
 def _pending() -> tuple[str, str]:
     """(challenge, scheme) from this browser's sign-in-for-the-app cookie."""
-    challenge, _, scheme = request.cookies.get(CHALLENGE_COOKIE, "").partition("|")
+    challenge, scheme, _nonce = (request.cookies.get(CHALLENGE_COOKIE, "").split("|") + ["", ""])[:3]
     return challenge, (scheme if scheme in APP_SCHEMES else APP_SCHEMES[0])
+
+
+def _nonce() -> str:
+    """The secret in this browser's sign-in cookie that the confirm button carries. Another app that starts a sign-in
+    sets the cookie but never sees it, so it can't press the button for the person."""
+    return (request.cookies.get(CHALLENGE_COOKIE, "").split("|") + ["", "", ""])[2]
 
 
 def _to_app(scheme=None, **params):
@@ -164,7 +170,7 @@ def app_start():
         resp = redirect("/api/auth/google/start", 302)
     else:
         return _to_app(scheme, error="google_off")
-    resp.set_cookie(CHALLENGE_COOKIE, f"{challenge}|{scheme}", max_age=CHALLENGE_TTL, httponly=True, samesite="Lax",
+    resp.set_cookie(CHALLENGE_COOKIE, f"{challenge}|{scheme}|{secrets.token_urlsafe(18)}", max_age=CHALLENGE_TTL, httponly=True, samesite="Lax",
                     secure=c.secure_cookie, path="/api/auth")
     return resp
 
@@ -176,6 +182,11 @@ def app_done():
         return _to_app(error="expired")
     if not g.get("user"):
         return to_app_failed("signin_failed")
+    # The person confirms in their browser before the app gets a session, so an app that opens this page on its own
+    # (with its own secret) can't sign itself in with the browser's account.
+    nonce = _nonce()
+    if not nonce or not secrets.compare_digest(request.args.get("confirm", ""), nonce):
+        return _confirm_page(nonce)
     d = db()
     code = secrets.token_urlsafe(32)
     d.x("DELETE FROM app_logins WHERE created_at<?", (now() - CODE_TTL,))
@@ -183,6 +194,28 @@ def app_done():
         (sha256_hex(code), challenge, g.user["id"], now()))
     resp = _to_app(code=code)
     resp.delete_cookie(CHALLENGE_COOKIE, path="/api/auth")
+    return resp
+
+
+def _confirm_page(nonce: str):
+    import html
+    from urllib.parse import quote
+    u = g.user
+    who = html.escape(u["display_name"] or u["email"])
+    email = html.escape(u["email"])
+    go = f"/api/auth/app/done?confirm={quote(nonce)}"
+    page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in to the Songs app?</title><meta name="referrer" content="no-referrer">
+<style>body{{margin:0;font:16px/1.5 system-ui,sans-serif;background:#121212;color:#f2f2f2;display:grid;place-items:center;min-height:100vh}}
+main{{max-width:360px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 8px}}p{{color:#b3b3b3;margin:0 0 24px}}
+a.b{{display:block;padding:14px;border-radius:999px;background:#ff5e7e;color:#fff;font-weight:700;text-decoration:none;margin-bottom:12px}}
+a.c{{color:#b3b3b3}}</style></head><body><main>
+<h1>Sign in to the Songs app?</h1><p>The Songs app on this phone will be signed in as <strong>{who}</strong> ({email}).
+Only continue if you just tapped Continue with Google in the Songs app.</p>
+<a class="b" href="{html.escape(go)}" data-testid="app-confirm">Continue to the app</a><a class="c" href="/">Not now</a></main></body></html>"""
+    resp = Response(page, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Frame-Options"] = "DENY"
     return resp
 
 

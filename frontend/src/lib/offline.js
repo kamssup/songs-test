@@ -1,17 +1,45 @@
 // Optional, user-initiated offline downloads via the Cache API. The service worker never caches /api.
 import { useSyncExternalStore } from 'react';
 import { streamUrl, coverUrl, resolveQuality } from './api';
-import { settingsStore } from './stores';
+import { settingsStore, authStore, accountKey } from './stores';
 
-const CACHE = 'gs-offline-v1';
-const META_KEY = 'gs.offline.meta';
+// Each account on this browser has its own downloads: its own list and its own cache, so another account signed in
+// here later sees and plays none of them, and they're all there again when the first account signs back in.
+// Downloads made before 1.7 (one shared list) belong to the first account that signs in after the update.
+const LEGACY_OWNER = 'gs.offline.legacyOwner';
+let account = accountKey();
+function cacheName() {
+  let owner = null;
+  try { owner = localStorage.getItem(LEGACY_OWNER); } catch { /* storage off */ }
+  return owner === account ? 'gs-offline-v1' : `gs-offline-v1-${account}`;
+}
+let CACHE = cacheName();
+const metaKey = () => `gs.offline.meta.${account}`;
 const key = (id) => `/offline/track/${id}`;
 const coverKey = (id) => `/offline/cover/${id}`;
 
 const hasCaches = () => typeof caches !== 'undefined' && !!caches;
 
+/** Moves the pre-1.7 shared list and auto-downloads to the first signed-in account. */
+function adoptLegacy() {
+  if (account === 'anon') return;
+  try {
+    if (localStorage.getItem(LEGACY_OWNER)) return;
+    const old = localStorage.getItem('gs.offline.meta');
+    const oldAuto = localStorage.getItem('gs.autoDownload');
+    if (old == null && oldAuto == null) return;
+    localStorage.setItem(LEGACY_OWNER, account);
+    if (old != null && localStorage.getItem(metaKey()) == null) localStorage.setItem(metaKey(), old);
+    if (oldAuto != null && localStorage.getItem(`gs.autoDownload.${account}`) == null) localStorage.setItem(`gs.autoDownload.${account}`, oldAuto);
+    localStorage.removeItem('gs.offline.meta');
+    localStorage.removeItem('gs.autoDownload');
+    CACHE = cacheName();
+  } catch { /* storage off */ }
+}
+adoptLegacy();
+
 function readMeta() {
-  try { const v = JSON.parse(localStorage.getItem(META_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+  try { const v = JSON.parse(localStorage.getItem(metaKey()) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 let meta = readMeta();
 let snapshot = { list: sortList(meta), version: 0 };
@@ -19,7 +47,7 @@ const subs = new Set();
 
 function sortList(m) { return Object.values(m).sort((a, b) => (b.ts || 0) - (a.ts || 0)); }
 function commit() {
-  try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* ignore */ }
+  try { localStorage.setItem(metaKey(), JSON.stringify(meta)); } catch { /* ignore */ }
   snapshot = { list: sortList(meta), version: snapshot.version + 1 };
   subs.forEach((f) => f());
 }
@@ -74,12 +102,13 @@ export function downloadTrack(track, quality, options = {}) {
 async function saveTrack(track, quality, { signal } = {}) {
   if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');
   if (!hasCaches()) throw new Error('Offline storage is not available in this browser.');
-  const q = resolveQuality(quality || settingsStore.get().quality || 'high');
+  const want = quality || settingsStore.get().quality || 'high';
+  const q = resolveQuality(want);
   const capBytes = (Number(settingsStore.get().offlineCap) || 2048) * 1024 * 1024;
   const existing = meta[track.id] ? meta[track.id].bytes || 0 : 0;
   const used = (await usageBytes()) - existing;
   let res;
-  try { res = await fetch(streamUrl(track.id, q), { credentials: 'same-origin', signal }); } catch (e) {
+  try { res = await fetch(streamUrl(track.id, want, track.audio_v), { credentials: 'same-origin', signal }); } catch (e) {
     if (e && e.name === 'AbortError') throw e;
     throw new Error("Can't download while offline.");
   }
@@ -87,7 +116,8 @@ async function saveTrack(track, quality, { signal } = {}) {
   const type = res.headers.get('content-type') || 'audio/mpeg';
   const declared = Number(res.headers.get('content-length')) || 0;
   if (declared && used + declared > capBytes) { try { await res.body?.cancel(); } catch { /* ignore */ } throw new Error('Offline storage cap reached'); }
-  const c = await caches.open(CACHE);
+  const cacheAtStart = CACHE;
+  const c = await caches.open(cacheAtStart);
   let size;
   if (declared && res.body) {
     // Stream straight into the cache so a whole song never sits in page memory as one blob.
@@ -106,6 +136,7 @@ async function saveTrack(track, quality, { signal } = {}) {
     } catch { /* cover is optional */ }
   }
   revoke(track.id);
+  if (cacheAtStart !== CACHE) throw new DOMException('Account changed', 'AbortError');   // another account signed in meanwhile
   meta = { ...meta, [track.id]: { id: track.id, track, bytes: size, quality: q, ts: Date.now() } };
   commit();
   return meta[track.id];
@@ -149,8 +180,14 @@ async function deleteDownload(id) {
   commit();
 }
 
+/** Removes every download of this account, and turns automatic downloads off so the songs don't come back. */
 export function clearAll() {
   Object.values(running).forEach((job) => job.abort());
+  if (Object.keys(auto).length) {
+    auto = {};
+    try { localStorage.setItem(autoLs(), '{}'); } catch { /* storage off */ }
+    autoSubs.forEach((f) => f());
+  }
   return mutate(clearDownloads);
 }
 async function clearDownloads() {
@@ -265,8 +302,8 @@ export async function removeTracks(tracks) { for (const t of tracks) if (t && me
 
 // ---------------------------------------------------------------- auto-download
 // Liked Songs ("likes") and playlists ("playlist:<id>") can keep their new songs downloaded by themselves.
-const AUTO_LS = 'gs.autoDownload';
-function readAuto() { try { return JSON.parse(localStorage.getItem(AUTO_LS) || '{}') || {}; } catch { return {}; } }
+const autoLs = () => `gs.autoDownload.${account}`;
+function readAuto() { try { return JSON.parse(localStorage.getItem(autoLs()) || '{}') || {}; } catch { return {}; } }
 let auto = readAuto();
 const autoSubs = new Set();
 export function autoDownloadOn(key) { return !!auto[key]; }
@@ -280,7 +317,7 @@ export function autoKeyPath(key) {
 export function setAutoDownload(key, label, on) {
   auto = { ...auto };
   if (on) auto[key] = label || key; else delete auto[key];
-  try { localStorage.setItem(AUTO_LS, JSON.stringify(auto)); } catch { /* storage off */ }
+  try { localStorage.setItem(autoLs(), JSON.stringify(auto)); } catch { /* storage off */ }
   autoSubs.forEach((f) => f());
 }
 /** Downloads songs added to auto-download playlists since they were last checked. [fetchJson] gets a URL's JSON. */
@@ -304,3 +341,21 @@ export async function syncAutoDownloads(fetchJson) {
   }
   return started;
 }
+
+// ---------------------------------------------------------------- account changes
+/** Shows the downloads of the account now signed in (none for no account), stopping the last one's downloads. */
+function switchAccount() {
+  const next = accountKey();
+  if (next === account) return;
+  Object.values(running).forEach((job) => job.abort());
+  [...urlCache.keys()].forEach((id) => revoke(id, { force: true }));
+  account = next;
+  adoptLegacy();
+  CACHE = cacheName();
+  meta = readMeta();
+  snapshot = { list: sortList(meta), version: snapshot.version + 1 };
+  subs.forEach((f) => f());
+  auto = readAuto();
+  autoSubs.forEach((f) => f());
+}
+authStore.subscribe(switchAccount);

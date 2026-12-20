@@ -137,7 +137,7 @@ def _load_bearer():
     if not tok or tok["revoked"] or (tok["expires_at"] and tok["expires_at"] < now()):
         return
     u = d.one("SELECT * FROM users WHERE id=?", (tok["user_id"],))
-    if not u or u["disabled"]:
+    if not u or u["disabled"] or not u["approved"]:    # like sessions: an account waiting for approval can't use the API
         return
     g.user, g.token = u, tok
     g.scopes = set(core.jload(tok["scopes"], []))

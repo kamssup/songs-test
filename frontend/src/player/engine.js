@@ -1,6 +1,7 @@
 // Audio engine: two <audio> elements for gapless + crossfade, retry with backoff, ReplayGain, sleep timer.
 // The engine knows nothing about queues: a `provider` ({peek(), commit()}) supplies the next track.
 import { streamUrl } from '../lib/api';
+import { ListenMeter } from './listen';
 import { transitionPlan, effectiveCrossfadeMs, fadeGains } from './crossfade';
 import { backoffMs, normGain, sleepFade, sleepFired, makeSleep } from './sync-math';
 import { getOfflineBlobUrl, setOfflineUrlInUse } from '../lib/offline';
@@ -48,17 +49,20 @@ export class AudioEngine {
       el.dataset.testid = `audio-${i}`;
       el.addEventListener('ended', () => this._ended(i));
       el.addEventListener('error', () => this._error(i));
-      el.addEventListener('playing', () => { if (this.els[i] === this.el && el.getAttribute('src') !== silentUrl) { this.attempt = 0; this._set({ buffering: false }); this.h.onPlayState?.(true, { external: false }); } });
+      el.addEventListener('playing', () => { if (this.els[i] === this.el && el.getAttribute('src') !== silentUrl) { this.meter.run(); this.attempt = 0; this._set({ buffering: false }); this.h.onPlayState?.(true, { external: false }); } });
       // A pause we did not ask for: headphones unplugged, a phone call, another app took the audio.
       el.addEventListener('pause', () => {
+        if (this.els[i] === this.el) this.meter.stop();
         if (this.els[i] !== this.el || this._internalPause || this._userPause || el.ended || !this.track) return;
         if (el.getAttribute('src') === silentUrl) return;
         this.h.onPlayState?.(false, { external: true });
       });
-      el.addEventListener('waiting', () => { if (this.els[i] === this.el) this._set({ buffering: true }); });
+      el.addEventListener('waiting', () => { if (this.els[i] === this.el) { this.meter.stop(); this._set({ buffering: true }); } });
       el.addEventListener('canplay', () => { if (this.els[i] === this.el) this._set({ buffering: false }); });
     });
     this.ci = 0;
+    this.meter = new ListenMeter();
+    this.lastPlayed = null;
     this.track = null;
     this.nextTrack = null;
     this.nextReady = false;
@@ -99,7 +103,7 @@ export class AudioEngine {
 
   async _src(track) {
     try { const off = await getOfflineBlobUrl(track.id); if (off) return off; } catch { /* ignore */ }
-    return streamUrl(track.id, this.settings.quality);
+    return streamUrl(track.id, this.settings.quality, track.audio_v);
   }
 
   /** Load + (optionally) play a track on the current element. */
@@ -109,6 +113,7 @@ export class AudioEngine {
     this._clear(this.other);
     this.nextTrack = null; this.nextReady = false;
     const token = ++this.loadToken;
+    this.lastPlayed = this.meter.begin(track);
     this.track = track;
     this.attempt = 0;
     this._set({ buffering: true });
@@ -192,6 +197,7 @@ export class AudioEngine {
     clearTimeout(this.gapTimer);
     this._stopFade();
     this.loadToken++;
+    this.lastPlayed = this.meter.begin(null);
     this.track = null; this.nextTrack = null; this.nextReady = false;
     this._clear(this.els[0]); this._clear(this.els[1]);
     this._set({ buffering: false });
@@ -268,6 +274,7 @@ export class AudioEngine {
     }
     this._cancelGap();
     this.ci = 1 - this.ci;
+    const played = this.meter.begin(info.track);
     this.track = info.track;
     this.nextTrack = null; this.nextReady = false;
     this.attempt = 0;
@@ -284,7 +291,7 @@ export class AudioEngine {
     }
     nx.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.h.onBlocked?.(true); });
     this.h.onTrack?.(info.track);
-    this.h.onAdvance?.(info, { auto: true, from });
+    this.h.onAdvance?.(info, { auto: true, from, played });
     return true;
   }
   _fadeStep() {
@@ -309,7 +316,7 @@ export class AudioEngine {
   async _advanceCold(info, from = this.track) {
     this.advancedAt = Date.now();
     await this.load(info.track, { autoplay: true });
-    this.h.onAdvance?.(info, { auto: true, from });
+    this.h.onAdvance?.(info, { auto: true, from, played: this.lastPlayed });
   }
 
   _ended(i) {
@@ -319,6 +326,7 @@ export class AudioEngine {
       return;
     }
     if (!this.track) return;
+    this.meter.stop();
     const finished = this.track;
     if (this.sleep && this.sleep.kind === 'end') {
       this.sleep = null;
@@ -332,17 +340,19 @@ export class AudioEngine {
     if (peek && peek.track && peek.track.id === finished.id) {
       // repeat one
       this.provider.commit();
+      const played = this.meter.begin(finished);
       el.currentTime = 0;
       this.play();
-      this.h.onAdvance?.(peek, { auto: true, repeat: true, from: finished });
+      this.h.onAdvance?.(peek, { auto: true, repeat: true, from: finished, played });
       return;
     }
     const info = this.provider?.commit?.();
-    if (!info) { this.h.onQueueEnd?.(finished); return; }
+    if (!info) { this.h.onQueueEnd?.(finished, this.meter.current()); return; }
     if (this.nextReady && this.nextTrack && this.nextTrack.id === info.track.id) {
       // preloaded but gapless timer didn't fire (e.g. tab throttled): start now
       const nx = this.other;
       this.ci = 1 - this.ci;
+      const played = this.meter.begin(info.track);
       this.track = info.track;
       this.nextTrack = null; this.nextReady = false;
       this.advancedAt = Date.now();
@@ -351,7 +361,7 @@ export class AudioEngine {
       nx.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.h.onBlocked?.(true); });
       this._clear(el);
       this.h.onTrack?.(info.track);
-      this.h.onAdvance?.(info, { auto: true, from: finished });
+      this.h.onAdvance?.(info, { auto: true, from: finished, played });
     } else this._advanceCold(info, finished);
   }
 
