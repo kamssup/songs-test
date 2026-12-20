@@ -42,9 +42,9 @@ export function ErrorState({ error, onRetry }) {
   );
 }
 // <Async state={useApi(...)} skeleton={<SkeletonRows/>}>{data => ...}</Async>
-export function Async({ state, skeleton = <SkeletonRows />, children, empty }) {
+export function Async({ state, skeleton = <SkeletonRows />, children, empty, error }) {
   if (state.loading && !state.data) return skeleton;
-  if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
+  if (state.error) return error && state.error.status === 404 ? error(state.error) : <ErrorState error={state.error} onRetry={state.reload} />;
   if (!state.data) return null;
   if (empty && empty(state.data)) return empty(state.data);
   return children(state.data);

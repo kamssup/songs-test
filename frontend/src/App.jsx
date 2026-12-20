@@ -30,6 +30,8 @@ import Account from './pages/Account';
 import Settings from './pages/Settings';
 import Stats from './pages/Stats';
 import Wrapped from './pages/Wrapped';
+import Track from './pages/Track';
+import PlaylistJoin from './pages/PlaylistJoin';
 import Activity from './pages/Activity';
 import Contribute from './pages/Contribute';
 import JamJoin from './pages/JamJoin';
@@ -79,6 +81,8 @@ function Shell() {
               <Route path="/liked" element={<Liked />} />
               <Route path="/downloads" element={<Downloads />} />
               <Route path="/album/:id" element={<Album />} />
+              <Route path="/track/:id" element={<Track />} />
+              <Route path="/playlist/join/:code" element={<PlaylistJoin />} />
               <Route path="/artist/:id" element={<Artist />} />
               <Route path="/playlist/liked" element={<Navigate to="/liked" replace />} />
               <Route path="/playlist/:id" element={<Playlist />} />

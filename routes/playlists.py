@@ -249,6 +249,19 @@ def new_invite(pid):
     return jsonify(_pl_out(d, p, is_admin(), uid))
 
 
+@bp.get("/api/playlists/invite/<code>")
+@login_required
+def invite_preview(code):
+    """What an invite link leads to, shown before joining: the playlist's name, owner, size and cover."""
+    d, uid = db(), _uid()
+    p = d.one("SELECT * FROM playlists WHERE invite_code=? AND collaborative=1", (core.clean_str(code, 40).strip().upper(),))
+    if not p:
+        raise ApiError(404, "not_found", "That invite link doesn't work any more. Ask for a new one.")
+    out = _pl_out(d, p, is_admin(), uid)
+    joined = out["mine"] or out["member"]
+    return jsonify({k: out.get(k) for k in ("id", "name", "owner_name", "track_count", "cover_id", "member_count", "mine")}, joined=joined)
+
+
 @bp.post("/api/playlists/join")
 @login_required
 def join():

@@ -25,7 +25,7 @@ export function itemInfo(kind, it) {
     case 'playlists': if (it.type === 'downloads') return { to: '/downloads', title: it.name || 'Downloaded', sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'} on this device` : 'On this device', color: '#14c79a', icon: 'download' };
       if (it.type === 'library') return { to: '/songs', title: it.name || 'All songs', sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'}` : 'Every song here', covers: it.cover_ids, cover: it.cover_ids?.[0], color: '#14c79a', icon: (it.cover_ids || []).length ? undefined : 'radio', play: () => playContext('library', 'all', 0, 'All songs') };
       if (it.type === 'likes' || it.id === 'liked') return { to: '/liked', title: it.name || 'Liked Songs', sub: it.track_count != null ? `${it.track_count} songs` : 'Playlist', cover: it.cover_id, color: '#7c5cff', icon: 'heart-fill', play: () => playContext('likes', 'liked', 0, 'Liked Songs') };
-      return { to: `/playlist/${it.id}`, title: it.name || it.title, sub: it.description || (it.track_count != null ? `${it.track_count} songs` : 'Playlist'), cover: it.cover_id, covers: it.cover_ids || it.covers, color: it.color, play: () => playContext('playlist', it.id, 0, it.name || it.title) };
+      return { to: `/playlist/${it.id}`, title: it.name || it.title, sub: it.collaborative ? `Collaborative · ${it.mine === false && it.owner_name ? it.owner_name : 'you'}` : it.description || (it.track_count != null ? `${it.track_count} songs` : 'Playlist'), cover: it.cover_id, covers: it.cover_ids || it.covers, color: it.color, play: () => playContext('playlist', it.id, 0, it.name || it.title) };
     case 'mixes': return { to: `/playlist/${it.id}`, title: it.title || it.name, sub: it.subtitle || it.description || 'Made for you', cover: it.cover_id, covers: it.cover_ids || it.covers, color: it.color, play: () => playContext(it.type || 'playlist', it.id, 0, it.title || it.name) };
     case 'genres': return { to: `/genre/${encodeURIComponent(it.name)}`, title: it.name, sub: it.count != null ? `${it.count} songs` : '', cover: null, color: it.color };
     default: return { to: it.album ? `/album/${it.album.id}` : '#', title: it.title, sub: nm(it.artist), cover: it.cover_id, color: it.color, track: it, play: () => playTracks([it], 0) };
@@ -49,6 +49,22 @@ export function MediaCard({ kind, item }) {
       </Link>
       <div className="s ell">{f.sub}</div>
     </div>
+  );
+}
+
+/** The same item as a list row (Library's list view): cover, name and one line under it. */
+export function MediaRow({ kind, item }) {
+  const f = itemInfo(kind, item);
+  return (
+    <li className="media-row" data-testid="media-row">
+      <Link to={f.to} className="media-row-link">
+        <span className={`media-row-art ${f.round ? 'is-round' : ''}`}>
+          {f.icon ? <span className="cover" style={{ background: `linear-gradient(135deg, ${f.color}, #ff5e7e)`, color: '#ffffff', display: 'grid', placeItems: 'center' }}><Icon name={f.icon} size="46%" /></span>
+            : f.covers && f.covers.length >= 4 ? <Mosaic ids={f.covers} /> : <Cover id={f.cover} color={f.color} size={96} round={f.round} icon={kind === 'playlists' ? 'playlist' : 'album'} label={f.title} />}
+        </span>
+        <span className="media-row-text"><span className="ell">{f.title}</span><span className="muted ell">{f.sub}</span></span>
+      </Link>
+    </li>
   );
 }
 
