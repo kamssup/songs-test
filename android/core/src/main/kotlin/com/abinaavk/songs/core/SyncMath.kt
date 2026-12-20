@@ -53,10 +53,10 @@ object SyncMath {
         return if (repeat == "all") 0 else null
     }
 
-    /** True when a play is long enough to count in history (web: 30 s or half the song, or it finished). */
-    fun countsAsPlay(track: Track, ms: Long, completed: Boolean): Boolean {
+    /** True when a play was heard long enough to count in history (same as the website: 30 s or half the song). */
+    fun countsAsPlay(track: Track, msHeard: Long): Boolean {
         val dur = if (track.duration_ms > 0) track.duration_ms else Long.MAX_VALUE / 4
-        return completed || ms >= 30_000 || ms >= dur / 2
+        return msHeard >= 30_000 || msHeard >= dur / 2
     }
 }
 

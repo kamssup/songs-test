@@ -65,6 +65,8 @@ interface EngineEvents {
     /** The player started or stopped. external = paused by the phone (headphones out, a call, another app). */
     fun onPlayState(playing: Boolean, external: Boolean)
     fun onBuffering(buffering: Boolean)
+    /** The audio is heard (true) or not (paused, loading, ended). Used to count time listened. */
+    fun onAudible(audible: Boolean) {}
 }
 
 /** Tells the sync which songs are saved on this phone (for playing while offline). */
@@ -148,6 +150,24 @@ class PlayerSync(
     private var volumeScale = 1f
     private val known = HashMap<Long, Track>()
     private val logged = HashSet<String>()
+    private val meter = ListenMeter(clock)
+    private var audible = false
+    /** A play the meter closed on its own (the engine changed song before telling us); logPlay can still use it. */
+    private var healed: Listen? = null
+
+    /** Keeps the listening meter on the song the engine has and running only while it's heard. */
+    private fun meterTick() {
+        val id = engine.track?.id
+        if (meter.currentTrackId != id) meter.begin(id)?.let { healed = it }
+        if (audible) meter.run() else meter.stop()
+    }
+
+    /** Starts counting a new play of [track]; returns what the previous play was worth. */
+    private fun newPlay(track: Track?): Listen? {
+        val done = meter.begin(track?.id)
+        if (audible) meter.run()
+        return done
+    }
     private var localSeq = 0
     /** Commands go to the server one at a time, in the order they were made (fast taps must not overtake). */
     private val cmdLock = Mutex()
@@ -458,7 +478,8 @@ class PlayerSync(
             val justAdvanced = now - lastAdvanceAt < 4000
             if (et != null && justAdvanced && t.id == lastAdvancePrevId) return   // server has not caught up with our auto-advance
             if (et != null && now - engine.advancedAt < 4000 && t.id == et.id) return
-            if (et != null) logPlay(et, engine.position(), false)
+            val done = newPlay(t)
+            if (et != null) logPlay(et, done, false)
             engine.load(t, if (s.is_playing) expected else s.position_ms, s.is_playing)
             return
         }
@@ -518,7 +539,8 @@ class PlayerSync(
         val prev = from ?: lastTrackLogged
         lastAdvanceAt = clock()
         lastAdvancePrevId = prev?.id
-        if (prev != null) logPlay(prev, prev.duration_ms, true)
+        val done = newPlay(to.track)
+        if (prev != null) logPlay(prev, done, true)
         lastTrackLogged = to.track
         skips = 0
         if (ps.local) return
@@ -550,7 +572,8 @@ class PlayerSync(
     }
 
     override fun onEnded(track: Track) {
-        logPlay(track, track.duration_ms, true)
+        meter.stop()
+        logPlay(track, meter.current(), true)
         if (ps.sleep is SleepTimer.EndOfTrack) {
             set { it.copy(sleep = null) }
             if (ps.local) { setLocal { it.copy(is_playing = false, position_ms = track.duration_ms) }; return }
@@ -591,12 +614,17 @@ class PlayerSync(
 
     override fun onBuffering(buffering: Boolean) = set { it.copy(buffering = buffering) }
 
+    override fun onAudible(audible: Boolean) { this.audible = audible; meterTick() }
+
     // ------------------------------------------------------------------ history and reports
-    private fun logPlay(track: Track, ms: Long, completed: Boolean) {
-        if (!SyncMath.countsAsPlay(track, ms, completed)) return
+    /** Adds a play to history with the time really heard ([Listen]), once per play. */
+    private fun logPlay(track: Track, measured: Listen?, completed: Boolean) {
+        val played = measured?.takeIf { it.trackId == track.id } ?: healed?.takeIf { it.trackId == track.id } ?: return
+        healed = null
+        val ms = if (track.duration_ms > 0) minOf(played.ms, track.duration_ms) else played.ms
+        if (!SyncMath.countsAsPlay(track, played.ms)) return
         if (!recordPlays()) return
-        val key = "${track.id}:${clock() / 20000}"
-        if (!logged.add(key)) return
+        if (!logged.add("${track.id}:${played.occ}")) return
         if (logged.size > 500) logged.clear()
         scope.launch { runCatching { api.history(track.id, max(0, ms), completed) } }
     }
@@ -816,7 +844,7 @@ class PlayerSync(
     private fun startHere(track: Track?, target: String?) {
         val me = ps.deviceId
         if (track == null || me == null || target != me || ps.jam != null) return
-        engine.track?.let { if (it.id != track.id) logPlay(it, engine.position(), false) }
+        engine.track?.let { if (it.id != track.id) logPlay(it, newPlay(track), false) }
         pendingId = track.id
         pendingAt = clock()
         engine.load(track, 0, true)

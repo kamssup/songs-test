@@ -405,6 +405,10 @@ class ExoEngine(
         }
     }
 
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        events?.onAudible(isPlaying)
+    }
+
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         val external = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
             reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY

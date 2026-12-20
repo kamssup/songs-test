@@ -124,7 +124,7 @@ function reconcile(old, s) {
     const justAdvanced = now - lastAdvance.at < 4000;
     if (eng.track && justAdvanced && s.track.id === lastAdvance.prevId) return; // server has not caught up with our auto-advance yet
     if (eng.track && now - eng.advancedAt < 4000 && s.track.id === eng.track.id) return;
-    logPlay(eng.track, eng.getPosition(), false);
+    logPlay(eng.track, eng.meter.current(), false);
     eng.load(s.track, { position: s.is_playing ? expected : s.position_ms || 0, autoplay: !!s.is_playing });
     return;
   }
@@ -163,13 +163,23 @@ export function setPrivateSession(on) {
   put('/api/settings', { privateUntil: until }).catch(() => {});
 }
 const logged = new Set();
-function logPlay(track, ms, completed) {
-  if (!track || !(completed || ms >= 30000 || ms >= (track.duration_ms || 1e9) * 0.5)) return;
-  if (privateSession()) return; // a private session keeps plays out of stats and history
-  const key = `${track.id}:${Math.floor(Date.now() / 20000)}`;
-  if (logged.has(key)) return;
+/**
+ * Adds a play to history. `played` is what the engine measured for that play ({ ms, occ }): the time the audio really
+ * played, so seeking ahead doesn't count as listening, and which play it was, so a song played twice counts twice
+ * while the same play is never sent twice.
+ */
+export function logPlay(track, played, completed, send = (b) => post('/api/history', b).catch(() => {})) {
+  if (!track || !played || (played.track && played.track.id !== track.id)) return false;
+  const ms = Math.max(0, Math.round(played.ms || 0));
+  const dur = track.duration_ms || 0;
+  // Counted after 30 s or half the song; a finished song counts if most of it was heard.
+  if (!(ms >= 30000 || (dur && ms >= dur * 0.5))) return false;
+  if (privateSession()) return false; // a private session keeps plays out of stats and history
+  const key = `${track.id}:${played.occ}`;
+  if (logged.has(key)) return false;
   logged.add(key);
-  post('/api/history', { track_id: track.id, ms_played: Math.round(ms), completed: !!completed }).catch(() => {});
+  send({ track_id: track.id, ms_played: dur ? Math.min(ms, dur) : ms, completed: !!completed });
+  return true;
 }
 
 // ---------------------------------------------------------------- commands
@@ -491,7 +501,7 @@ function startHere(track, target) {
   const me = ps().deviceId;
   if (!track || track.id == null || !me || target !== me || jamStore.get().active) return;
   const eng = getEngine();
-  if (eng.track && eng.track.id !== track.id) logPlay(eng.track, eng.getPosition(), false);
+  if (eng.track && eng.track.id !== track.id) logPlay(eng.track, eng.meter.current(), false);
   pending = { id: track.id, at: Date.now() };
   eng.load(track, { position: 0, autoplay: true });
 }
@@ -662,7 +672,7 @@ function wireEngine() {
       // `from` is the song that just finished. The server moves on only when told which song ended.
       const prev = o.from || lastTrackLogged;
       lastAdvance = { at: Date.now(), prevId: prev?.id };
-      if (prev) logPlay(prev, prev.duration_ms || 0, true);
+      if (prev) logPlay(prev, o.played, true);
       lastTrackLogged = info.track;
       skips = 0;
       reportNow(advanceReport(prev, info));
@@ -670,8 +680,8 @@ function wireEngine() {
       announce(`Now playing ${info.track.title} by ${info.track.artist?.name || 'unknown artist'}`);
     },
     onTrack: (t) => { if (!lastTrackLogged || lastTrackLogged.id !== t.id) lastTrackLogged = t; },
-    onQueueEnd: (t) => {
-      logPlay(t, t.duration_ms || 0, true);
+    onQueueEnd: (t, played) => {
+      logPlay(t, played, true);
       reportNow({ track_id: t.id, position_ms: t.duration_ms || 0, is_playing: false, ended: true });
     },
     onUnplayable: (t, why) => {
