@@ -44,26 +44,29 @@ test('a shared song link opens the song and plays it', async ({ page }, ti) => {
   await expect.poll(async () => (await audioState(page))?.paused, { timeout: 15000 }).toBe(false);
 });
 
-test('a tapped song starts quickly, before the server has answered', async ({ page }, ti) => {
-  // The server takes 1.5 s to answer the play command; the song should not wait for it.
-  await page.route('**/api/player/command', async (route) => {
-    if (route.request().postDataJSON()?.cmd === 'play') await new Promise((r) => setTimeout(r, 1500));
-    await route.continue();
+for (const delay of [0, 1500]) {
+  test(`a tapped song starts quickly (server answers after ${delay} ms)`, async ({ page }, ti) => {
+    // The song should not wait for the server's answer to the play command.
+    await page.route('**/api/player/command', async (route) => {
+      if (delay && route.request().postDataJSON()?.cmd === 'play') await new Promise((r) => setTimeout(r, delay));
+      await route.continue();
+    });
+    await page.goto('/library?tab=songs');
+    const row = page.getByTestId('track-row').nth(2);
+    await expect(row).toBeVisible();
+    const t0 = Date.now();
+    if (isPhone(ti)) await row.locator('.tt-title').tap();
+    else { await row.hover(); await row.getByRole('button', { name: /^Play / }).click(); }
+    await expect.poll(async () => (await audioState(page))?.paused, { timeout: 15000, intervals: [50] }).toBe(false);
+    const ms = Date.now() - t0;
+    console.log(`START-TIME ${ti.project.name} ${ms} ms (play command answered after ${delay} ms)`);
+    if (process.env.SONGS_BEFORE) return;
+    expect(ms).toBeLessThan(delay ? 1500 : 1200);
+    // and the server agrees once it answers: the same song, still playing
+    await page.waitForTimeout(delay + 500);
+    expect((await audioState(page))?.paused).toBe(false);
   });
-  await page.goto('/library?tab=songs');
-  const row = page.getByTestId('track-row').nth(2);
-  await expect(row).toBeVisible();
-  const t0 = Date.now();
-  if (isPhone(ti)) await row.locator('.tt-title').tap();
-  else { await row.hover(); await row.getByRole('button', { name: /^Play / }).click(); }
-  await expect.poll(async () => (await audioState(page))?.paused, { timeout: 15000, intervals: [50] }).toBe(false);
-  const ms = Date.now() - t0;
-  console.log(`START-TIME ${ti.project.name} ${ms} ms (play command answered after 1500 ms)`);
-  expect(ms).toBeLessThan(1500);
-  // and the server agrees once it answers: the same song, still playing
-  await page.waitForTimeout(2000);
-  expect((await audioState(page))?.paused).toBe(false);
-});
+}
 
 test('playlist tools: find, select many and remove', async ({ page }, ti) => {
   const ids = await songIds(page, 3);
