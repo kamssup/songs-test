@@ -7,6 +7,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,6 +45,19 @@ import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.abinaavk.songs.BuildConfig
+import com.abinaavk.songs.core.Fmt
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Delete
@@ -57,8 +75,10 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -126,6 +146,16 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
     /** The "New playlist" dialog (opened from Library's + button). */
     var newPlaylist by mutableStateOf(false)
+    /** The profile drawer (opened from the avatar). */
+    var drawerOpen by mutableStateOf(false)
+    /** A sheet to open over the full player: lyrics, queue, devices or sleep. */
+    var playerSheet by mutableStateOf<String?>(null)
+    /** The song whose details ("View credits") are showing. */
+    var creditsTrack by mutableStateOf<Track?>(null)
+    /** Likes changed on this phone since the lists last loaded, so hearts update at once. */
+    val likes = mutableStateMapOf<Long, Boolean>()
+
+    fun liked(t: Track): Boolean = likes[t.id] ?: t.liked
 
     val sync get() = graph.player.sync
 
@@ -136,23 +166,34 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
         nav.navigate(route) { launchSingleTop = true }
     }
 
+    /** A bottom tab always opens that tab's first page, even from deep inside it (Liked Songs inside Library). */
     fun tab(route: String) {
         playerOpen = false
+        val start = nav.graph.startDestinationId
+        if (route == "home") { nav.popBackStack(start, inclusive = false); return }
         nav.navigate(route) {
-            popUpTo(nav.graph.startDestinationId) { saveState = true }
+            popUpTo(start) { inclusive = false }
             launchSingleTop = true
-            restoreState = true
         }
     }
 
     fun like(t: Track, liked: Boolean) {
+        likes[t.id] = liked
         graph.scope.launch {
             try {
                 graph.api.like(t.id, liked)
                 graph.libraryChanged()
+                graph.downloads.likesChanged()
                 graph.toast(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
-            } catch (e: ApiException) { graph.toast(e.message) }
+            } catch (e: ApiException) { likes[t.id] = !liked; graph.toast(e.message) }
         }
+    }
+
+    fun share(t: Track) {
+        val link = t.album?.takeIf { it.id > 0 }?.let { graph.api.url("album/${it.id}").toString() } ?: graph.api.url("").toString()
+        val text = listOf(t.title, artistLine(t)).filter { it.isNotBlank() }.joinToString(" by ") + "\n" + link
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        runCatching { activity.startActivity(Intent.createChooser(send, "Share song")) }
     }
 
     fun openWeb(path: String) {
@@ -214,7 +255,21 @@ private fun MainScaffold(activity: MainActivity) {
         }
     }
 
-    CompositionLocalProvider(LocalApp provides app) {
+    val settings by graph.settings.values.collectAsState()
+    val reduce = settings.reduceMotion
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    LaunchedEffect(app.drawerOpen) { if (app.drawerOpen) drawer.open() else drawer.close() }
+    LaunchedEffect(drawer.currentValue) { if (drawer.currentValue == DrawerValue.Closed) app.drawerOpen = false }
+    // Inner pages slide in a little from the right; tabs cross-fade. Short, so taps never feel slow.
+    val tabs = remember { TABS.map { it.route } }
+    fun isTab(route: String?) = route != null && tabs.any { route.startsWith(it) }
+
+    CompositionLocalProvider(LocalApp provides app, LocalReduceMotion provides reduce) {
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = drawer.isOpen,
+            drawerContent = { ProfileDrawer(app) },
+        ) {
         Box(Modifier.fillMaxSize().background(e.bg)) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -236,11 +291,24 @@ private fun MainScaffold(activity: MainActivity) {
                     }
                 },
             ) { pad ->
-                // Short fades: the library's default 700 ms transitions made every tap feel slow.
                 NavHost(
                     nav, startDestination = "home", modifier = Modifier.padding(pad),
-                    enterTransition = { fadeIn(tween(160)) }, exitTransition = { fadeOut(tween(120)) },
-                    popEnterTransition = { fadeIn(tween(160)) }, popExitTransition = { fadeOut(tween(120)) },
+                    enterTransition = {
+                        when {
+                            reduce -> EnterTransition.None
+                            isTab(targetState.destination.route) -> fadeIn(tween(150))
+                            else -> fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 }
+                        }
+                    },
+                    exitTransition = { if (reduce) ExitTransition.None else fadeOut(tween(120)) },
+                    popEnterTransition = { if (reduce) EnterTransition.None else fadeIn(tween(160)) },
+                    popExitTransition = {
+                        when {
+                            reduce -> ExitTransition.None
+                            isTab(initialState.destination.route) -> fadeOut(tween(120))
+                            else -> fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { it / 8 }
+                        }
+                    },
                 ) {
                     composable("home") { HomeScreen() }
                     composable("search") { SearchScreen() }
@@ -257,16 +325,72 @@ private fun MainScaffold(activity: MainActivity) {
                     composable("mix/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { MixScreen(it.arguments?.getString("id").orEmpty()) }
                     composable("account") { AccountScreen() }
                     composable("settings") { SettingsScreen() }
+                    composable("settings/{section}", arguments = listOf(navArgument("section") { type = NavType.StringType })) {
+                        SettingsSection(it.arguments?.getString("section").orEmpty())
+                    }
                     composable("stats") { StatsScreen() }
+                    composable("recent") { RecentsScreen() }
                 }
             }
-            AnimatedVisibility(app.playerOpen, enter = slideInVertically(tween(260)) { it }, exit = slideOutVertically(tween(220)) { it }) {
+            AnimatedVisibility(
+                app.playerOpen,
+                enter = if (reduce) fadeIn(tween(1)) else slideInVertically(tween(280)) { it } + fadeIn(tween(200)),
+                exit = if (reduce) fadeOut(tween(1)) else slideOutVertically(tween(240)) { it } + fadeOut(tween(240)),
+            ) {
                 NowPlaying(app)
             }
             TrackMenuSheet(app)
             PlaylistPicker(app)
+            CreditsDialog(app)
             UpdatePermission(app)
         }
+        }
+    }
+}
+
+/** The menu that slides in from the avatar: who you are, your stats, recents, downloads and settings. */
+@Composable
+private fun ProfileDrawer(app: AppUi) {
+    val e = LocalEcho.current
+    val user by app.graph.user.collectAsState()
+    fun go(route: String) { app.drawerOpen = false; app.go(route) }
+    ModalDrawerSheet(drawerContainerColor = e.panel, drawerContentColor = e.text, modifier = Modifier.width(310.dp)) {
+        Spacer(Modifier.statusBarsPadding().height(12.dp))
+        user?.let { u ->
+            Row(
+                Modifier.fillMaxWidth().clickable { go("account") }.padding(horizontal = 20.dp, vertical = 14.dp).testTag("drawer-profile"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(u.display_name.ifBlank { u.email }, 52)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("View profile", style = MaterialTheme.typography.bodySmall, color = e.muted)
+                }
+            }
+        }
+        HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 6.dp))
+        DrawerItem(Icons.Rounded.BarChart, "Listening stats") { go("stats") }
+        DrawerItem(Icons.Rounded.History, "Recents") { go("recent") }
+        DrawerItem(Icons.Rounded.DownloadForOffline, "Downloads") { app.drawerOpen = false; app.tab("downloads") }
+        DrawerItem(Icons.Rounded.Settings, "Settings and privacy", Modifier.testTag("drawer-settings")) { go("settings") }
+        Spacer(Modifier.weight(1f))
+        Text("Songs ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = e.muted,
+            modifier = Modifier.padding(20.dp).navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun DrawerItem(icon: ImageVector, text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val e = LocalEcho.current
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = e.text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(18.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = e.text)
     }
 }
 
@@ -292,6 +416,8 @@ private fun TopBar(app: AppUi) {
         route == "settings" -> "Settings"
         route == "account" -> "Account"
         route == "stats" -> "Your stats"
+        route == "recent" -> "Recents"
+        route.startsWith("settings/") -> SETTINGS_SECTIONS[back?.arguments?.getString("section")] ?: "Settings"
         else -> null
     }
     Row(
@@ -314,28 +440,9 @@ private fun TopBar(app: AppUi) {
 
 @Composable
 private fun AvatarMenu(app: AppUi) {
-    val e = LocalEcho.current
     val user by app.graph.user.collectAsState()
-    var open by remember { mutableStateOf(false) }
-    Box {
-        val initial = (user?.display_name?.ifBlank { null } ?: user?.email ?: "?").first().uppercase()
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(e.teal).clickable { open = true }.testTag("avatar"),
-            contentAlignment = Alignment.Center,
-        ) { Text(initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            user?.let { u ->
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleSmall)
-                    Text(u.email, style = MaterialTheme.typography.bodySmall, color = e.muted)
-                }
-                HorizontalDivider()
-            }
-            DropdownMenuItem(text = { Text("Account") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, onClick = { open = false; app.go("account") })
-            DropdownMenuItem(text = { Text("Your stats") }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { open = false; app.go("stats") })
-            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { open = false; app.go("settings") })
-        }
-    }
+    Avatar((user?.display_name?.ifBlank { null } ?: user?.email ?: "?"), 36,
+        Modifier.clip(CircleShape).clickable { app.drawerOpen = true }.testTag("avatar"))
 }
 
 @Composable
@@ -388,9 +495,10 @@ private fun MiniPlayer(app: AppUi) {
                     if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = { app.like(t, !t.liked) }) {
-                Icon(if (t.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (t.liked) "Unlike" else "Like",
-                    tint = if (t.liked) e.accent else Color.White)
+            val liked = app.liked(t)
+            IconButton(onClick = { app.like(t, !liked) }) {
+                Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
+                    tint = if (liked) e.accent else Color.White)
             }
             if (ui.buffering && ui.isActive && s.is_playing) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp) }
@@ -418,12 +526,15 @@ private fun TrackMenuSheet(app: AppUi) {
     val t = app.menuTrack ?: return
     val e = LocalEcho.current
     val saved by app.graph.downloads.songs.collectAsState()
+    val now by app.graph.nowPlaying.collectAsState()
     val s = saved[t.id]
+    val isCurrent = now.trackId == t.id
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(then: () -> Unit) {
         scope.launch { sheet.hide() }.invokeOnCompletion { app.menuTrack = null; then() }
     }
+    fun inPlayer(name: String) { app.playerOpen = true; app.playerSheet = name }
     ModalBottomSheet(onDismissRequest = { app.menuTrack = null }, sheetState = sheet, containerColor = e.panel) {
         Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 120, corner = 4.dp)
@@ -435,34 +546,78 @@ private fun TrackMenuSheet(app: AppUi) {
             }
         }
         HorizontalDivider(color = e.line)
-        Spacer(Modifier.height(6.dp))
-        val sync = app.sync
-        SheetItem(if (t.liked) "Remove from Liked Songs" else "Add to Liked Songs", if (t.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { close { app.like(t, !t.liked) } }
-        SheetItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { close { app.addToPlaylist = listOf(t) } }
-        SheetItem("Play next", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t), playNext = true) } }
-        SheetItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t)) } }
-        when {
-            s?.done == true -> SheetItem("Remove download", Icons.Rounded.Delete) { close { app.graph.downloads.remove(listOf(t.id)) } }
-            s?.pending == true -> SheetItem("Cancel download", Icons.Rounded.Delete) { close { app.graph.downloads.remove(listOf(t.id)) } }
-            else -> SheetItem("Download", Icons.Rounded.Download) { close { app.graph.downloads.download(listOf(t)) } }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+            val sync = app.sync
+            val liked = app.liked(t)
+            SheetItem(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                tint = if (liked) e.accent else null) { close { app.like(t, !liked) } }
+            SheetItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { close { app.addToPlaylist = listOf(t) } }
+            for (x in app.menuExtras) SheetItem(x.label, x.icon) { close { x.run() } }
+            SheetItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close { sync?.addToQueue(listOf(t), playNext = true) } }
+            SheetItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close { sync?.addToQueue(listOf(t)) } }
+            SheetItem("Go to queue", Icons.AutoMirrored.Rounded.List) { close { inPlayer("queue") } }
+            when {
+                s?.done == true -> SheetItem("Remove download", Icons.Rounded.DownloadDone, tint = e.accent) { close { app.graph.downloads.remove(listOf(t.id)) } }
+                s?.pending == true -> SheetItem("Cancel download", Icons.Rounded.Downloading) { close { app.graph.downloads.remove(listOf(t.id)) } }
+                else -> SheetItem("Download", Icons.Rounded.Download) { close { app.graph.downloads.download(listOf(t)) } }
+            }
+            SheetItem("Share", Icons.Rounded.Share) { close { app.share(t) } }
+            t.album?.takeIf { it.id > 0 }?.let { a -> SheetItem("Go to album", Icons.Rounded.Album) { close { app.go("album/${a.id}") } } }
+            val artists = t.artists.ifEmpty { listOfNotNull(t.artist) }.filter { it.id > 0 }
+            for (a in artists.take(3)) SheetItem("Go to ${a.name}", Icons.Rounded.Person) { close { app.go("artist/${a.id}") } }
+            if (isCurrent && t.has_lyrics) SheetItem("Lyrics", Icons.Rounded.Lyrics) { close { inPlayer("lyrics") } }
+            if (isCurrent) SheetItem("Sleep timer", Icons.Rounded.Bedtime) { close { inPlayer("sleep") } }
+            SheetItem("View song credits", Icons.Rounded.Info) { close { app.creditsTrack = t } }
+            Spacer(Modifier.height(20.dp))
         }
-        t.album?.takeIf { it.id > 0 }?.let { a -> SheetItem("Go to album", Icons.Rounded.Album) { close { app.go("album/${a.id}") } } }
-        val artists = t.artists.ifEmpty { listOfNotNull(t.artist) }.filter { it.id > 0 }
-        for (a in artists.take(3)) SheetItem("Go to ${a.name}", Icons.Rounded.Person) { close { app.go("artist/${a.id}") } }
-        for (x in app.menuExtras) SheetItem(x.label, x.icon) { close { x.run() } }
-        Spacer(Modifier.height(20.dp))
     }
+}
+
+/** "View song credits": who made the song and what the file is. */
+@Composable
+private fun CreditsDialog(app: AppUi) {
+    val t = app.creditsTrack ?: return
+    val e = LocalEcho.current
+    val info = rememberLoad("credits", t.id) { app.graph.api.trackInfo(t.id) }
+    AlertDialog(
+        onDismissRequest = { app.creditsTrack = null },
+        containerColor = e.panel,
+        title = { Text("Song credits") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val i = info.value
+                val rows = listOfNotNull(
+                    "Title" to t.title,
+                    artistLine(t).takeIf { it.isNotBlank() }?.let { "Artists" to it },
+                    t.album?.title?.takeIf { it.isNotBlank() }?.let { "Album" to it },
+                    t.year?.let { "Year" to it.toString() },
+                    t.genres.takeIf { it.isNotEmpty() }?.let { "Genre" to it.joinToString(", ") },
+                    i?.composer?.takeIf { it.isNotBlank() }?.let { "Written by" to it },
+                    i?.label?.takeIf { it.isNotBlank() }?.let { "Label" to it },
+                    "Length" to Fmt.duration(t.duration_ms),
+                    i?.codec?.let { c -> "File" to listOfNotNull(c.uppercase(), i.bitrate?.let { "${it / 1000} kbps" }, i.sample_rate?.let { "${it / 1000.0} kHz" }).joinToString(" • ") },
+                    i?.credit_text?.takeIf { it.isNotBlank() }?.let { "Credits" to it },
+                    i?.licence?.takeIf { it.isNotBlank() }?.let { "Licence" to it },
+                )
+                for ((k, v) in rows) {
+                    Text(k, style = MaterialTheme.typography.labelMedium, color = e.muted, modifier = Modifier.padding(top = 10.dp))
+                    Text(v, style = MaterialTheme.typography.bodyLarge, color = e.text)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { app.creditsTrack = null }) { Text("Done") } },
+    )
 }
 
 /** One row of a bottom sheet menu. */
 @Composable
-fun SheetItem(text: String, icon: ImageVector, onClick: () -> Unit) {
+fun SheetItem(text: String, icon: ImageVector, tint: Color? = null, onClick: () -> Unit) {
     val e = LocalEcho.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = e.muted, modifier = Modifier.size(24.dp))
+        Icon(icon, null, tint = tint ?: e.muted, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(18.dp))
         Text(text, style = MaterialTheme.typography.bodyLarge, color = e.text)
     }

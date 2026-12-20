@@ -1,5 +1,7 @@
 package com.abinaavk.songs.ui
 
+import android.content.ActivityNotFoundException
+import android.os.StatFs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,30 +23,57 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AllInclusive
-import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DataSaverOn
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.ScreenLockPortrait
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,22 +83,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.abinaavk.songs.BuildConfig
 import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.core.Fmt
+import com.abinaavk.songs.core.Session
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
+// ---------------------------------------------------------------------- building blocks
 @Composable
 private fun Page(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) { content() }
@@ -78,26 +115,43 @@ private fun Page(content: @Composable () -> Unit) {
 @Composable
 private fun Group(title: String) {
     val e = LocalEcho.current
-    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = e.text,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 4.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = e.text,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun Note(text: String) {
+    val e = LocalEcho.current
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Rounded.Info, null, tint = e.muted, modifier = Modifier.padding(top = 2.dp).size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = e.muted)
+    }
 }
 
 /** A settings row: icon, title with an explanation under it, and an optional control on the right. */
 @Composable
-private fun SettingRow(icon: ImageVector, title: String, hint: String? = null, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+private fun SettingRow(icon: ImageVector?, title: String, hint: String? = null, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val e = LocalEcho.current
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = e.muted, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(18.dp))
+        if (icon != null) {
+            Icon(icon, null, tint = e.muted, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(18.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = e.text)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.padding(top = 2.dp))
+            if (!hint.isNullOrBlank()) Text(hint, style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.padding(top = 2.dp))
         }
         if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
     }
+}
+
+@Composable
+private fun SwitchRow(icon: ImageVector?, title: String, hint: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    SettingRow(icon, title, hint, onClick = { onChange(!checked) }) { SongsSwitch(checked, onChange) }
 }
 
 @Composable
@@ -106,20 +160,72 @@ private fun SongsSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = e.mustard, checkedThumbColor = e.mustardInk))
 }
 
-// ---------------------------------------------------------------------- settings
+@Composable
+private fun RadioRow(title: String, hint: String?, selected: Boolean, onClick: () -> Unit) {
+    val e = LocalEcho.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = e.text)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = e.muted)
+        }
+        RadioButton(selected, onClick = onClick, colors = RadioButtonDefaults.colors(selectedColor = e.mustard))
+    }
+}
+
+/** A row in the Settings list that opens a page of its own. */
+@Composable
+private fun NavRow(icon: ImageVector, title: String, hint: String, onClick: () -> Unit) {
+    val e = LocalEcho.current
+    SettingRow(icon, title, hint, onClick = onClick) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = e.muted) }
+}
+
+@Composable
+fun Avatar(name: String, size: Int, modifier: Modifier = Modifier) {
+    val e = LocalEcho.current
+    Box(modifier.size(size.dp).clip(CircleShape).background(e.teal), contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.42f).sp)
+    }
+}
+
+/** One of the three switches at the top of Settings. */
+@Composable
+private fun QuickToggle(icon: ImageVector, title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val e = LocalEcho.current
+    Column(
+        modifier.pressable(onClick).clip(RoundedCornerShape(12.dp)).background(if (on) e.mustard.copy(alpha = 0.22f) else e.elev)
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = if (on) e.mustard else e.text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (on) "On" else "Off", style = MaterialTheme.typography.labelSmall, color = if (on) e.mustard else e.muted)
+    }
+}
+
+/** Titles of the pages under Settings, by route name. */
+val SETTINGS_SECTIONS = mapOf(
+    "display" to "Content and display",
+    "privacy" to "Privacy",
+    "playback" to "Playback",
+    "data" to "Data saving and offline",
+    "quality" to "Media quality",
+    "device" to "This phone",
+    "about" to "About",
+)
+
+// ---------------------------------------------------------------------- settings list
 @Composable
 fun SettingsScreen() {
     val app = LocalApp.current
     val graph = app.graph
     val e = LocalEcho.current
     val s by graph.settings.values.collectAsState()
-    val ui by graph.player.ui.collectAsState()
-    val up by graph.updater.state.collectAsState()
-    val cfg by graph.config.collectAsState()
-    val saved by graph.downloads.songs.collectAsState()
     val user by graph.user.collectAsState()
-    val scope = rememberCoroutineScope()
-    var renaming by remember { mutableStateOf(false) }
+    val ui by graph.player.ui.collectAsState()
     var signingOut by remember { mutableStateOf(false) }
     Page {
         user?.let { u ->
@@ -127,9 +233,7 @@ fun SettingsScreen() {
                 Modifier.fillMaxWidth().clickable { app.go("account") }.padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(e.teal), contentAlignment = Alignment.Center) {
-                    Text((u.display_name.ifBlank { u.email }).first().uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                }
+                Avatar(u.display_name.ifBlank { u.email }, 52)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = e.text,
@@ -139,52 +243,21 @@ fun SettingsScreen() {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = e.muted)
             }
         }
-        Group("Playback")
-        SettingRow(Icons.Rounded.AllInclusive, "Autoplay", "When the queue ends, keep playing similar songs", onClick = { graph.setAutoplay(!s.autoplay) }) {
-            SongsSwitch(s.autoplay) { graph.setAutoplay(it) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuickToggle(Icons.Rounded.DataSaverOn, "Data saver", s.dataSaver, Modifier.weight(1f)) { graph.settings.setDataSaver(!s.dataSaver) }
+            QuickToggle(Icons.Rounded.CloudOff, "Offline mode", s.offlineMode, Modifier.weight(1f).testTag("offline-toggle")) { graph.settings.setOfflineMode(!s.offlineMode) }
+            QuickToggle(Icons.Rounded.VisibilityOff, "Private", s.privateSession, Modifier.weight(1f)) { graph.settings.setPrivateSession(!s.privateSession) }
         }
-        if (cfg?.transcoding == true) {
-            SettingRow(Icons.Rounded.GraphicEq, "Streaming quality", "Lower quality uses less mobile data")
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 62.dp, end = 20.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((k, label) in listOf("auto" to "Auto", "high" to "High", "normal" to "Normal", "low" to "Low")) Pill(label, s.quality == k) { graph.settings.setQuality(k) }
-            }
-        } else SettingRow(Icons.Rounded.GraphicEq, "Streaming quality", "Original files, as they were uploaded")
-
-        Group("Downloads")
-        SettingRow(Icons.Rounded.SdStorage, "On this phone", "${Fmt.count(saved.values.count { it.done }, "song")} • ${Fmt.bytes(graph.downloads.totalBytes())}",
-            onClick = { app.tab("downloads") })
-        SettingRow(Icons.Rounded.Wifi, "Download on Wi-Fi only", "Waits for Wi-Fi before saving songs", onClick = { graph.settings.setWifiOnly(!s.wifiOnlyDownloads) }) {
-            SongsSwitch(s.wifiOnlyDownloads) { graph.settings.setWifiOnly(it) }
-        }
-
-        Group("Appearance")
-        SettingRow(Icons.Rounded.DarkMode, "Theme")
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 62.dp, end = 20.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((k, label) in listOf("system" to "Match phone", "light" to "Light", "dark" to "Dark")) Pill(label, s.theme == k) { graph.settings.setTheme(k) }
-        }
-
-        Group("This phone")
-        SettingRow(Icons.Rounded.PhoneAndroid, "Name on other devices", ui.deviceName.ifBlank { "This phone" }, onClick = { renaming = true })
-
-        Group("About")
-        SettingRow(Icons.Rounded.Info, "Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        if (graph.updater.supported) {
-            SettingRow(Icons.Rounded.SystemUpdate, "Check for updates", "Looks for a new version when the app opens", onClick = { graph.settings.setCheckUpdates(!s.checkUpdates) }) {
-                SongsSwitch(s.checkUpdates) { graph.settings.setCheckUpdates(it) }
-            }
-            Row(Modifier.padding(start = 62.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (up.available) Button(onClick = { graph.updater.install() }, enabled = !up.downloading,
-                    colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk)) {
-                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                    Text(if (up.downloading) "Downloading ${(up.progress * 100).toInt()}%" else "Update to ${up.release?.version_name}")
-                } else OutlinedButton(onClick = { scope.launch { graph.updater.check(manual = true) } }, enabled = !up.checking) {
-                    Text(if (up.checking) "Checking…" else "Check now", color = e.text)
-                }
-            }
-            if (up.downloading) LinearProgressIndicator(progress = { up.progress }, modifier = Modifier.padding(horizontal = 62.dp).fillMaxWidth(), color = e.mustard)
-        } else SettingRow(Icons.Rounded.SystemUpdate, "Updates", "Test build: install the release app to get updates")
-
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(8.dp))
+        NavRow(Icons.Rounded.AccountCircle, "Account", "Name, email, signed-in devices") { app.go("account") }
+        NavRow(Icons.Rounded.Brightness6, "Content and display", "Theme, animations, keep screen on") { app.go("settings/display") }
+        NavRow(Icons.Rounded.PrivacyTip, "Privacy", "Private session, your data") { app.go("settings/privacy") }
+        NavRow(Icons.Rounded.MusicNote, "Playback", "Fade between songs, autoplay, mono audio, equalizer") { app.go("settings/playback") }
+        NavRow(Icons.Rounded.Download, "Data saving and offline", "Data saver, offline mode, storage") { app.go("settings/data") }
+        NavRow(Icons.Rounded.GraphicEq, "Media quality", "Streaming and download quality") { app.go("settings/quality") }
+        NavRow(Icons.Rounded.Devices, "This phone", ui.deviceName.ifBlank { "Name on other devices" }) { app.go("settings/device") }
+        NavRow(Icons.Rounded.Info, "About", "Version ${BuildConfig.VERSION_NAME}, updates") { app.go("settings/about") }
+        Spacer(Modifier.height(28.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Button(
                 onClick = { signingOut = true },
@@ -192,6 +265,206 @@ fun SettingsScreen() {
                 modifier = Modifier.height(48.dp).testTag("sign-out"),
             ) { Text("Log out", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp)) }
         }
+    }
+    if (signingOut) AlertDialog(
+        onDismissRequest = { signingOut = false },
+        title = { Text("Log out of Songs?") },
+        text = { Text("Downloaded songs stay on this phone for when you sign back in.") },
+        confirmButton = { TextButton(onClick = { signingOut = false; graph.signOut() }) { Text("Log out") } },
+        dismissButton = { TextButton(onClick = { signingOut = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun SettingsSection(section: String) {
+    when (section) {
+        "display" -> DisplaySettings()
+        "privacy" -> PrivacySettings()
+        "playback" -> PlaybackSettings()
+        "data" -> DataSettings()
+        "quality" -> QualitySettings()
+        "device" -> DeviceSettings()
+        "about" -> AboutSettings()
+        else -> SettingsScreen()
+    }
+}
+
+@Composable
+private fun DisplaySettings() {
+    val graph = LocalApp.current.graph
+    val s by graph.settings.values.collectAsState()
+    Page {
+        Group("Theme")
+        for ((k, label) in listOf("system" to "Match phone", "light" to "Light", "dark" to "Dark")) RadioRow(label, null, s.theme == k) { graph.settings.setTheme(k) }
+        Group("Motion")
+        SwitchRow(Icons.Rounded.Animation, "Reduce animations", "Screens switch without sliding, and taps don't bounce", s.reduceMotion) { graph.settings.setReduceMotion(it) }
+        Group("Player")
+        SwitchRow(Icons.Rounded.ScreenLockPortrait, "Keep screen on", "While the full player is open, for reading lyrics", s.keepScreenOn) { graph.settings.setKeepScreenOn(it) }
+    }
+}
+
+@Composable
+private fun PrivacySettings() {
+    val app = LocalApp.current
+    val graph = app.graph
+    val s by graph.settings.values.collectAsState()
+    Page {
+        Group("Listening")
+        val left = (s.privateUntil - System.currentTimeMillis()).coerceAtLeast(0)
+        SwitchRow(Icons.Rounded.VisibilityOff, "Private session",
+            if (s.privateSession) "On for ${Fmt.longDuration(left)} more. Plays from this phone aren't added to your stats."
+            else "Plays from this phone aren't added to your stats. Ends by itself after 6 hours.",
+            s.privateSession) { graph.settings.setPrivateSession(it) }
+        NavRow(Icons.Rounded.BarChart, "Your stats", "What you've listened to most") { app.go("stats") }
+        Group("Your data")
+        SettingRow(Icons.Rounded.Language, "Export or delete your account", "On the Songs website, in Account", onClick = { app.openWeb("account") })
+    }
+}
+
+@Composable
+private fun PlaybackSettings() {
+    val app = LocalApp.current
+    val graph = app.graph
+    val ctx = LocalContext.current
+    val s by graph.settings.values.collectAsState()
+    var fade by remember(s.fadeSeconds) { mutableFloatStateOf(s.fadeSeconds.toFloat()) }
+    val e = LocalEcho.current
+    Page {
+        Group("Song transitions")
+        SettingRow(Icons.Rounded.Tune, "Fade between songs", if (fade < 1f) "Off" else "Each song fades out at the end and the next fades in, over ${fade.toInt()} s")
+        Row(Modifier.padding(start = 62.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("0 s", style = MaterialTheme.typography.bodySmall, color = e.muted)
+            Slider(fade, { fade = it }, valueRange = 0f..12f, steps = 11, onValueChangeFinished = { graph.settings.setFadeSeconds(fade.toInt()) },
+                colors = SliderDefaults.colors(thumbColor = e.mustard, activeTrackColor = e.mustard), modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            Text("12 s", style = MaterialTheme.typography.bodySmall, color = e.muted)
+        }
+        SwitchRow(Icons.Rounded.Speed, "Skip silence", "Skips quiet gaps inside and between songs", s.skipSilence) { graph.settings.setSkipSilence(it) }
+        Group("Listening")
+        SwitchRow(Icons.Rounded.AllInclusive, "Autoplay", "When the queue ends, keep playing similar songs", s.autoplay) { graph.setAutoplay(it) }
+        SwitchRow(Icons.Rounded.Hearing, "Mono audio", "Both ears hear the same sound. Starts with the next song.", s.monoAudio) { graph.settings.setMonoAudio(it) }
+        SettingRow(Icons.Rounded.Equalizer, "Equalizer", "Opens your phone's sound settings", onClick = {
+            try { ctx.startActivity(graph.player.equalizerIntent()) } catch (_: ActivityNotFoundException) { graph.toast("This phone has no equalizer app.") }
+        })
+    }
+}
+
+@Composable
+private fun QualitySettings() {
+    val graph = LocalApp.current.graph
+    val s by graph.settings.values.collectAsState()
+    val cfg by graph.config.collectAsState()
+    val converts = cfg?.transcoding == true
+    val labels = listOf("high" to ("High" to "Best sound"), "normal" to ("Normal" to "Good sound, less data"), "low" to ("Low" to "Uses the least data"))
+    Page {
+        if (!converts) Note("Your Songs server plays the original files, so these choices take effect once audio conversion is turned on in Admin > Settings on the website.")
+        if (s.dataSaver) Note("Data saver is on, so songs stream at Low quality.")
+        Group("Streaming on Wi-Fi")
+        for ((k, l) in labels) RadioRow(l.first, l.second, s.wifiQuality == k) { graph.settings.setWifiQuality(k) }
+        Group("Streaming on mobile data")
+        for ((k, l) in labels) RadioRow(l.first, l.second, s.cellQuality == k) { graph.settings.setCellQuality(k) }
+        Group("Downloads")
+        for ((k, l) in labels.take(2)) RadioRow(l.first, l.second, s.downloadQuality == k) { graph.settings.setDownloadQuality(k) }
+        Note("New downloads use this quality. Songs already downloaded keep theirs.")
+    }
+}
+
+private data class Storage(val total: Long, val free: Long, val downloads: Long, val covers: Long) {
+    val other: Long get() = (total - free - downloads - covers).coerceAtLeast(0)
+}
+
+@OptIn(ExperimentalCoilApi::class)
+@Composable
+private fun DataSettings() {
+    val app = LocalApp.current
+    val graph = app.graph
+    val ctx = LocalContext.current
+    val e = LocalEcho.current
+    val s by graph.settings.values.collectAsState()
+    val saved by graph.downloads.songs.collectAsState()
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    var storage by remember { mutableStateOf<Storage?>(null) }
+    LaunchedEffect(tick, saved.size) {
+        storage = withContext(Dispatchers.IO) {
+            runCatching {
+                val st = StatFs(ctx.filesDir.path)
+                val covers = File(ctx.cacheDir, "covers").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                Storage(st.totalBytes, st.availableBytes, graph.downloads.totalBytes(), covers)
+            }.getOrNull()
+        }
+    }
+    var removing by remember { mutableStateOf(false) }
+    var coverMb by remember(s.coverCacheMb) { mutableFloatStateOf(s.coverCacheMb.toFloat()) }
+    val otherColor = Color(0xFF6C8EBF)
+    Page {
+        Group("Data saver")
+        SwitchRow(Icons.Rounded.DataSaverOn, "Data saver", "Streams at the lowest quality and downloads at Normal", s.dataSaver) { graph.settings.setDataSaver(it) }
+        Group("Offline")
+        SwitchRow(Icons.Rounded.CloudOff, "Offline mode", "Plays only downloaded songs, even with a connection", s.offlineMode) { graph.settings.setOfflineMode(it) }
+        Group("Downloads")
+        SwitchRow(Icons.Rounded.SignalCellularAlt, "Download over mobile data", "When off, downloads wait for Wi-Fi", !s.wifiOnlyDownloads) { graph.settings.setWifiOnly(!it) }
+        Group("Storage")
+        storage?.let { st ->
+            val total = st.total.coerceAtLeast(1).toFloat()
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(e.elev2)) {
+                for ((bytes, color) in listOf(st.other to otherColor, st.downloads to e.mustard, st.covers to e.teal)) {
+                    val f = bytes / total
+                    if (f > 0.002f) Box(Modifier.fillMaxHeight().weight(f).background(color))
+                }
+                val freeF = st.free / total
+                if (freeF > 0.002f) Spacer(Modifier.weight(freeF))
+            }
+            for ((label, bytes, color) in listOf(
+                Triple("Other apps", st.other, otherColor), Triple("Songs downloads", st.downloads, e.mustard),
+                Triple("Saved covers", st.covers, e.teal), Triple("Free", st.free, e.elev2),
+            )) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                    Spacer(Modifier.width(10.dp))
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = e.text, modifier = Modifier.weight(1f))
+                    Text(Fmt.bytes(bytes), style = MaterialTheme.typography.bodyMedium, color = e.muted)
+                }
+            }
+        }
+        SettingRow(Icons.Rounded.Delete, "Remove all downloads", "${Fmt.count(saved.values.count { it.done }, "song")} on this phone") {
+            OutlinedButton(onClick = { removing = true }, enabled = saved.isNotEmpty()) { Text("Remove", color = e.text) }
+        }
+        SettingRow(Icons.Rounded.Image, "Space for saved covers", "Up to ${Fmt.bytes(coverMb.toLong() * 1024 * 1024)}. Takes effect next time Songs opens.")
+        Slider(coverMb, { coverMb = it }, valueRange = 50f..2000f, onValueChangeFinished = { graph.settings.setCoverCacheMb(coverMb.toInt()) },
+            colors = SliderDefaults.colors(thumbColor = e.mustard, activeTrackColor = e.mustard), modifier = Modifier.padding(start = 62.dp, end = 20.dp))
+        SettingRow(Icons.Rounded.Image, "Clear saved covers", "Frees space. Covers load again when needed, and downloads stay.") {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { ctx.imageLoader.diskCache?.clear() }
+                    ctx.imageLoader.memoryCache?.clear()
+                    graph.toast("Saved covers cleared")
+                    tick++
+                }
+            }) { Text("Clear", color = e.text) }
+        }
+    }
+    if (removing) AlertDialog(
+        onDismissRequest = { removing = false },
+        title = { Text("Remove all downloads?") },
+        text = { Text("Every downloaded song is deleted from this phone. They stay in your library to stream or download again.") },
+        confirmButton = { TextButton(onClick = { removing = false; graph.downloads.removeAll(); tick++ }) { Text("Remove all") } },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DeviceSettings() {
+    val graph = LocalApp.current.graph
+    val ctx = LocalContext.current
+    val ui by graph.player.ui.collectAsState()
+    var renaming by remember { mutableStateOf(false) }
+    Page {
+        Group("This phone")
+        SettingRow(Icons.Rounded.PhoneAndroid, "Name on other devices", ui.deviceName.ifBlank { "This phone" }, onClick = { renaming = true })
+        SettingRow(Icons.Rounded.Equalizer, "Equalizer", "Opens your phone's sound settings", onClick = {
+            try { ctx.startActivity(graph.player.equalizerIntent()) } catch (_: ActivityNotFoundException) { graph.toast("This phone has no equalizer app.") }
+        })
+        Note("Songs plays on any device signed in to your account. Pick one with the devices button in the player.")
     }
     if (renaming) {
         var name by remember { mutableStateOf(ui.deviceName) }
@@ -203,15 +476,38 @@ fun SettingsScreen() {
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
     }
-    if (signingOut) AlertDialog(
-        onDismissRequest = { signingOut = false },
-        title = { Text("Log out of Songs?") },
-        text = { Text("Downloaded songs stay on this phone for when you sign back in.") },
-        confirmButton = { TextButton(onClick = { signingOut = false; graph.signOut() }) { Text("Log out") } },
-        dismissButton = { TextButton(onClick = { signingOut = false }) { Text("Cancel") } },
-    )
 }
 
+@Composable
+private fun AboutSettings() {
+    val app = LocalApp.current
+    val graph = app.graph
+    val e = LocalEcho.current
+    val s by graph.settings.values.collectAsState()
+    val up by graph.updater.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    Page {
+        SettingRow(Icons.Rounded.Info, "Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        if (graph.updater.supported) {
+            SwitchRow(Icons.Rounded.SystemUpdate, "Check for updates", "Looks for a new version when the app opens", s.checkUpdates) { graph.settings.setCheckUpdates(it) }
+            Row(Modifier.padding(start = 62.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (up.available) Button(onClick = { graph.updater.install() }, enabled = !up.downloading,
+                    colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk)) {
+                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                    Text(if (up.downloading) "Downloading ${(up.progress * 100).toInt()}%" else "Update to ${up.release?.version_name}")
+                } else OutlinedButton(onClick = { scope.launch { graph.updater.check(manual = true) } }, enabled = !up.checking) {
+                    Text(if (up.checking) "Checking…" else "Check now", color = e.text)
+                }
+            }
+            if (up.downloading) LinearProgressIndicator(progress = { up.progress }, modifier = Modifier.padding(horizontal = 62.dp).fillMaxWidth(), color = e.mustard)
+            up.release?.takeIf { it.notes.isNotBlank() }?.let { r ->
+                SettingRow(Icons.Rounded.NewReleases, if (up.available) "New in ${r.version_name}" else "What's new", r.notes)
+            }
+        } else SettingRow(Icons.Rounded.SystemUpdate, "Updates", "Test build: install the release app to get updates")
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = e.line)
+        SettingRow(Icons.Rounded.Language, "Songs on the web", graph.api.url("").toString().removeSuffix("/"), onClick = { app.openWeb("") })
+    }
+}
 
 // ---------------------------------------------------------------------- account
 @Composable
@@ -223,25 +519,65 @@ fun AccountScreen() {
     val u = user ?: return
     val sessions = rememberLoad("sessions") { graph.api.sessions() }
     var name by remember(u.id) { mutableStateOf(u.display_name) }
+    var editing by remember { mutableStateOf(false) }
+    var ending by remember { mutableStateOf<Session?>(null) }
     val scope = rememberCoroutineScope()
     Page {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Text(u.email, color = e.muted, style = MaterialTheme.typography.bodyMedium)
-            Text(if (u.google_linked) "Signs in with Google" else "Signs in with email and password", color = e.muted, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(name, { name = it.take(60) }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Button(enabled = name.isNotBlank() && name != u.display_name, colors = ButtonDefaults.buttonColors(containerColor = e.mustard, contentColor = e.mustardInk), onClick = {
-                scope.launch { try { graph.api.updateProfile(name.trim()); graph.refreshMe(); graph.toast("Saved") } catch (ex: ApiException) { graph.toast(ex.message) } }
-            }) { Text("Save") }
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(u.display_name.ifBlank { u.email }, 96)
+            Spacer(Modifier.height(12.dp))
+            Text(u.display_name.ifBlank { u.email }, style = MaterialTheme.typography.headlineSmall, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (u.isAdmin) Text("Admin", style = MaterialTheme.typography.labelMedium, color = e.mustard)
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { editing = true }) { Text("Edit name", color = e.text) }
         }
+        Group("Account details")
+        SettingRow(Icons.Rounded.Email, "Email", u.email)
+        SettingRow(Icons.Rounded.Lock, "Sign-in", when {
+            u.google_linked && u.has_password -> "Google, or email and password"
+            u.google_linked -> "Google"
+            else -> "Email and password"
+        })
+        SettingRow(Icons.Rounded.Language, "Account on the website", "Password, export your data, delete your account", onClick = { app.openWeb("account") })
         Group("Signed in on")
         when (val st = sessions.state) {
-            is Load.Ok -> for (s in st.value) SettingRow(Icons.Rounded.PhoneAndroid, (s.device_name ?: "Device") + if (s.current) " (this phone)" else "",
-                if (s.last_seen > 0) "Last used " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date((s.last_seen * 1000).toLong())) else null)
+            is Load.Ok -> for (ss in st.value) {
+                val label = (ss.device_name ?: "Device") + if (ss.current) " (this phone)" else ""
+                val seen = if (ss.last_seen > 0) "Last used " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date((ss.last_seen * 1000).toLong())) else null
+                if (ss.current) SettingRow(Icons.Rounded.PhoneAndroid, label, seen)
+                else SettingRow(Icons.Rounded.Devices, label, seen) { TextButton(onClick = { ending = ss }) { Text("Sign out", color = e.accent) } }
+            }
             is Load.Err -> SettingRow(Icons.Rounded.Info, "Couldn't load", st.message)
             Load.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
         }
+    }
+    if (editing) AlertDialog(
+        onDismissRequest = { editing = false },
+        title = { Text("Your name") },
+        text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Display name") }) },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && name.trim() != u.display_name, onClick = {
+                editing = false
+                scope.launch { try { graph.api.updateProfile(name.trim()); graph.refreshMe(); graph.toast("Saved") } catch (ex: ApiException) { graph.toast(ex.message) } }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+    )
+    ending?.let { ss ->
+        AlertDialog(
+            onDismissRequest = { ending = null },
+            title = { Text("Sign out ${ss.device_name ?: "this device"}?") },
+            text = { Text("It will need to sign in again to use Songs.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ending = null
+                    scope.launch {
+                        try { graph.api.endSession(ss.id); graph.toast("Signed out"); sessions.reload() } catch (ex: ApiException) { graph.toast(ex.message) }
+                    }
+                }) { Text("Sign out") }
+            },
+            dismissButton = { TextButton(onClick = { ending = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -290,7 +626,7 @@ private fun TopList(title: String, items: List<JsonObject>) {
     val e = LocalEcho.current
     SectionTitle(title)
     items.take(10).forEachIndexed { i, o ->
-        fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+        fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         val name = str("title") ?: str("name") ?: str("genre") ?: "?"
         val sub = (o["artist"] as? JsonObject)?.get("name")?.let { (it as? JsonPrimitive)?.contentOrNull } ?: str("artist")
         val ms = (o["ms"] as? JsonPrimitive)?.longOrNull
@@ -299,9 +635,29 @@ private fun TopList(title: String, items: List<JsonObject>) {
             Text("${i + 1}", color = e.muted, modifier = Modifier.width(28.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val line = listOfNotNull(sub, plays?.let { Fmt.count(it.toInt(), "play") }, ms?.let { Fmt.longDuration(it) }).joinToString(" • ")
-                Text(line, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Songs without an artist used to show a stray " • 3 plays"; blank parts are left out now.
+                val line = listOfNotNull(sub?.takeIf { it.isNotBlank() }, plays?.let { Fmt.count(it.toInt(), "play") }, ms?.let { Fmt.longDuration(it) })
+                    .joinToString(" • ")
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------- recents
+/** Songs played lately, from Home's "Recently played" shelf. */
+@Composable
+fun RecentsScreen() {
+    val app = LocalApp.current
+    val l = rememberLoad("recents") {
+        val shelves = app.graph.api.home().shelves.filter { it.kind == "tracks" }
+        (shelves.firstOrNull { it.id.contains("recent", ignoreCase = true) || it.title.contains("recent", ignoreCase = true) } ?: shelves.firstOrNull())?.tracks().orEmpty()
+    }
+    LoadBox(l) { tracks ->
+        if (tracks.isEmpty()) EmptyState(Icons.Rounded.MusicNote, "Nothing played yet", "Songs you play show up here.")
+        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            tracks.forEachIndexed { i, t -> TrackRow(t, onClick = { app.sync?.playTracks(tracks, i) }) }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

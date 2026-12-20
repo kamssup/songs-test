@@ -28,6 +28,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -62,11 +67,48 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     /** Every saved or saving song by id. */
     val songs: StateFlow<Map<Long, SavedSong>> = _songs.asStateFlow()
 
+    /** Newer song details than the ones saved with each download (a song renamed on the server, say). */
+    private var fresh: Map<Long, Track> = runCatching {
+        graph.prefs.get(KEY_FRESH)?.let { SongsJson.decodeFromString(MapSerializer(Long.serializer(), Track.serializer()), it) }
+    }.getOrNull() ?: emptyMap()
+    private var namesChecked = false
+
     init {
         graph.scope.launch {
             manager.resumeDownloads()
             refresh()
+            delay(4000)
+            refreshDetails()
+            syncAuto()
+        }
+        // New songs in an auto-downloaded playlist download soon after the library changes.
+        graph.scope.launch {
+            graph.libraryVersion.drop(1).collectLatest { delay(3000); syncAuto() }
+        }
+        graph.scope.launch {
             graph.settings.values.collect { manager.requirements = requirementsFor(it.wifiOnlyDownloads) }
+        }
+    }
+
+    /**
+     * Fetches the current title, artist and cover of every downloaded song, once per app run. A download keeps the
+     * details it had when it was saved, so a song tidied up later (a raw file name turned into a clean title)
+     * would otherwise keep its old name here.
+     */
+    fun refreshDetails(force: Boolean = false) {
+        if ((namesChecked && !force) || !graph.online.value || graph.user.value == null) return
+        namesChecked = true
+        val ids = _songs.value.keys.toList()
+        if (ids.isEmpty()) return
+        graph.scope.launch {
+            val out = HashMap(fresh)
+            for (id in ids.take(500)) {
+                runCatching { graph.api.track(id) }.getOrNull()?.let { out[id] = it }
+            }
+            out.keys.retainAll(ids.toSet())
+            fresh = out
+            graph.prefs.put(KEY_FRESH, SongsJson.encodeToString(MapSerializer(Long.serializer(), Track.serializer()), out))
+            refresh()
         }
     }
 
@@ -81,7 +123,7 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
                 while (c.moveToNext()) {
                     val d = c.download
                     val t = runCatching { SongsJson.decodeFromString(Track.serializer(), String(d.request.data, Charsets.UTF_8)) }.getOrNull() ?: continue
-                    out[t.id] = SavedSong(t, d.state, d.bytesDownloaded, d.percentDownloaded, d.updateTimeMs)
+                    out[t.id] = SavedSong(fresh[t.id]?.let { f -> f.copy(entry_id = null) } ?: t, d.state, d.bytesDownloaded, d.percentDownloaded, d.updateTimeMs)
                 }
             }
         }
@@ -90,8 +132,44 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
 
     fun totalBytes(): Long = runCatching { cache.cacheSpace }.getOrDefault(0)
 
-    fun download(tracks: List<Track>) {
-        val q = graph.player.quality().let { if (it == "low") "normal" else it }
+    // ------------------------------------------------------------------ auto-download
+    private val _auto = MutableStateFlow(graph.prefs.get(KEY_AUTO)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet())
+    /** Playlists that download their songs by themselves: "liked" or "playlist:<id>". */
+    val auto: StateFlow<Set<String>> = _auto.asStateFlow()
+
+    /** Turns auto-download on or off for a playlist ([key] is "liked" or "playlist:<id>"). On downloads its songs now. */
+    fun setAuto(key: String, on: Boolean, tracks: List<Track> = emptyList()) {
+        val next = if (on) _auto.value + key else _auto.value - key
+        _auto.value = next
+        graph.prefs.put(KEY_AUTO, next.joinToString(","))
+        if (on) { if (tracks.isNotEmpty()) download(tracks) else syncAuto() }
+    }
+
+    fun likesChanged() { if ("liked" in _auto.value) graph.scope.launch { delay(1500); syncAuto() } }
+
+    /** Downloads songs that were added to auto-download playlists since they were last checked. */
+    fun syncAuto() {
+        val keys = _auto.value
+        if (keys.isEmpty() || !graph.online.value || graph.user.value == null) return
+        graph.scope.launch {
+            val want = LinkedHashMap<Long, Track>()
+            for (k in keys) {
+                val list = runCatching {
+                    when {
+                        k == "liked" -> graph.api.tracks(limit = 500, liked = true).items
+                        k.startsWith("playlist:") -> graph.api.playlist(k.removePrefix("playlist:").toLong()).tracks
+                        else -> emptyList()
+                    }
+                }.getOrNull() ?: continue
+                for (t in list) want[t.id] = t
+            }
+            val missing = want.values.filter { t -> _songs.value[t.id]?.let { it.done || it.pending } != true }
+            if (missing.isNotEmpty()) download(missing, quiet = true)
+        }
+    }
+
+    fun download(tracks: List<Track>, quiet: Boolean = false) {
+        val q = graph.settings.current.let { if (it.dataSaver) "normal" else it.downloadQuality }
         var added = 0
         for (t in tracks) {
             if (_songs.value[t.id]?.let { it.done || it.pending } == true) continue
@@ -106,7 +184,7 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
                 app.imageLoader.enqueue(ImageRequest.Builder(app).data(url).memoryCachePolicy(CachePolicy.DISABLED).build())
             }
         }
-        if (added > 0) graph.toast(if (added == 1) "Downloading" else "Downloading $added songs")
+        if (added > 0 && !quiet) graph.toast(if (added == 1) "Downloading" else "Downloading $added songs")
     }
 
     fun remove(trackIds: Collection<Long>) {
@@ -116,6 +194,11 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     fun removeAll() = DownloadService.sendRemoveAllDownloads(app, SongsDownloadService::class.java, false)
 
     private fun id(trackId: Long) = "track-$trackId"
+
+    companion object {
+        private const val KEY_FRESH = "downloads.fresh"
+        private const val KEY_AUTO = "downloads.auto"
+    }
 }
 
 /** Runs downloads in the background with a progress notification. */

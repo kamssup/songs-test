@@ -1,6 +1,16 @@
 package com.abinaavk.songs.playback
 
 import android.content.Intent
+import android.media.audiofx.AudioEffect
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import kotlinx.coroutines.delay
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -39,7 +49,19 @@ import kotlinx.coroutines.launch
 class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     private val upstream = OkHttpDataSource.Factory(graph.http)
 
-    val exo: ExoPlayer = ExoPlayer.Builder(app)
+    /**
+     * Mixes left and right into both ears when Mono audio is on. A new setting applies from the next song
+     * (the audio pipeline picks up the mix when it is set up for a song).
+     */
+    private val mixer = ChannelMixingAudioProcessor().also { applyMono(it, graph.settings.current.monoAudio) }
+
+    /** An audio-only player (no video or text renderers), with the mono mixer in its audio chain. */
+    private val renderers = RenderersFactory { handler, _, audioListener, _, _ ->
+        val sink = DefaultAudioSink.Builder(app).setAudioProcessors(arrayOf<AudioProcessor>(mixer)).build()
+        arrayOf<Renderer>(MediaCodecAudioRenderer(app, MediaCodecSelector.DEFAULT, handler, audioListener, sink))
+    }
+
+    val exo: ExoPlayer = ExoPlayer.Builder(app, renderers)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 // Downloaded songs play from the download cache; everything else streams (and is not cached).
@@ -66,9 +88,42 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     val ui: StateFlow<SyncUi> = _ui.asStateFlow()
     private var jobs: List<Job> = emptyList()
 
+    init {
+        exo.skipSilenceEnabled = graph.settings.current.skipSilence
+        graph.scope.launch {
+            graph.settings.values.collect { v ->
+                if (exo.skipSilenceEnabled != v.skipSilence) exo.skipSilenceEnabled = v.skipSilence
+                applyMono(mixer, v.monoAudio)
+            }
+        }
+        // Fade between songs: the volume rises over the first seconds of a song and falls over its last ones.
+        graph.scope.launch {
+            while (true) {
+                val sec = graph.settings.current.fadeSeconds
+                val f = if (sec <= 0 || engine.track == null) 1f else {
+                    val fadeMs = sec * 1000f
+                    val pos = exo.currentPosition.toFloat()
+                    val dur = exo.duration.takeIf { it > 0 }?.toFloat()
+                    val inF = (pos / fadeMs).coerceIn(0f, 1f)
+                    val outF = if (dur == null) 1f else ((dur - pos) / fadeMs).coerceIn(0f, 1f)
+                    maxOf(0.08f, minOf(inF, outF))
+                }
+                engine.fade = f
+                delay(if (sec > 0 && exo.isPlaying) 80 else 500)
+            }
+        }
+    }
+
+    /** Opens the phone's equalizer for this player's sound, if the phone has one. */
+    fun equalizerIntent(): Intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
+        .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, exo.audioSessionId)
+        .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, app.packageName)
+        .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+
     fun start() {
         if (sync != null) return
-        val s = PlayerSync(graph.api, engine, graph.scope, graph.prefs, graph.downloads, deviceName(), deviceType())
+        val s = PlayerSync(graph.api, engine, graph.scope, graph.prefs, graph.downloads, deviceName(), deviceType(),
+            recordPlays = { !graph.settings.current.privateSession })
         engine.events = s
         sync = s
         jobs = listOf(
@@ -96,10 +151,10 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     }
 
     fun quality(): String {
-        val q = graph.settings.current.quality
-        if (q != "auto") return q
+        val s = graph.settings.current
+        if (s.dataSaver) return "low"
         val cm = app.getSystemService<ConnectivityManager>()
-        return if (cm?.isActiveNetworkMetered == true) "normal" else "high"
+        return if (cm?.isActiveNetworkMetered == true) s.cellQuality else s.wifiQuality
     }
 
     private fun mediaItem(track: Track, qid: String?): MediaItem {
@@ -141,6 +196,15 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
             app.resources.configuration.screenLayout and Configuration.SCREENLAYOUT_SIZE_MASK >= Configuration.SCREENLAYOUT_SIZE_LARGE) "tablet" else "phone"
 
     companion object {
+        private val STEREO = ChannelMixingMatrix.create(2, 2)
+        private val MONO_OF_STEREO = ChannelMixingMatrix(2, 2, floatArrayOf(0.5f, 0.5f, 0.5f, 0.5f))
+        private val ONE = ChannelMixingMatrix.create(1, 1)
+
+        private fun applyMono(mixer: ChannelMixingAudioProcessor, mono: Boolean) {
+            mixer.putChannelMixingMatrix(ONE)
+            mixer.putChannelMixingMatrix(if (mono) MONO_OF_STEREO else STEREO)
+        }
+
         /** The cache key of a song, the same for every quality, so a download serves any stream URL. */
         fun cacheKey(trackId: Long) = "track-$trackId"
     }
@@ -202,7 +266,12 @@ class ExoEngine(
         player.clearMediaItems()
     }
 
-    override fun setVolume(volume: Float) { player.volume = volume.coerceIn(0f, 1f) }
+    private var baseVolume = 1f
+    /** The fade-between-songs factor, set by [PlayerHolder]. */
+    var fade: Float = 1f
+        set(v) { if (field != v) { field = v; player.volume = baseVolume * v } }
+
+    override fun setVolume(volume: Float) { baseVolume = volume.coerceIn(0f, 1f); player.volume = baseVolume * fade }
 
     override fun upcomingChanged() {
         if (track == null || player.mediaItemCount == 0) return

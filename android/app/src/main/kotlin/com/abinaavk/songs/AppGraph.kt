@@ -19,6 +19,7 @@ import com.abinaavk.songs.download.Downloads
 import com.abinaavk.songs.playback.PlayerHolder
 import com.abinaavk.songs.update.Updater
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -85,8 +86,12 @@ class AppGraph(val app: SongsApp) {
     private val _config = MutableStateFlow<AuthConfig?>(null)
     val config: StateFlow<AuthConfig?> = _config.asStateFlow()
 
-    private val _online = MutableStateFlow(true)
-    val online: StateFlow<Boolean> = _online.asStateFlow()
+    private val _network = MutableStateFlow(true)
+    /** Whether the phone has a connection. */
+    val network: StateFlow<Boolean> = _network.asStateFlow()
+    /** Whether songs can stream: a connection, and offline mode off. Rows gray out songs that can't play. */
+    val online: StateFlow<Boolean> = combine(_network, settings.values.map { it.offlineMode }) { net, off -> net && !off }
+        .stateIn(scope, SharingStarted.Eagerly, true)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -203,17 +208,17 @@ class AppGraph(val app: SongsApp) {
 
     private fun watchNetwork() {
         val cm = app.getSystemService<ConnectivityManager>() ?: return
-        _online.value = cm.activeNetwork != null
+        _network.value = cm.activeNetwork != null
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     scope.launch {
-                        _online.value = true
+                        _network.value = true
                         player.sync?.onNetworkAvailable()
                     }
                 }
                 override fun onLost(network: Network) {
-                    scope.launch { _online.value = cm.activeNetwork != null }
+                    scope.launch { _network.value = cm.activeNetwork != null }
                 }
             })
         }

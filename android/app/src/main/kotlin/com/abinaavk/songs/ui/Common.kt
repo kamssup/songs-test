@@ -2,6 +2,19 @@ package com.abinaavk.songs.ui
 
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,6 +38,8 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -168,15 +183,59 @@ fun Cover(coverId: Long?, key: String, modifier: Modifier = Modifier, size: Int 
     val request = remember(coverId, size) {
         graph.api.coverUrl(coverId, size)?.let { ImageRequest.Builder(ctx).data(it).size(size).crossfade(120).build() }
     }
-    val brush = remember(key) { val c = hashColor(key); Brush.linearGradient(listOf(lerp(c, Color.White, 0.12f), lerp(c, Color.Black, 0.25f))) }
-    Box(modifier.clip(RoundedCornerShape(corner)).background(brush), contentAlignment = Alignment.Center) {
-        if (label != null && label.isNotBlank()) {
-            Text(label.trim().take(1).uppercase(), color = Color(0xE6FFFFFF), fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        } else {
-            Icon(Icons.Rounded.MusicNote, null, tint = Color(0xB3FFFFFF), modifier = Modifier.fillMaxSize(0.38f))
-        }
+    Box(modifier.clip(RoundedCornerShape(corner)), contentAlignment = Alignment.Center) {
+        GeneratedArt(key, label, Modifier.fillMaxSize())
         if (request != null) AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
+}
+
+/**
+ * Art for a song or playlist without a cover: a two-colour gradient picked from its name, with the rings of a
+ * record in one corner and a note (or the playlist's first letter) in the middle. Every song gets its own colours,
+ * so a list of songs without covers still reads as different songs.
+ */
+@Composable
+fun GeneratedArt(key: String, label: String? = null, modifier: Modifier = Modifier) {
+    val (a, b) = remember(key) {
+        val c = hashColor(key)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+        val shifted = Color.hsv((hsv[0] + 38f) % 360f, (hsv[1] * 0.9f).coerceIn(0.35f, 0.85f), (hsv[2] * 0.62f).coerceIn(0.22f, 0.6f))
+        lerp(c, Color.White, 0.06f) to shifted
+    }
+    Box(modifier.background(Brush.linearGradient(listOf(a, b))).drawBehind {
+        val cx = size.width * 0.86f
+        val cy = size.height * 0.88f
+        val r = size.minDimension
+        for ((i, f) in listOf(0.62f, 0.47f, 0.32f).withIndex()) {
+            drawCircle(Color.White.copy(alpha = 0.07f + i * 0.02f), radius = r * f, center = androidx.compose.ui.geometry.Offset(cx, cy),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.035f))
+        }
+    }, contentAlignment = Alignment.Center) {
+        if (label != null && label.isNotBlank()) {
+            Text(label.trim().take(1).uppercase(), color = Color(0xF2FFFFFF), fontWeight = FontWeight.Bold, fontSize = 24.sp)
+        } else {
+            Icon(Icons.Rounded.MusicNote, null, tint = Color(0xD9FFFFFF), modifier = Modifier.fillMaxSize(0.36f))
+        }
+    }
+}
+
+/** Whether to keep motion to a minimum (Settings > Content and display). */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
+/** A click that also shrinks the item a little while it is pressed, so taps feel physical. */
+fun Modifier.pressable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null, scaleTo: Float = 0.96f): Modifier = composed {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val reduce = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
+    val scale by animateFloatAsState(if (pressed && !reduce) scaleTo else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "press")
+    this
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .combinedClickable(
+            interactionSource = source, indication = LocalIndication.current, onClick = onClick,
+            onLongClick = onLongClick?.let { f -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); f() } },
+        )
 }
 
 /** Colours worked out from cover art, kept so each cover is read once. */
@@ -248,6 +307,8 @@ fun TrackRow(
     /** null: gray out when this phone is offline and the song isn't downloaded (it can't play then). */
     dimmed: Boolean? = null,
     subtitle: String? = null,
+    /** Extra entries for this song's menu here (for example "Remove from this playlist"). */
+    menuExtras: List<MenuExtra> = emptyList(),
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val e = LocalEcho.current
@@ -259,6 +320,7 @@ fun TrackRow(
     val savedState = app.graph.downloads.songs.collectAsState()
     val s by remember(track.id) { derivedStateOf { savedState.value[track.id] } }
     val online by app.graph.online.collectAsState()
+    val haptics = LocalHapticFeedback.current
     val gray = dimmed ?: (!online && s?.done != true && !current)
     val sub = subtitle ?: artistLine(track)
     Row(
@@ -266,7 +328,7 @@ fun TrackRow(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = { if (gray && dimmed == null) app.graph.toast("That song isn't downloaded, so it can't play offline.") else onClick() },
-                onLongClick = { app.trackMenu(track) },
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.trackMenu(track, menuExtras) },
             )
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .alpha(if (gray) 0.4f else 1f)
@@ -306,8 +368,16 @@ fun TrackRow(
                 if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = e.muted)
             }
         }
-        if (trailing != null) trailing() else IconButton(onClick = { app.trackMenu(track) }) {
-            Icon(Icons.Rounded.MoreVert, "More for ${track.title}", tint = e.muted)
+        if (trailing != null) trailing() else {
+            // One tap to like, right beside the menu.
+            val liked = app.liked(track)
+            IconButton(onClick = { app.like(track, !liked) }, modifier = Modifier.size(44.dp).testTag("like-${track.id}")) {
+                Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike ${track.title}" else "Like ${track.title}",
+                    tint = if (liked) e.accent else e.muted, modifier = Modifier.size(22.dp))
+            }
+            IconButton(onClick = { app.trackMenu(track, menuExtras) }, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Rounded.MoreVert, "More for ${track.title}", tint = e.muted)
+            }
         }
     }
 }
@@ -324,7 +394,7 @@ fun ListRow(
 ) {
     val e = LocalEcho.current
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 7.dp),
+        modifier.fillMaxWidth().pressable(onClick, scaleTo = 0.98f).padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         cover(Modifier.size(60.dp))
@@ -343,7 +413,7 @@ fun ListRow(
 fun QuickTile(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, cover: @Composable (Modifier) -> Unit) {
     val e = LocalEcho.current
     Row(
-        modifier.height(56.dp).clip(RoundedCornerShape(6.dp)).background(e.elev).clickable(onClick = onClick),
+        modifier.height(56.dp).pressable(onClick).clip(RoundedCornerShape(6.dp)).background(e.elev),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         cover(Modifier.size(56.dp))
@@ -367,7 +437,7 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, small: String? = 
 @Composable
 fun PlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = false, size: Dp = 56.dp, description: String? = null) {
     val e = LocalEcho.current
-    Box(modifier.size(size).clip(CircleShape).background(e.mustard).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).pressable(onClick, scaleTo = 0.9f).clip(CircleShape).background(e.mustard), contentAlignment = Alignment.Center) {
         Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, description ?: if (playing) "Pause" else "Play", tint = e.mustardInk,
             modifier = Modifier.size(size * 0.55f))
     }
@@ -394,7 +464,7 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
         text,
         style = MaterialTheme.typography.labelLarge,
         color = if (selected) e.mustardInk else e.text,
-        modifier = Modifier.testTag("pill-$text").clip(CircleShape).background(if (selected) e.mustard else e.elev).clickable(onClick = onClick)
+        modifier = Modifier.testTag("pill-$text").pressable(onClick, scaleTo = 0.94f).clip(CircleShape).background(if (selected) e.mustard else e.elev)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -407,7 +477,7 @@ fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 150.dp, cover: @Composable (Modifier) -> Unit) {
     val e = LocalEcho.current
-    Column(modifier.width(width).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(6.dp)) {
+    Column(modifier.width(width).pressable(onClick).clip(RoundedCornerShape(8.dp)).padding(6.dp)) {
         cover(Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(8.dp))
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = e.text)
