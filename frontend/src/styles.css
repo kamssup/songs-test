@@ -968,3 +968,10 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .qhandle { color: var(--muted); cursor: grab; display: grid; place-items: center; width: 28px; }
 @media (hover: none) { .qhandle { display: none; } }
 .ep-t b, .ep-t small { display: block; }
+
+/* Liked: a red ❤ everywhere (rows, players, menus, the Liked Songs cover) */
+:root { --like: #ff3b4f; }
+.icon.heart-on { color: var(--like); }
+.liked-dot { color: var(--like); }
+.liked-badge { background: rgba(0, 0, 0, .55); }
+.grad-cover .icon.heart-on { color: #ffffff; }

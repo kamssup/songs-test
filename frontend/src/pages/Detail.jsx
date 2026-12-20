@@ -320,7 +320,7 @@ function LikedCover() {
   const ids = [...new Set((r.data?.items || []).map((t) => t.cover_id).filter(Boolean))].slice(0, 4);
   return (
     <div className="liked-cover">
-      {ids.length ? <Mosaic ids={ids} label="Liked Songs" /> : <div className="cover" style={{ background: 'linear-gradient(135deg, #7c5cff, #ff5e7e)', color: '#ffffff' }}><Icon name="heart-fill" size="45%" /></div>}
+      {ids.length ? <Mosaic ids={ids} label="Liked Songs" /> : <div className="cover grad-cover" style={{ background: 'linear-gradient(135deg, #7c5cff, #ff5e7e)', color: '#ffffff' }}><Icon name="heart-fill" size="45%" /></div>}
       {ids.length > 0 && <span className="liked-badge" aria-hidden="true"><Icon name="heart-fill" size={18} /></span>}
     </div>
   );
