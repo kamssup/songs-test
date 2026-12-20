@@ -2,6 +2,16 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.runtime.derivedStateOf
+
+import androidx.compose.animation.animateColorAsState
+
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.ui.draw.drawBehind
+
+import androidx.compose.ui.draw.shadow
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.OnBackPressedDispatcher
@@ -211,7 +221,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
         graph.scope.launch {
             try {
                 graph.api.like(t.id, liked)
-                graph.libraryChanged()
+                // Hearts already show it; lists (Liked Songs) reload once the tapping stops.
+                graph.libraryChangedSoon(900)
                 graph.downloads.likesChanged()
                 graph.toast(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
             } catch (e: ApiException) { likes[t.id] = !liked; graph.toast(e.message) }
@@ -328,12 +339,13 @@ private fun MainScaffold(activity: MainActivity) {
             drawerContent = { ProfileDrawer(app) },
         ) {
         Box(Modifier.fillMaxSize().background(e.bg)) {
+            Afterglow(app)
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = { TopBar(app) },
                 bottomBar = {
-                    Column(Modifier.background(e.bg).navigationBarsPadding()) {
+                    Column(Modifier.background(Brush.verticalGradient(0f to e.bg.copy(alpha = 0f), 0.18f to e.bg.copy(alpha = 0.94f), 1f to e.bg)).navigationBarsPadding()) {
                         MiniPlayer(app)
                         BottomTabs(app)
                     }
@@ -493,7 +505,7 @@ private fun TopBar(app: AppUi) {
         else -> null
     }
     Row(
-        Modifier.fillMaxWidth().background(e.bg).statusBarsPadding().height(60.dp).padding(start = if (canGoBack) 4.dp else 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(start = if (canGoBack) 4.dp else 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canGoBack) {
@@ -529,7 +541,11 @@ private fun BottomTabs(app: AppUi) {
                 Modifier.weight(1f).testTag("tab-${t.route}").clickable { app.tab(t.route) }.padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(if (on) t.on else t.off, null, tint = if (on) e.text else e.muted, modifier = Modifier.size(26.dp))
+                // The selected tab sits on a soft ultraviolet pill.
+                val pill by animateColorAsState(if (on) e.mustard.copy(alpha = if (e.dark) 0.28f else 0.16f) else Color.Transparent, tween(180), label = "tab")
+                Box(Modifier.size(width = 58.dp, height = 30.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
+                    Icon(if (on) t.on else t.off, null, tint = if (on) e.text else e.muted, modifier = Modifier.size(24.dp))
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(t.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) e.text else e.muted, maxLines = 1)
             }
@@ -547,21 +563,22 @@ private fun MiniPlayer(app: AppUi) {
     val sync = app.sync ?: return
     val other = s.active_device_id != null && s.active_device_id != ui.deviceId
     val base = rememberCoverColor(t.cover_id, hashColor((t.album?.id ?: t.id).toString()))
-    val bg = lerp(base, Color.Black, 0.5f)
+    val bg = Brush.horizontalGradient(listOf(lerp(base, Color.Black, 0.28f), lerp(base, Color.Black, 0.55f)))
     Column(
-        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = base, spotColor = base)
+            .clip(RoundedCornerShape(14.dp)).background(bg)
             .clickable { app.playerOpen = true }.testTag("mini-player"),
     ) {
         Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 4.dp)
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(42.dp), size = 120, corner = 8.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(t.title, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (other) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Devices, null, tint = e.mustard, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.Devices, null, tint = e.teal, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(ui.activeDevice?.name ?: "Another device", color = e.mustard, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     val line = artistLine(t)
                     if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -609,7 +626,7 @@ private fun TrackMenuSheet(app: AppUi) {
     fun inPlayer(name: String) { app.playerOpen = true; app.playerSheet = name }
     ModalBottomSheet(onDismissRequest = { app.menuTrack = null }, sheetState = sheet, containerColor = e.panel) {
         Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 120, corner = 4.dp)
+            Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(52.dp), size = 120, corner = 8.dp)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(t.title, style = MaterialTheme.typography.titleMedium, color = e.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -776,4 +793,28 @@ fun rememberPosition(app: AppUi): Long {
         }
     }
     return pos
+}
+
+
+/**
+ * The glow at the top of every page: a soft wash of the playing song's cover colour (ultraviolet and coral when
+ * nothing plays), so the app takes on the colour of the music.
+ */
+@Composable
+private fun Afterglow(app: AppUi) {
+    val e = LocalEcho.current
+    // Watches only the song, not every player update, so the glow redraws only when the song changes.
+    val uiState = app.graph.player.ui.collectAsState()
+    val t by remember { derivedStateOf { uiState.value.state?.track } }
+    val song = t
+    val tint = if (song == null) e.mustard else rememberCoverColor(song.cover_id, parseColor(song.color) ?: hashColor((song.album?.id ?: song.id).toString()))
+    val strength = if (e.dark) 0.34f else 0.18f
+    Box(
+        Modifier.fillMaxWidth().fillMaxHeight(0.5f).drawBehind {
+            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = strength), Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.15f, 0f), radius = size.width * 1.0f))
+            drawRect(Brush.radialGradient(listOf((if (song == null) e.accent else tint).copy(alpha = strength * 0.6f), Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.08f), radius = size.width * 0.8f))
+        },
+    )
 }

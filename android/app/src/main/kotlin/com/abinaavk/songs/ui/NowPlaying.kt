@@ -153,7 +153,7 @@ fun NowPlaying(app: AppUi) {
     })
     val base = rememberCoverColor(t?.cover_id, parseColor(t?.color) ?: hashColor((t?.album?.id ?: t?.id ?: 0).toString()))
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.25f), 0.65f to lerp(base, Color.Black, 0.82f), 1f to Color(0xFF0B0908)))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player))
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .clickable(enabled = false) {}.testTag("now-playing"),
     ) {
@@ -181,7 +181,7 @@ fun NowPlaying(app: AppUi) {
             }
             Spacer(Modifier.height(28.dp))
             Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.fillMaxWidth().aspectRatio(1f).then(dragClose).shadow(24.dp, RoundedCornerShape(8.dp)),
-                size = if (settings.dataSaver) 500 else 900, corner = 8.dp)
+                size = if (settings.dataSaver) 500 else 900, corner = 20.dp)
             Spacer(Modifier.height(32.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -201,17 +201,17 @@ fun NowPlaying(app: AppUi) {
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { sync.toggleShuffle() }) {
-                    Icon(Icons.Rounded.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off", tint = if (s.shuffle) e.mustard else White, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off", tint = if (s.shuffle) e.teal else White, modifier = Modifier.size(28.dp))
                 }
                 IconButton(onClick = { sync.prev() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", tint = White, modifier = Modifier.size(44.dp)) }
-                Box(Modifier.size(72.dp).clip(CircleShape).background(White).clickable { sync.togglePlay() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(72.dp).shadow(16.dp, CircleShape, ambientColor = base, spotColor = base).clip(CircleShape).background(White).clickable { sync.togglePlay() }, contentAlignment = Alignment.Center) {
                     if (ui.buffering && ui.isActive && s.is_playing) CircularProgressIndicator(Modifier.size(30.dp), color = Color(0xFF121212), strokeWidth = 3.dp)
                     else Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color(0xFF121212), modifier = Modifier.size(40.dp))
                 }
                 IconButton(onClick = { sync.next() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.SkipNext, "Next", tint = White, modifier = Modifier.size(44.dp)) }
                 IconButton(onClick = { sync.cycleRepeat() }) {
                     Icon(if (s.repeat == "one") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat ${s.repeat}",
-                        tint = if (s.repeat != "off") e.mustard else White, modifier = Modifier.size(28.dp))
+                        tint = if (s.repeat != "off") e.teal else White, modifier = Modifier.size(28.dp))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -221,13 +221,13 @@ fun NowPlaying(app: AppUi) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(if (other) deviceIcon(ui.activeDevice?.type ?: "computer") else Icons.Rounded.Devices, "Devices",
-                        tint = if (other) e.mustard else WhiteMuted, modifier = Modifier.size(22.dp))
+                        tint = if (other) e.teal else WhiteMuted, modifier = Modifier.size(22.dp))
                     if (other) {
                         Spacer(Modifier.width(8.dp))
-                        Text(ui.activeDevice?.name ?: "Another device", color = e.mustard, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (ui.sleep != null) IconButton(onClick = { openSheet("sleep") }) { Icon(Icons.Rounded.Bedtime, "Sleep timer on", tint = e.mustard) }
+                if (ui.sleep != null) IconButton(onClick = { openSheet("sleep") }) { Icon(Icons.Rounded.Bedtime, "Sleep timer on", tint = e.teal) }
                 IconButton(onClick = { app.share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = WhiteMuted) }
                 IconButton(onClick = { openSheet("queue") }, modifier = Modifier.testTag("queue-btn")) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = WhiteMuted) }
             }
@@ -242,7 +242,7 @@ fun NowPlaying(app: AppUi) {
                     )
                 }
             }
-            val card = lerp(base, Color.Black, 0.45f)
+            val card = lerp(base, Color.Black, 0.35f)
             if (t.has_lyrics) {
                 Spacer(Modifier.height(20.dp))
                 LyricsCard(app, t, lerp(base, Color.Black, 0.3f)) { openSheet("lyrics") }
@@ -348,7 +348,7 @@ private fun NextUpCard(app: AppUi, s: PlayerState, color: Color, onOpen: () -> U
         }
         Spacer(Modifier.height(6.dp))
         for (q in next) Row(Modifier.fillMaxWidth().clickable { app.sync?.jumpTo(q.qid) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(q.track.cover_id, (q.track.album?.id ?: q.track.id).toString(), Modifier.size(40.dp), size = 120, corner = 4.dp)
+            Cover(q.track.cover_id, (q.track.album?.id ?: q.track.id).toString(), Modifier.size(40.dp), size = 120, corner = 8.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(q.track.title, color = White, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)

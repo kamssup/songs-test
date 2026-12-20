@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -20,7 +21,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.abinaavk.songs.R
 
-/** The website's "Echo" palette: paper, brown ink, radio orange, mustard and pine teal. */
+/**
+ * The Songs palette, "Afterglow": a deep indigo night (dark) or a lavender-white day (light), with an ultraviolet
+ * brand colour (the [mustard] slot, kept for the play button, switches and selected chips), a coral pop for hearts
+ * and the song playing ([accent]) and mint for downloads ([teal]). Pages also take colour from the cover art.
+ */
 @Immutable
 data class Echo(
     val bg: Color,
@@ -43,35 +48,39 @@ data class Echo(
     val danger: Color,
     val ok: Color,
     val dark: Boolean,
+) {
+    /** The brand gradient: ultraviolet into coral, for the play button and selected chips. */
+    val brand: Brush get() = Brush.linearGradient(listOf(mustard, accent))
+}
+
+val DarkEcho = Echo(
+    bg = Color(0xFF100E1F), panel = Color(0xFF18152B), elev = Color(0xFF221E3A), elev2 = Color(0xFF2E2950),
+    text = Color(0xFFF7F5FF), muted = Color(0xFFABA5C8), line = Color(0x1FF7F5FF), accent = Color(0xFFFF5E7E),
+    mustard = Color(0xFF8B6CFF), mustardInk = Color(0xFFFFFFFF), teal = Color(0xFF2BD9A8),
+    player = Color(0xFF0B0918), playerInk = Color(0xFFF7F5FF), playerMuted = Color(0xFFC9C3E6), playerTrack = Color(0x4DF7F5FF),
+    onFeat = Color(0xFFFFFFFF), kicker = Color(0xFFFFD66B), danger = Color(0xFFFF7A85), ok = Color(0xFF4ADE9F), dark = true,
 )
 
-val LightEcho = Echo(
-    bg = Color(0xFFF3E7D3), panel = Color(0xFFFBF3E4), elev = Color(0xFFF1E3CB), elev2 = Color(0xFFE6D4B6),
-    text = Color(0xFF3B2A20), muted = Color(0xFF6A5546), line = Color(0xFFE2D1B6), accent = Color(0xFFE2622B),
-    mustard = Color(0xFFE9B44C), mustardInk = Color(0xFF3B2A20), teal = Color(0xFF2F6F6A),
-    player = Color(0xFF3B2A20), playerInk = Color(0xFFF3E7D3), playerMuted = Color(0xFFD8C6AA), playerTrack = Color(0xFF5A4434),
-    onFeat = Color(0xFFF8EFE0), kicker = Color(0xFFFDE7B5), danger = Color(0xFFB3261E), ok = Color(0xFF2C6B3A), dark = false,
+val LightEcho = DarkEcho.copy(
+    bg = Color(0xFFF6F4FF), panel = Color(0xFFFFFFFF), elev = Color(0xFFEDE9FC), elev2 = Color(0xFFDFD9F7),
+    text = Color(0xFF17142B), muted = Color(0xFF5E5878), line = Color(0x1A17142B), accent = Color(0xFFF0386B),
+    mustard = Color(0xFF6A4CF5), teal = Color(0xFF0FA37F),
+    player = Color(0xFF17142B), danger = Color(0xFFC62839), ok = Color(0xFF13804F), dark = false,
 )
 
-val DarkEcho = LightEcho.copy(
-    bg = Color(0xFF121010), panel = Color(0xFF1D1917), elev = Color(0xFF2A2522), elev2 = Color(0xFF39322D),
-    text = Color(0xFFF6F0E6), muted = Color(0xFFB2A797), line = Color(0x1FF6F0E6),
-    player = Color(0xFF0C0A09), playerTrack = Color(0x4DF6F0E6), danger = Color(0xFFFF8A7A), ok = Color(0xFF8FD19E), dark = true,
-)
-
-val LocalEcho = staticCompositionLocalOf { LightEcho }
+val LocalEcho = staticCompositionLocalOf { DarkEcho }
 
 private fun fraunces(w: Int) = Font(R.font.fraunces, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 private fun workSans(w: Int) = Font(R.font.worksans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
 val Display = FontFamily(fraunces(400), fraunces(600), fraunces(700), fraunces(800))
-val Body = FontFamily(workSans(400), workSans(500), workSans(600), workSans(700))
+val Body = FontFamily(workSans(400), workSans(500), workSans(600), workSans(700), workSans(800))
 
 /** Clean sans headings (Work Sans) like most music apps; Fraunces stays for the Songs wordmark. */
 private fun typography(): Typography {
     val base = Typography()
     fun TextStyle.body() = copy(fontFamily = Body)
-    fun TextStyle.heading() = copy(fontFamily = Body, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+    fun TextStyle.heading() = copy(fontFamily = Body, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
     return Typography(
         displayLarge = base.displayLarge.heading(), displayMedium = base.displayMedium.heading(), displaySmall = base.displaySmall.heading(),
         headlineLarge = base.headlineLarge.heading(), headlineMedium = base.headlineMedium.heading().copy(fontSize = 26.sp),
@@ -90,12 +99,12 @@ fun SongsTheme(theme: String, content: @Composable () -> Unit) {
     val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val e = if (dark) DarkEcho else LightEcho
     val scheme = if (dark) darkColorScheme(
-        primary = e.accent, onPrimary = Color(0xFF1F150F), secondary = e.mustard, onSecondary = e.mustardInk, tertiary = e.teal,
+        primary = e.mustard, onPrimary = Color.White, secondary = e.accent, onSecondary = Color.White, tertiary = e.teal,
         background = e.bg, onBackground = e.text, surface = e.panel, onSurface = e.text, surfaceVariant = e.elev, onSurfaceVariant = e.muted,
         surfaceContainer = e.panel, surfaceContainerHigh = e.elev, surfaceContainerHighest = e.elev2, surfaceContainerLow = e.panel,
         outline = e.line, outlineVariant = e.line, error = e.danger,
     ) else lightColorScheme(
-        primary = e.accent, onPrimary = Color(0xFF1F150F), secondary = e.mustard, onSecondary = e.mustardInk, tertiary = e.teal,
+        primary = e.mustard, onPrimary = Color.White, secondary = e.accent, onSecondary = Color.White, tertiary = e.teal,
         background = e.bg, onBackground = e.text, surface = e.panel, onSurface = e.text, surfaceVariant = e.elev, onSurfaceVariant = e.muted,
         surfaceContainer = e.panel, surfaceContainerHigh = e.elev, surfaceContainerHighest = e.elev2, surfaceContainerLow = e.panel,
         outline = e.line, outlineVariant = e.line, error = e.danger,
@@ -107,7 +116,8 @@ fun SongsTheme(theme: String, content: @Composable () -> Unit) {
 
 /** A stable colour for a cover with no art, like the website's hashColor. */
 fun hashColor(key: String): Color {
-    val palette = listOf(0xFF2F6F6A, 0xFF9B4F86, 0xFFC2452D, 0xFF4B67C4, 0xFFB58630, 0xFF2B6F96, 0xFF963D2B, 0xFF5B7F3A)
+    // Bright, distinct hues, so songs without covers still look lively and different from each other.
+    val palette = listOf(0xFF7C5CFF, 0xFFFF5E7E, 0xFFFF9F1C, 0xFF14C79A, 0xFF3D8BFF, 0xFFD946EF, 0xFFFF6B3D, 0xFF6BCB3A, 0xFF00B8D9, 0xFFE8456B)
     return Color(palette[(key.hashCode() and 0x7fffffff) % palette.size])
 }
 
