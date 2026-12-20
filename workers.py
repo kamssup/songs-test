@@ -955,10 +955,11 @@ class JobQueue:
         return cur.lastrowid
 
     def start(self):
-        # persisted queue: anything left running by a crash goes back to queued
-        n = self.gs.db.x("UPDATE upload_jobs SET state='queued', stage=NULL, progress=NULL WHERE state='running'").rowcount
+        # persisted queue: a job left running by a process that ended goes back to the queue. Only a job with no
+        # sign of life for a while: with several web processes, a running job may belong to one that is alive.
+        n = self.recover_stalled(force=True)
         if n:
-            log.warning("requeued %d job(s) that were running when the server stopped", n)
+            log.warning("requeued %d job(s) that stopped when a Songs process ended", n)
         waiting = self.gs.db.one("SELECT COUNT(*) c FROM upload_jobs WHERE state='queued'")["c"]
         c = self.gs.cfg
         if not c.ffmpeg:
