@@ -1,6 +1,7 @@
 """Realtime player: devices, SSE pub/sub, authoritative per-user playback state, transfer + remote control."""
 from __future__ import annotations
 
+import os
 import queue
 import random
 import re
@@ -27,10 +28,88 @@ class Sub:
 
 
 class Hub:
+    """In-process pub/sub for the realtime streams, shared with other Songs processes through SQLite.
+
+    Every event is delivered at once to this process's own streams. When a database is attached (attach_db),
+    it is also written to `realtime_events`, and each process reads the rows the others wrote (poll_once, a few
+    times a second) and delivers them to its own streams. So a listener's phone and laptop see each other, and the
+    members of a Jam see each other, even when gunicorn runs several workers and their streams land in different
+    processes. A "state" event is not copied (it can be large and is per listener); the reading process rebuilds it
+    from the database with `rebuild`, which the app sets."""
+
+    SHARED_MAX_BYTES = 65536
+    KEEP_S = 120.0
+
     def __init__(self):
         self.lock = threading.Lock()
         self.subs: dict[int, list[Sub]] = {}
+        self.origin = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        self.db = None
+        self.last_id = 0
+        self.rebuild = None          # callable(uid, event) -> data, for events not copied into the table
+        self._trimmed = 0.0
 
+    # ---- shared events between processes
+    def attach_db(self, db):
+        self.db = db
+        try:
+            self.last_id = db.one("SELECT IFNULL(MAX(id),0) m FROM realtime_events")["m"]
+        except Exception:
+            self.db = None
+
+    def _share(self, uid, event, data, device_id):
+        if self.db is None:
+            return
+        try:
+            payload = None
+            if event != "state":
+                payload = jdump(data)
+                if len(payload) > self.SHARED_MAX_BYTES:
+                    payload = None
+            self.db.x("INSERT INTO realtime_events(origin,user_id,device_id,event,data,created_at) VALUES (?,?,?,?,?,?)",
+                      (self.origin, uid, device_id, event, payload, now()))
+        except Exception:   # realtime is best effort: never fail the request that made the change
+            pass
+
+    def poll_once(self) -> int:
+        """Delivers events other processes wrote since the last call. Returns how many were delivered."""
+        if self.db is None:
+            return 0
+        rows = self.db.q("SELECT * FROM realtime_events WHERE id>? ORDER BY id LIMIT 500", (self.last_id,))
+        n = 0
+        for r in rows:
+            self.last_id = max(self.last_id, r["id"])
+            if r["origin"] == self.origin:
+                continue
+            uid, ev = r["user_id"], r["event"]
+            uids = [uid] if uid is not None else None
+            with self.lock:
+                if uids is None:
+                    uids = list(self.subs.keys())
+                uids = [u for u in uids if self.subs.get(u)]
+            for u in uids:
+                data = jload(r["data"]) if r["data"] is not None else None
+                if data is None:
+                    if not self.rebuild:
+                        continue
+                    try:
+                        data = self.rebuild(u, ev)
+                    except Exception:
+                        continue
+                    if data is None:
+                        continue
+                self._deliver(u, ev, data, r["device_id"])
+                n += 1
+        t = now()
+        if t - self._trimmed > 30:
+            self._trimmed = t
+            try:
+                self.db.x("DELETE FROM realtime_events WHERE created_at<?", (t - self.KEEP_S,))
+            except Exception:
+                pass
+        return n
+
+    # ---- local delivery
     def subscribe(self, uid, device_id) -> Sub:
         s = Sub(uid, device_id)
         with self.lock:
@@ -46,7 +125,7 @@ class Hub:
             if not lst:
                 self.subs.pop(s.uid, None)
 
-    def publish(self, uid, event, data, device_id=None):
+    def _deliver(self, uid, event, data, device_id=None):
         with self.lock:
             targets = list(self.subs.get(uid, []))
         for s in targets:
@@ -57,12 +136,17 @@ class Hub:
             except queue.Full:
                 s.closed = True
 
+    def publish(self, uid, event, data, device_id=None):
+        self._deliver(uid, event, data, device_id)
+        self._share(uid, event, data, device_id)
+
     def broadcast(self, event, data):
         """Sends an event to every connected device of every listener."""
         with self.lock:
             uids = list(self.subs.keys())
         for uid in uids:
-            self.publish(uid, event, data)
+            self._deliver(uid, event, data)
+        self._share(None, event, data, None)
 
     def connected_devices(self, uid) -> set:
         with self.lock:
@@ -459,6 +543,12 @@ def command(gs, user, sender_id, cmd, a: dict) -> dict:
     admin = user["role"] == "admin"
     if cmd not in CMDS:
         raise ApiError(400, "bad_command", f"Unknown command '{cmd}'.")
+    import jam
+    if cmd in jam.JAM_CMDS and jam.code_of(gs, uid):
+        # A member of a Jam: the command changes the Jam, which every member's player follows (jam.py).
+        out = jam.handle_command(gs, user, sender_id, cmd, a)
+        if out is not None:
+            return out
     with user_lock(uid):
         t = now()
         sender = _device(gs, uid, sender_id)
@@ -553,6 +643,8 @@ def autoplay_fill(gs, st, uid, admin, t) -> bool:
     preload the next one. Only with repeat off, while playing, and when the listener has Autoplay on."""
     q = st["queue"]
     if not q or st["repeat"] != "off" or not st["playing"] or st["idx"] != len(q) - 1:
+        return False
+    if (st.get("context") or {}).get("type") == "jam":   # a Jam's queue belongs to the Jam (jam.py)
         return False
     if not autoplay_on(gs, uid):
         return False

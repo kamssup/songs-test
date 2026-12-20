@@ -28,11 +28,13 @@ import core
 import library_sync
 from core import ApiError, Config, GS
 
-BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android", "integrations"]
+BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android", "integrations", "jam"]
 # Every open tab or phone keeps one live-update stream (one thread) open, and songs stream on more threads, so 16 ran out
 # with a few devices and the site froze. Threads are cheap; raise GSONGS_THREADS for a bigger household.
 THREADS = max(8, int(os.environ.get("GSONGS_THREADS") or 64))
 SWEEP_INTERVAL = 5.0
+REALTIME_POLL = 0.25
+JAM_TICK = 2.0
 MAINTENANCE_INTERVAL = 3600.0
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -204,9 +206,22 @@ def start_background(app: Flask, gs: GS):
     import player_state
     stop = threading.Event()
     gs.stop = stop
+    import jam
     for name, interval, fn in (("sweeper", SWEEP_INTERVAL, lambda: player_state.reap_all(gs)),
-                               ("maintenance", MAINTENANCE_INTERVAL, lambda: maintenance_once(gs))):
+                               ("maintenance", MAINTENANCE_INTERVAL, lambda: maintenance_once(gs)),
+                               # events other Songs processes wrote (several gunicorn workers), see player_state.Hub
+                               ("realtime", REALTIME_POLL, lambda: gs.hub.poll_once()),
+                               ("jam", JAM_TICK, lambda: jam.tick(gs))):
         threading.Thread(target=_loop, args=(stop, interval, fn, name), name="gs-" + name, daemon=True).start()
+
+
+def _rebuild_event(gs: GS, uid, event):
+    """An event another process sent without its data (a listener's "state"), rebuilt here from the database."""
+    import player_state
+    if event == "state":
+        st = player_state.load(gs, uid)
+        return player_state.state_out(gs, uid, st, None, player_state._user_admin(gs, uid))
+    return None
 
 
 # --------------------------------------------------------------------------- factory
@@ -227,6 +242,8 @@ def create_app(config=None) -> Flask:
     import player_state
     import workers
     gs.hub = player_state.Hub()
+    gs.hub.attach_db(gs.db)
+    gs.hub.rebuild = lambda uid, event: _rebuild_event(gs, uid, event)
     gs.jobs = workers.JobQueue(gs, c.workers)
     gs.stop = threading.Event()
 
@@ -252,8 +269,8 @@ def create_app(config=None) -> Flask:
 
 
 # Lazy WSGI entry point so `gunicorn app:app` works. Built on first access only, so
-# importing this module (tests, CLI) has no side effects. Run ONE process only
-# (e.g. `gunicorn -w 1 --threads 16 app:app`): realtime state lives in memory.
+# importing this module (tests, CLI) has no side effects. Several gunicorn workers work: realtime events and Jams
+# are shared through SQLite (player_state.Hub, jam.py).
 _wsgi_app = None
 
 
