@@ -55,7 +55,8 @@ class Updater(private val app: SongsApp, private val graph: AppGraph) {
 
     fun checkSoon() {
         if (!supported || !graph.settings.current.checkUpdates) return
-        if (System.currentTimeMillis() - _state.value.lastCheckMs < 6 * 3600_000L && _state.value.release != null) return
+        // each time the app comes to the front, at most every 15 minutes (it was every 6 hours, so a new version waited)
+        if (System.currentTimeMillis() - _state.value.lastCheckMs < 15 * 60_000L && _state.value.release != null) return
         graph.scope.launch { check(manual = false) }
     }
 

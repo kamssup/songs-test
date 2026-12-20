@@ -431,6 +431,9 @@ class PlayerSync(
     // A song tapped on this phone starts at once, before the server answers (see startHere). Until the server's
     // state shows that song, older states (sent before the tap) must not stop it or switch back.
     private var pendingId: Long? = null
+    /** The state version when this phone was paused here; until the server shows a newer state, it can't resume us. */
+    private var pausedHere: Long? = null
+    private var pauseResentAt = 0L
     private var pendingAt = 0L
 
     private fun reconcile(old: PlayerState?, s: PlayerState) {
@@ -459,11 +462,19 @@ class PlayerSync(
             engine.load(t, if (s.is_playing) expected else s.position_ms, s.is_playing)
             return
         }
-        if (s.is_playing && !engine.playing) engine.play()
+        val paused = pausedHere
+        if (!s.is_playing || (paused != null && s.version > paused)) pausedHere = null
+        if (s.is_playing && !engine.playing) {
+            if (paused != null && s.version <= paused) {
+                // The server hasn't heard that this phone was paused (the connection dropped): tell it again rather
+                // than start the music by itself.
+                if (clock() - pauseResentAt > 5000) { pauseResentAt = clock(); scope.launch { cmd("pause") } }
+            } else engine.play()
+        }
         else if (!s.is_playing && engine.playing) engine.pause()
         val local = engine.position()
-        val thr = if (s.is_playing) 2000 else 400
-        if (abs(local - expected) > thr && !(old != null && old.version == s.version)) engine.seek(if (s.is_playing) expected else s.position_ms)
+        val want = if (s.is_playing) expected else s.position_ms
+        if (SyncMath.shouldSeek(old, s, local, want, ps.buffering)) engine.seek(want)
         if (old == null || old.queue != s.queue || old.queue_index != s.queue_index || old.repeat != s.repeat) engine.upcomingChanged()
     }
 
@@ -511,14 +522,31 @@ class PlayerSync(
         lastTrackLogged = to.track
         skips = 0
         if (ps.local) return
-        reportNow(buildJsonObject {
+        // Keep playing the song we moved on to while the server catches up: on a slow connection its older state
+        // (still showing the song that ended) used to arrive late and send the phone back to that song.
+        pendingId = to.track.id
+        pendingAt = clock()
+        val body = buildJsonObject {
             put("track_id", prev?.id ?: to.track.id)
             put("position_ms", 0)
             put("is_playing", true)
             put("ended", true)
             put("next_qid", qidValue(to.qid))
             put("queue_index", to.index)
-        })
+        }
+        val id = ps.deviceId ?: return
+        val gen = generation
+        scope.launch {
+            // the server must hear that the song moved on; try again on a dropped connection
+            for (attempt in 0 until 4) {
+                val r = runCatching { api.command(id, "report", body) }
+                if (r.isSuccess) { r.getOrNull()?.let { if (gen == generation) applyState(it) }; return@launch }
+                val e = r.exceptionOrNull()
+                if (e is ApiException && !e.isNetwork) return@launch
+                delay(1500L * (attempt + 1))
+                if (gen != generation || engine.track?.id != to.track.id) return@launch
+            }
+        }
     }
 
     override fun onEnded(track: Track) {
@@ -554,6 +582,7 @@ class PlayerSync(
         // The phone paused us: show it as paused everywhere so nothing restarts the song by surprise.
         val s = ps.state ?: return
         if (external && isActive && s.is_playing) {
+            pausedHere = s.version
             val pos = engine.position()
             patchState { it.copy(is_playing = false, position_ms = pos, server_ts = nowServerSec()) }
             scope.launch { cmd("pause") }
@@ -632,6 +661,7 @@ class PlayerSync(
                 if (s.active_device_id != ps.deviceId && act != null && !act.online) { resumeHere(); return@launch }
             }
             val playing = livePlaying
+            pausedHere = if (playing && isActive) s.version else null
             if (isActive) { val pos = engine.position(); optimistic { it.copy(is_playing = !playing, position_ms = pos) } }
             else patchState { it.copy(is_playing = !playing) }
             cmd(if (playing) "pause" else "resume")
@@ -946,17 +976,18 @@ class PlayerSync(
             if (gen != generation) return
             val s = ps.state
             var handoff: PlayerState? = null
-            if (s?.track != null && s.queue.isNotEmpty()) {
+            if (s?.track != null && s.queue.isNotEmpty() && s.is_playing && engine.playing) {
+                // music played on this phone while offline: carry on with it here
                 handoff = api.command(me, "play", buildJsonObject {
                     put("target_device_id", me); put("keep_order", true)
                     put("track_ids", s.queue.map { it.track.id }.toJson())
                     put("index", max(0, s.queue_index))
                     put("position_ms", if (engine.track != null) engine.position() else s.position_ms)
                 })
-                if (gen != generation) return
-                if (!s.is_playing) handoff = api.command(me, "pause") ?: handoff
             } else {
+                // nothing playing here: follow the server, and never let it start this phone by surprise
                 handoff = api.playerState()
+                if (handoff.active_device_id == me && handoff.is_playing) handoff = api.command(me, "pause") ?: handoff
             }
             if (gen != generation) return
             set { it.copy(local = false) }
@@ -1069,7 +1100,7 @@ class PlayerSync(
     companion object {
         const val KEY_ID = "device.id"
         const val KEY_NAME = "device.name"
-        const val PENDING_MS = 8000L
+        const val PENDING_MS = 12000L
 
         private val KIND = mapOf("mp3" to "MP3", "flac" to "FLAC", "alac" to "Apple Lossless (ALAC)", "aac" to "AAC",
             "opus" to "Opus", "vorbis" to "Ogg Vorbis", "pcm" to "WAV/AIFF")

@@ -25,6 +25,17 @@ class UtilTest {
         assertEquals("https://x.org/songs/api/covers/9?size=96", api.coverUrl(9, 96))
     }
 
+    @Test fun seeksOnlyOnARealSeek() {
+        val old = PlayerState(seek_id = 3, version = 10, is_playing = true)
+        assertEquals(false, SyncMath.shouldSeek(old, old.copy(version = 11), 10_000, 16_000, false))
+        assertEquals(true, SyncMath.shouldSeek(old, old.copy(version = 11, seek_id = 4), 10_000, 60_000, false))
+        assertEquals(false, SyncMath.shouldSeek(old, old.copy(version = 11, seek_id = 4), 10_000, 10_800, false))
+        val legacy = PlayerState(version = 10, is_playing = true)
+        assertEquals(false, SyncMath.shouldSeek(legacy, legacy.copy(version = 11), 10_000, 20_000, true))
+        assertEquals(true, SyncMath.shouldSeek(legacy, legacy.copy(version = 11), 10_000, 20_000, false))
+        assertEquals(false, SyncMath.shouldSeek(legacy, legacy.copy(version = 11), 10_000, 13_000, false))
+    }
+
     @Test fun livePosition() {
         val t = Track(id = 1, duration_ms = 100_000)
         val playing = PlayerState(track = t, position_ms = 10_000, server_ts = 1000.0, is_playing = true)

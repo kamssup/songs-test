@@ -1,14 +1,9 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.1",
   "date": "2026-12-20",
   "whats_new": [
-    "Songs start as soon as you tap them, and Next skips at once.",
-    "Covers load at once and stay saved, with a colour placeholder while a new one arrives.",
-    "Collaborative playlists: share an invite link and friends add songs with you.",
-    "A fuller song menu: share, song radio, start a Jam, go to queue, album and artist, sleep timer.",
-    "Find, sort and select many songs in a playlist.",
-    "Library in a grid or a list, with filters and sorting.",
-    "Settings with quick switches and an About page that shows the version.",
-    "Wrapped, your year in music, once the admin opens it."
+    "Songs keep playing on a slow or patchy connection: no more stopping, starting and jumping back to the start.",
+    "The next song starts by itself again when the connection drops for a moment.",
+    "The app looks for updates each time you open it."
   ]
 }

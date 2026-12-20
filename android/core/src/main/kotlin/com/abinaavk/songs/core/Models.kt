@@ -308,6 +308,8 @@ data class PlayerState(
     val context: PlayContext? = null,
     val devices: List<Device> = emptyList(),
     val version: Long = 0,
+    /** Raised by the server only when the position is set on purpose (a seek, play, skip); null on older servers. */
+    val seek_id: Long? = null,
 )
 
 @Serializable

@@ -316,7 +316,7 @@ def test_transfer_to_offline_or_foreign_device_rejected(world, clock):
     app, c, uid, ids = world
     a, b = reg(c, "A"), reg(c, "B")
     cmd(c, a, "play", track_ids=ids)
-    clock.advance(30)
+    clock.advance(ps.DEVICE_TIMEOUT + 10)
     hb(c, a)
     r = cmd(c, a, "transfer", target_device_id=b, expect=409)
     assert r["error"] == "device_offline"
@@ -393,7 +393,7 @@ def test_offline_takeover_resumes_from_last_position(world, clock):
     cmd(c, a, "play", track_ids=ids)
     clock.advance(12)
     hb(c, a, position_ms=12_000, playing=True)
-    clock.advance(60)                                                   # A dies (laptop lid closed)
+    clock.advance(ps.DEVICE_TIMEOUT + 10)                               # A dies (laptop lid closed)
     st = state(c)
     assert st["active_device_id"] is None and abs(st["position_ms"] - 12_000) < 1000
     st = cmd(c, b, "resume")                                            # B takes over
