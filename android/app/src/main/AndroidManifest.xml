@@ -44,6 +44,22 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${authScheme}" android:host="auth" />
             </intent-filter>
+            <!-- Jam invites: songs://jam/ABC234 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${authScheme}" android:host="jam" />
+            </intent-filter>
+            <!-- Jam invite links on the website: https://songs.abinaavk.com/jam/ABC234 (Android opens them in the app once
+                 the server publishes /.well-known/assetlinks.json and this filter gets android:autoVerify="true";
+                 until then people pick Songs, or turn on "Open supported links" for it). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="songs.abinaavk.com" android:pathPrefix="/jam/" />
+            </intent-filter>
         </activity>
 
         <service

@@ -59,6 +59,10 @@ const P = {
   laptop: 'M5 5h14v10H5zM2 19h20',
   save: 'M12 3v10M8 9l4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4',
   radio: 'M5.5 6h13a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-13a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4zM4.5 13.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M14 11h5.5M14 13.5h5.5M14 16h3.5M7 6l7-4.5',
+  people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2.2.6 3.5 2.4 3.5 5.2',
+  share: 'M12 15V3M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7',
+  back10: 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 3.5v4.5H8',
+  fwd10: 'M20.5 12a8.5 8.5 0 1 1-2.6-6.1M20.5 3.5v4.5H16',
   speaker: 'M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 8h.01M12 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
 const FILLED = new Set(['play', 'pause', 'next', 'prev', 'heart-fill']);
@@ -71,6 +75,7 @@ export default function Icon({ name, size = 20, fill, className = '', title, ...
       stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} focusable="false" {...rest}>
       {title ? <title>{title}</title> : null}
       <path d={d} />
+      {name === 'back10' || name === 'fwd10' ? <text x="12" y="15.6" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="inherit">10</text> : null}
     </svg>
   );
 }

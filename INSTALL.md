@@ -77,8 +77,8 @@ npm run test:e2e        # Playwright; needs a running server
 
 ## Running under gunicorn
 
-`python app.py` (Waitress) is the supported launcher. If you prefer gunicorn, use exactly one worker, because realtime device state is held in memory:
+`python app.py` (Waitress) is the supported launcher. gunicorn works too, with one or more workers: realtime events (device sync, Jam) are shared between workers through the database, and only one worker runs Navidrome and Downtify.
 
 ```
-gunicorn -w 1 --threads 16 -b 127.0.0.1:8004 app:app
+gunicorn -w 2 --threads 32 -b 127.0.0.1:8004 app:app
 ```

@@ -363,5 +363,9 @@ data class OtherApps(val available: Boolean = false, val ready: Boolean = false,
 @Serializable
 data class OtherAppsPassword(val url: String = "", val username: String = "", val password: String = "")
 
+/** GET /api/tracks/{id}/waveform: the song's loudness, [bars] numbers from 0 to 100. */
+@Serializable
+data class Waveform(val track_id: Long = 0, val bars: List<Int> = emptyList())
+
 @Serializable
 data class ApiErrorBody(val error: String? = null, val message: String? = null, val received: Long? = null)

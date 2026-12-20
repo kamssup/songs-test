@@ -29,6 +29,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import com.abinaavk.songs.core.JamCode
+import com.abinaavk.songs.core.RecentSearches
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -168,6 +170,23 @@ class SmokeTest {
         compose.onNode(hasContentDescription("Play") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("plays again", 20_000) { onMain { graph.player.exo.isPlaying } }
 
+        // Forward 10 and back 10 seconds move the song's time, here and on the server (the songs are 40 seconds long).
+        compose.onNodeWithTag("back-10").assertExists()
+        val p0 = onMain { graph.player.sync!!.currentPosition() }
+        compose.onNodeWithTag("forward-10").performClick()
+        waitFor("forward 10 seconds", 10_000) { onMain { graph.player.sync!!.currentPosition() } >= p0 + 8_000 }
+        waitFor("forward 10 seconds on the server", 10_000) {
+            val st2 = runBlocking { graph.api.playerState() }
+            com.abinaavk.songs.core.SyncMath.livePosition(st2, System.currentTimeMillis(), onMain { graph.player.ui.value.skewMs }) >= p0 + 7_000
+        }
+        val p1 = onMain { graph.player.sync!!.currentPosition() }
+        compose.onNode(hasContentDescription("Back 10 seconds") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
+        waitFor("back 10 seconds", 10_000) { onMain { graph.player.sync!!.currentPosition() } <= p1 - 7_000 }
+        // The waveform seek bar, when the server has worked out the song's bars (it needs ffmpeg); else the plain bar.
+        val playing = onMain { graph.player.ui.value.state?.track?.id }
+        if (playing != null) runCatching { waitFor("waveform", 10_000) { onMain { graph.waveforms.cached(playing) } != null } }
+        shot("04b-player-seek")
+
         // Devices sheet and the song menu
         compose.onNode(hasContentDescription("Devices") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         compose.waitUntilAtLeastOneExists(hasText("Connect"), 10_000)
@@ -179,6 +198,27 @@ class SmokeTest {
         shot("05b-queue")
         device.pressBack()
         compose.waitForIdle()
+
+        // Jam: start one from the player, see its code and the pill, then leave. The music keeps playing.
+        compose.onNodeWithTag("jam-btn").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("jam-start"), 10_000)
+        shot("05c-jam-start")
+        compose.onNodeWithTag("jam-start").performClick()
+        waitFor("Jam started", 15_000) { onMain { graph.player.ui.value.jam }?.code?.length == JamCode.LENGTH }
+        val code = onMain { graph.player.ui.value.jam!!.code }
+        compose.waitUntilAtLeastOneExists(hasTestTag("jam-code") and hasText(JamCode.spaced(code)), 10_000)
+        runBlocking { graph.api.jam() }.let { assertTrue("server has the Jam: $it", it.active && it.code == code && it.you_are_host) }
+        shot("05d-jam")
+        device.pressBack()
+        compose.waitUntilAtLeastOneExists(hasTestTag("jam-pill"), 10_000)
+        shot("05e-player-jam")
+        compose.onNodeWithTag("jam-pill").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("jam-leave"), 10_000)
+        compose.onNodeWithTag("jam-leave").performScrollTo().performClick()
+        waitFor("left the Jam", 15_000) { onMain { graph.player.ui.value.jam } == null }
+        assertTrue("server ended the Jam", !runBlocking { graph.api.jam() }.active)
+        compose.waitForIdle()
+        waitFor("still playing after the Jam", 20_000) { onMain { graph.player.exo.isPlaying } }
         compose.onNodeWithContentDescription("Close player").performClick()
         compose.waitForIdle()
 
@@ -186,6 +226,18 @@ class SmokeTest {
         compose.onNodeWithTag("tab-search").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Browse all"), 10_000)
         shot("06-search")
+        // A submitted search shows under Recent searches once the box is cleared, and is saved to the account.
+        compose.onNodeWithTag("search-field").performTextInput("Aurora")
+        compose.onNodeWithTag("search-field").performImeAction()
+        compose.waitUntilAtLeastOneExists(hasText("Aurora Drift"), 15_000)
+        waitFor("search remembered") { onMain { graph.recentSearches.value.firstOrNull() } == "Aurora" }
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Recent searches"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasTestTag("recent-search") and hasText("Aurora"), 10_000)
+        waitFor("recent search saved to the account", 15_000) {
+            RecentSearches.fromJson(runBlocking { graph.api.settings() }[RecentSearches.KEY])?.firstOrNull() == "Aurora"
+        }
+        shot("06b-search-recent")
         compose.onNodeWithTag("tab-downloads").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("tab-library").performClick()

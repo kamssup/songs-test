@@ -2,6 +2,8 @@ package com.abinaavk.songs.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -290,10 +292,12 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     // ------------------------------------------------------------------ settings (shared with the website)
     suspend fun settings(): JsonObject = (get("api/settings") as? JsonObject) ?: JsonObject(emptyMap())
     /** Changes some keys of the settings blob and keeps the others, so the website's settings survive. */
-    suspend fun patchSettings(changes: Map<String, JsonElement>): JsonObject {
+    suspend fun patchSettings(changes: Map<String, JsonElement>): JsonObject = settingsLock.withLock {
         val merged = JsonObject(settings() + changes)
-        return call("PUT", "api/settings", JsonObject.serializer(), merged)
+        call("PUT", "api/settings", JsonObject.serializer(), merged)
     }
+    /** One settings change at a time, so two changes made together can't undo each other. */
+    private val settingsLock = Mutex()
 
     // ------------------------------------------------------------------ player and devices
     suspend fun registerDevice(id: String?, name: String, type: String) = call("POST", "api/devices/register", DeviceRegistration.serializer(),
@@ -319,6 +323,27 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
         val req = Request.Builder().url(url("api/realtime?device_id=${enc(deviceId)}"))
             .header("Accept", "text/event-stream").build()
         return EventSources.createFactory(c).newEventSource(req, listener)
+    }
+
+    // ------------------------------------------------------------------ Jam (listen together)
+    suspend fun jam() = call("GET", "api/jam", JamInfo.serializer())
+    /** Starts a Jam from this person's queue, playing on [deviceId]. */
+    suspend fun startJam(deviceId: String?) = call("POST", "api/jam", JamInfo.serializer(), buildJsonObject {
+        if (deviceId != null) put("device_id", deviceId)
+    })
+    suspend fun joinJam(deviceId: String?, code: String) = call("POST", "api/jam/join", JamInfo.serializer(), buildJsonObject {
+        if (deviceId != null) put("device_id", deviceId)
+        put("code", code)
+    })
+    suspend fun leaveJam() = call("POST", "api/jam/leave", JamInfo.serializer(), JsonObject(emptyMap()))
+    /** Host only: "host" (only the host controls playback) or "everyone". */
+    suspend fun setJamControl(control: String) = call("POST", "api/jam/control", JamInfo.serializer(), buildJsonObject { put("control", control) })
+
+    /** The song's loudness as 80 bars (0..100), or null when the server has none (no ffmpeg, or an older server). */
+    suspend fun waveform(trackId: Long): List<Int>? = try {
+        call("GET", "api/tracks/$trackId/waveform", Waveform.serializer()).bars.takeIf { it.isNotEmpty() }
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
     }
 
     // ------------------------------------------------------------------ uploads

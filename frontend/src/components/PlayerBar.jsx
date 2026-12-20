@@ -6,6 +6,9 @@ import { uiStore, setUi } from '../lib/stores';
 import { playerStore, togglePlay, resumeHere, next, prev } from '../player/sync';
 import { useSwipe } from '../lib/swipe';
 import { getEngine } from '../player/engine';
+import JamButton from './JamButton';
+import { JamPill } from './Jam';
+import { openJam } from '../lib/jam';
 import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLinks, SleepButton, usePosition, pct } from './PlayerParts';
 
 const names = (t) => (t.artists?.length ? t.artists : [t.artist]).map((a) => a?.name).filter(Boolean).join(', ');
@@ -83,6 +86,7 @@ export default function PlayerBar({ children }) {
               <div className="ntxt">
                 <b className="ell" data-testid="now-title">{t.title}</b>
                 <small className="ell"><ArtistLinks track={t} /></small>
+                <JamPill className="small" onOpen={() => openJam()} />
               </div>
               <LikeButton track={t} />
             </>
@@ -95,6 +99,7 @@ export default function PlayerBar({ children }) {
           <button className="icon-btn" aria-label="Lyrics" onClick={() => setUi({ npOpen: true })} disabled={!t}><Icon name="lyrics" /></button>
           <button className={`icon-btn q-toggle ${rp === 'queue' ? 'on' : ''}`} aria-label="Queue" aria-pressed={rp === 'queue'} onClick={() => setUi({ rightPanel: rp === 'queue' ? null : 'queue' })} data-testid="queue-toggle"><Icon name="queue" /></button>
           <SleepButton />
+          <JamButton />
           <ConnectButton />
           <VolumeControl />
           <button className="icon-btn" aria-label="Full screen" onClick={() => setUi({ npOpen: true })} disabled={!t}><Icon name="expand" /></button>

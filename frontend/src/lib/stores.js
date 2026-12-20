@@ -55,6 +55,7 @@ export async function logout() {
 export const SETTING_DEFAULTS = {
   theme: 'system', accent: '#ff5e7e', density: 'comfortable', crossfade: 0, gapless: true,
   normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false, autoplay: true,
+  recentSearches: [],   // shared with the phone app: newest first, at most 8
 };
 export const ACCENTS = [
   ['Coral', '#ff5e7e'], ['Ultraviolet', '#7c5cff'], ['Sunbeam', '#ffb020'], ['Mint', '#14c79a'], ['Sky', '#3d8bff'], ['Magenta', '#d946ef'],
