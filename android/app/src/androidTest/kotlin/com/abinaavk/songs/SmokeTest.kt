@@ -93,6 +93,15 @@ class SmokeTest {
 
     private val device: UiDevice get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
+    /** Writes how long a step took to songs-shots/start-time.txt; CI prints it with the screenshots. */
+    private fun timing(what: String, ms: Long) {
+        device.executeShellCommand("mkdir -p /sdcard/Download/songs-shots")
+        val line = "START-TIME app $ms ms: $what"
+        val f = java.io.File("/sdcard/Download/songs-shots/start-time.txt")
+        runCatching { f.appendText(line + "\n") }.onFailure { device.executeShellCommand("sh -c 'echo \"$line\" >> ${f.path}'") }
+        android.util.Log.i("SongsTiming", line)
+    }
+
     /** Saves a screenshot to /sdcard/Download/songs-shots (CI pulls them, to check the screens by eye). */
     private fun shot(name: String) {
         dismissSystemDialogs()
@@ -145,9 +154,13 @@ class SmokeTest {
 
         // Play a song from Home: ExoPlayer plays it and the server says this phone is playing
         compose.onNodeWithTag("home-list").performScrollToNode(hasText("Slow Tide"))
+        val tapAt = System.currentTimeMillis()
         compose.onAllNodesWithText("Slow Tide").onFirst().performClick()
         waitFor("first song plays", 30_000) { onMain { graph.player.exo.isPlaying } }
+        timing("tap a song until it plays (first song, cold)", System.currentTimeMillis() - tapAt)
         val me = onMain { graph.player.ui.value.deviceId }
+        // the song starts on the phone at once; the server catches up a moment later
+        waitFor("server says this phone plays", 15_000) { runBlocking { graph.api.playerState() }.let { it.active_device_id == me && it.is_playing } }
         val st = runBlocking { graph.api.playerState() }
         assertEquals(describe(), me, st.active_device_id)
         assertTrue(st.is_playing)
@@ -160,8 +173,10 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasContentDescription("Close player"), 10_000)
         shot("04-player")
         val before = onMain { graph.player.engine.track?.id }
+        val nextAt = System.currentTimeMillis()
         compose.onNode(hasContentDescription("Next") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
         waitFor("next song plays", 20_000) { onMain { graph.player.engine.track?.id } != before && onMain { graph.player.exo.isPlaying } }
+        timing("tap Next until the next song plays", System.currentTimeMillis() - nextAt)
 
         // Pause and play again
         compose.onNode(hasContentDescription("Pause") and hasAnyAncestor(hasTestTag("now-playing"))).performClick()
