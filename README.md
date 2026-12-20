@@ -75,6 +75,20 @@ All settings are environment variables. Put them in `/etc/gaia-songs.env` (syste
 | `GSONGS_WORKERS` | `2` | Background conversion workers. |
 | `GSONGS_THREADS` | `64` | Web server threads. Every open tab or phone keeps one live-update connection (one thread) open; raise this for many devices. |
 | `GSONGS_FFMPEG` / `GSONGS_FFPROBE` | found on `PATH` | Explicit binary paths. |
+| `GSONGS_NAVIDROME` | `1` | `0` turns Navidrome off for good (Admin > Settings can also switch it off while Songs runs). |
+| `GSONGS_NAVIDROME_PORT` | `4533` | Navidrome's local port (127.0.0.1 only; reach it at `/navidrome` on the Songs address). |
+| `GSONGS_DOWNTIFY` | `1` | `0` turns Downtify (Admin > Add songs) off for good. |
+| `GSONGS_DOWNTIFY_PORT` | `8766` | Downtify's local port (127.0.0.1 only, never reachable from outside). |
+
+## Navidrome and Downtify (parts of Songs)
+
+Songs runs both itself. There is nothing else to install, start or keep updated: `systemctl restart songs` restarts all of it.
+
+- **First start:** Songs downloads Navidrome and, for Downtify, uv, Deno and Downtify's Python packages into `GSONGS_DATA/bundled/` (about 320 MB on disk once unpacked). Every download is a pinned version, checked against a SHA-256 or commit id written in `bundled.py`; anything else is refused. This runs in the background, so Songs is usable at once; Admin > Navidrome and Admin > Add songs show progress. Downtify needs `git` and `ffmpeg` on the server (`sudo apt install git ffmpeg`).
+- **Navidrome:** every published song appears in Navidrome within a minute (hard links in `GSONGS_DATA/navidrome/music`, no extra space). Songs writes its song names into the files' tags so other apps show the same names. Listeners get a password for other apps in Account > Other music apps, then use the server address `https://<your Songs address>/navidrome` with their username and that password in Symfonium, Feishin, Tempo, DSub and similar apps. Songs keeps Navidrome's admin account to itself (`GSONGS_DATA/navidrome/songs-admin.json`).
+- **Downtify:** Admin > Add songs searches by name or takes a Spotify, YouTube Music, Deezer or SoundCloud link. Ticked songs download in the background and go through the normal upload pipeline. Tick the rights box to publish them straight away; otherwise they are drafts. Only download music you have the rights to.
+- **Logs:** `GSONGS_DATA/navidrome/navidrome.log` and `GSONGS_DATA/downtify/downtify.log`, also shown at the bottom of their Admin pages.
+- **Memory:** Navidrome uses about 50 to 100 MB and Downtify about 150 to 250 MB. Turn either off in Admin > Settings if the server is short of memory.
 
 ## Admin guide
 
@@ -184,7 +198,7 @@ Restore: stop the service, put `gaia.db` at `data/gaia.db` (delete any stale `ga
 git pull
 python install.py --no-start     # new dependencies, migrations
 npm ci && npm run build          # only if the frontend changed
-sudo systemctl restart gaia-songs
+sudo systemctl restart songs
 ```
 
 Back up `data/gaia.db` first. See CHANGELOG.md.
@@ -204,6 +218,8 @@ Back up `data/gaia.db` first. See CHANGELOG.md.
 | Folder import returns `import_disabled` | Set `GSONGS_IMPORT_ALLOWLIST`. |
 | Google button missing | Both Google variables must be set; restart. |
 | Port already in use | `python install.py --port 8010` or set `GSONGS_PORT`. |
+| Admin > Navidrome or Add songs says it could not start | The message says what is missing (for example `git` or `ffmpeg`). The log at the bottom of the page has details. A failed download is tried again every five minutes. |
+| An app can't sign in to Navidrome | Use the address ending in `/navidrome`, the username shown in Account > Other music apps and a password made there (not your Songs password). |
 
 ## Known limits
 

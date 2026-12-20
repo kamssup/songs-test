@@ -47,3 +47,16 @@ review the GPL obligations.
 |---|---|
 | Fraunces (latin, latin-ext) | SIL Open Font License 1.1 — see `frontend/public/fonts/OFL.txt` |
 | Work Sans (latin, latin-ext) | SIL Open Font License 1.1 — see `frontend/public/fonts/OFL.txt` |
+
+## Programs Songs downloads and runs as helpers
+Songs does not ship these. On first start it downloads them (pinned versions, checked against SHA-256 sums or a commit id in `bundled.py`) into its data folder and runs them, unmodified, as separate processes.
+
+| Program | Version | Licence | Source |
+|---|---|---|---|
+| Navidrome | 0.65.0 | GPL-3.0 | https://github.com/navidrome/navidrome |
+| Downtify | 3.16.1 | AGPL-3.0 | https://github.com/henriquesebastiao/downtify |
+| Deno | 2.9.9 | MIT | https://github.com/denoland/deno |
+| uv | 0.14.0 | MIT OR Apache-2.0 | https://github.com/astral-sh/uv |
+
+Downtify's own Python packages are installed from PyPI as listed in its `requirements.txt`. Downtify downloads music from
+services such as YouTube Music; whoever uses it is responsible for having the rights to what they download.

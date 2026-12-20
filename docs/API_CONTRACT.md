@@ -74,6 +74,15 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 - Settings: GET/PUT /api/admin/settings
 - Audit: GET /api/admin/audit?offset&limit&actor&action ; Activity (all users): GET /api/admin/activity?user_id=&type= ; GET /api/admin/stats (global listening stats)
 - POST /api/admin/import-folder {path}
+- Navidrome: GET /api/admin/navidrome -> {state, ready, url, version, status, songs_published, songs_linked, last_sync, scan, accounts[], log[]}; POST /api/admin/navidrome/sync|restart (202); DELETE /api/admin/navidrome/accounts/<user_id>
+- Add songs (Downtify): GET /api/admin/downtify -> {ready, status, version, waiting_files, imports[], log[]}; GET /api/admin/downtify/find?q= (name or link) -> {kind, name, subtitle, cover_url, albums[], songs[{id,title,artists,album,cover_url,duration_ms,raw}]}; POST /api/admin/downtify/add {songs:[raw], rights} -> 202 {ids, imports}; GET /api/admin/downtify/imports; POST /api/admin/downtify/imports/<id>/retry; DELETE /api/admin/downtify/imports (clears done and failed); POST /api/admin/downtify/import-folder {rights}; POST /api/admin/downtify/restart; GET /api/admin/downtify/cover?url= (covers from known music image hosts only)
+- 503 navidrome_not_ready / downtify_not_ready while a part is installing or starting; 502 navidrome_error / downtify_error when it answers with an error.
+
+## Other music apps (Navidrome inside Songs)
+- GET /api/me/navidrome -> {available, ready, state, url, username|null, password_set_at|null}
+- POST /api/me/navidrome/password -> {url, username, password}: makes the user's Navidrome account if needed and gives it a new password, shown only in this answer (10 an hour)
+- DELETE /api/me/navidrome: removes the user's Navidrome account
+- /navidrome/... is Navidrome itself (web player; Subsonic API at /navidrome/rest for apps)
 
 ## Agent API /api/v1 (Bearer token) — see openapi.json
 Scopes: tracks:read tracks:write playlists:write library:read publish.

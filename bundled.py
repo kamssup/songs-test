@@ -262,6 +262,8 @@ def install_downtify(c, report=None) -> Path:
                 _run([str(uv), "pip", "install", "--quiet", "--python", str(base / "venv" / "bin" / "python"),
                       "-r", str(base / "src" / "requirements.txt")], env, cwd=base, timeout=1800,
                      what="Installing Downtify's packages")
+            # the venv holds its own copies (hard links) of the packages, so the download cache is no longer needed
+            shutil.rmtree(root(c) / "uv-cache", ignore_errors=True)
             log.info("Downtify %s installed at %s", DOWNTIFY["version"], base)
             return downtify_python(c)
         finally:

@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.BarChart
@@ -542,7 +542,7 @@ private fun OtherAppsSettings() {
                         ) { Text(if (o.username != null) "Get a new password" else "Get a password", fontWeight = FontWeight.Bold) }
                         if (o.username != null) OutlinedButton(onClick = { turningOff = true }, enabled = o.ready && !busy) { Text("Turn off", color = e.text) }
                     }
-                    if (o.ready && o.username != null) SettingRow(Icons.Rounded.OpenInNew, "Navidrome web player", "Opens in your browser",
+                    if (o.ready && o.username != null) SettingRow(Icons.AutoMirrored.Rounded.OpenInNew, "Navidrome web player", "Opens in your browser",
                         onClick = { app.openWeb("navidrome/") })
                 }
             }

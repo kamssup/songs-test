@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 20, Navidrome and Downtify inside Songs)
+- **Other music apps.** Songs now runs Navidrome itself, so Subsonic apps (Symfonium, Feishin, Tempo, DSub and others) can play the library. There is still one service to run: on its first start Songs downloads Navidrome 0.65.0 from Navidrome's GitHub releases, checks it against a SHA-256 pinned in `bundled.py`, and starts it on 127.0.0.1. It stops with Songs and restarts if it stops. Apps use the server address `https://songs.abinaavk.com/navidrome`; Songs serves Navidrome there, so no new tunnel or port is needed.
+- Every published song gets a hard link in Navidrome's folder (no extra disk space) within a minute of a change, and Songs writes its tidied names into the file's tags so other apps show the same names. Admin > Settings can turn the tag writing off.
+- Account > Other music apps (site) and Settings > Other music apps (app 1.3.0) give a listener a username and a password made only for those apps. Admin > Navidrome shows status, the library count, and the accounts, and can remove one. Accounts of disabled or removed users are removed from Navidrome on their own. The Navidrome web player at `/navidrome` opens already signed in for Songs users who have an account.
+- **Admin > Add songs.** Songs also runs Downtify (3.16.1, installed once from a pinned commit with uv, plus Deno for YouTube). Search by name or paste a Spotify, YouTube Music, Deezer or SoundCloud link, tick songs, confirm the rights, and Songs downloads them and adds them through the normal upload pipeline (tags, cover, lyrics, duplicate check). The source audio is kept as it is, with no re-encoding. Downtify is only reachable from Songs itself.
+- Admin > Settings has switches for both parts. `GSONGS_NAVIDROME=0` or `GSONGS_DOWNTIFY=0` turns one off for good; `GSONGS_NAVIDROME_PORT` (4533) and `GSONGS_DOWNTIFY_PORT` (8766) move their local ports.
+
 ### Added (Dec 19, Android app)
 - **Songs for Android** (`android/`): a native Kotlin app with Android's own player. It plays in the background with lock screen, notification and Bluetooth controls, switches devices with the website, downloads songs for offline, uploads and contributes songs (also by sharing files to it), and has playlists, likes, synced lyrics, the queue, autoplay, a sleep timer, stats and activity. Same four tabs and account button as the website. See android/README.md.
 - **App updates from your own server.** CI signs each new version and commits it to `android/release/`; after the usual pull and restart, `GET /api/app/android` offers it to signed-in apps, which check the file and its signing key before Android installs it.
