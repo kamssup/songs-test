@@ -1009,3 +1009,26 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 /* the dot pattern on the panels that cover the page too: the player, the On air panel, sheets and menus */
 .mini, .onair, .menu, .modal { background-image: var(--dots); background-size: 6px 6px; }
 @media (min-width: 760px) { .player { background-image: var(--dots); background-size: 6px 6px; } }
+
+/* Phones: the mini player and the tab bar as in the app. A calm panel with a hint of the song's colour, a small
+   cover, the title and artists, a heart and a plain play button, and a thin line for the progress. Under it the four
+   tabs on the page itself, the selected one with a soft pill behind its icon. */
+@media (max-width: 759px) {
+  .mini { --mp: #f2f2f4; background: linear-gradient(90deg, color-mix(in oklab, var(--mc, var(--mustard)) 14%, var(--mp)), var(--mp)); color: var(--text);
+    border-radius: 14px; height: 60px; padding: 8px 2px 8px 8px; box-shadow: 0 8px 20px rgba(0, 0, 0, .18); }
+  [data-theme=dark] .mini { --mp: #1c1c1e; background: linear-gradient(90deg, color-mix(in oklab, var(--mc, var(--mustard)) 22%, var(--mp)), var(--mp));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .5); }
+  .mini .cover { width: 42px; border-radius: 8px; }
+  .mini .ntxt b { font-size: 14px; font-weight: 700; color: var(--text); }
+  .mini .ntxt small { color: var(--muted); }
+  .mini .icon-btn { color: var(--text); }
+  .mini-play { width: 48px; height: 48px; background: none; color: var(--text); border-radius: 50%; }
+  .mini-bar { left: 8px; right: 8px; bottom: 2px; height: 2px; background: var(--line); }
+  .mini-bar i { background: var(--text); }
+  .tabbar { background: none; box-shadow: none; border-radius: 0; padding: 2px 0 4px; }
+  .tabbar a { background: none !important; border-radius: 0; color: var(--muted); }
+  .tabbar a.active { color: var(--text); font-weight: 700; }
+  .tpill { width: 58px; height: 30px; border-radius: 999px; display: grid; place-items: center; transition: background var(--t-fast); }
+  .tabbar a.active .tpill { background: color-mix(in srgb, var(--mustard) 28%, transparent); }
+  .dock { background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg) 94%, transparent) 18%, var(--bg)); }
+}
