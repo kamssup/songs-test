@@ -27,6 +27,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.lifecycle.Lifecycle
@@ -83,6 +84,7 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         // Start a song once a second is buffered (the default waits for 2.5 s). After a stall, wait for 5 s before
         // going on, so a slow connection gives one short pause instead of stopping and starting every second. Keep up
         // to five minutes ahead, so most songs are loaded whole early and the next one is ready before this one ends.
+        .setBandwidthMeter(DefaultBandwidthMeter.getSingletonInstance(app))
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30_000, 300_000, 1_000, 5_000)
@@ -106,6 +108,18 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     private var jobs: List<Job> = emptyList()
 
     init {
+        // count stalls (playing, then waiting for data); each new song forgets one, so a good connection recovers
+        exo.addListener(object : Player.Listener {
+            private var last = Player.STATE_IDLE
+            override fun onPlaybackStateChanged(state: Int) {
+                if (last == Player.STATE_READY && state == Player.STATE_BUFFERING && exo.playWhenReady) recentStalls = (recentStalls + 1).coerceAtMost(4)
+                last = state
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (recentStalls > 0) recentStalls--
+                graph.downloads.refreshPlayed()   // the song before this one is now kept whole
+            }
+        })
         exo.skipSilenceEnabled = graph.settings.current.skipSilence
         graph.scope.launch {
             graph.settings.values.collect { v ->
@@ -168,12 +182,30 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         engine.stop()
     }
 
+    /** How fast songs have been arriving lately (ExoPlayer's own estimate), for choosing a quality. */
+    val bandwidth: DefaultBandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(app)
+
+    /** Stalls in the songs played lately; two or more pick the lighter quality for the next songs. */
+    @Volatile var recentStalls = 0
+
+    /**
+     * The quality to ask for. The chosen setting for Wi-Fi or mobile data, then lighter when the connection is slow:
+     * data saver, a measured speed under 400 kbps, or songs stalling lately all pick "low". With the server's
+     * streaming copies that is a 48 kbps Opus file, about a seventh of a 320 kbps MP3.
+     */
     fun quality(): String {
         val s = graph.settings.current
         if (s.dataSaver) return "low"
         val cm = app.getSystemService<ConnectivityManager>()
-        return if (cm?.isActiveNetworkMetered == true) s.cellQuality else s.wifiQuality
+        val chosen = if (cm?.isActiveNetworkMetered == true) s.cellQuality else s.wifiQuality
+        if (chosen == "original" || chosen == "low") return chosen
+        val est = bandwidth.bitrateEstimate
+        val slow = (est in 1 until 400_000) || recentStalls >= 2
+        return if (slow) "low" else chosen
     }
+
+    /** "opus" when the server makes small streaming copies: much less data for the same song. */
+    fun format(): String? = if (graph.config.value?.stream_formats?.contains("opus") == true) "opus" else null
 
     private fun mediaItem(track: Track, qid: String?): MediaItem {
         val api = graph.api
@@ -185,9 +217,12 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
             .setIsPlayable(true)
             .setIsBrowsable(false)
             .build()
+        val q = quality()
+        // A copy kept from an earlier play needs no data, and is the only way to play with no connection.
+        val uri = graph.downloads.playedUri(track.id, q, graph.online.value) ?: api.streamUrl(track.id, q, format())
         return MediaItem.Builder()
             .setMediaId("t${track.id}-q${qid ?: "x"}-${seq++}")
-            .setUri(api.streamUrl(track.id, quality()))
+            .setUri(uri)
             .setCustomCacheKey(cacheKey(track.id))
             .setMediaMetadata(meta)
             .setTag(Entry(track, qid))

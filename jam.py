@@ -147,10 +147,17 @@ def apply_to_member(gs, uid, room, t, activate=None, force=False):
             dev = ps._device(gs, uid, st["active"])
             if not dev or t - dev["last_seen"] > ps.DEVICE_TIMEOUT:
                 st["active"] = None
+        same_song = (st["idx"] == room["idx"] and 0 <= st["idx"] < len(st["queue"]) and 0 <= room["idx"] < len(room["queue"])
+                     and st["queue"][st["idx"]].get("qid") == room["queue"][room["idx"]].get("qid"))
+        was = ps.live_position(st, t, gs) if same_song else None
         st["queue"] = [{"qid": it["qid"], "track_id": it["track_id"], "source": it.get("source", "jam")} for it in room["queue"]]
         st["next_qid"] = room["next_qid"]
         st["idx"] = room["idx"]
         st["pos"] = live_pos(gs, room, t)
+        # a jump in the Jam (or a member far out of step) moves the member's device; a member a little behind because
+        # their song is still loading is left alone, so it doesn't throw the loaded audio away and stall again
+        if was is None or abs(was - st["pos"]) > 3000:
+            ps._sought(st)
         st["ts"] = t
         st["playing"] = bool(room["playing"] and st["active"] and room["queue"])
         st["shuffle"], st["repeat"] = False, "off"

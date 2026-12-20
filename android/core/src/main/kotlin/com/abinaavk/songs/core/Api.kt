@@ -135,6 +135,19 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     /** This device's player id, sent with writes so the live-sync event can say which device made a change. */
     @Volatile var deviceId: String? = null
 
+    /** Library reads kept on the phone (see [ResponseCache]); set by the app for the signed-in account. */
+    @Volatile var cache: ResponseCache? = null
+
+    /** Whether the last read came from the phone's copy because the server couldn't be reached. */
+    @Volatile var lastReadOffline: Boolean = false
+
+    private fun cacheable(method: String, path: String): Boolean {
+        if (method != "GET") return false
+        val p = path.removePrefix("/")
+        return !(p.startsWith("api/player") || p.startsWith("api/realtime") || p.startsWith("api/devices") ||
+            p.startsWith("api/jam") || p.startsWith("api/app/") || p.startsWith("api/admin") || p.contains("/stream"))
+    }
+
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun url(path: String): HttpUrl {
@@ -142,7 +155,8 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
         return requireNotNull((base.toString() + p).toHttpUrlOrNull()) { "Bad path $path" }
     }
 
-    fun streamUrl(trackId: Long, quality: String): String = url("api/tracks/$trackId/stream?quality=${enc(quality)}").toString()
+    fun streamUrl(trackId: Long, quality: String, format: String? = null): String =
+        url("api/tracks/$trackId/stream?quality=${enc(quality)}" + (format?.let { "&format=${enc(it)}" } ?: "")).toString()
     fun coverUrl(id: Long?, size: Int = 300): String? = id?.let { url("api/covers/$it?size=$size").toString() }
 
     // ------------------------------------------------------------------ plumbing
@@ -190,7 +204,21 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
 
     suspend fun <T> call(method: String, path: String, ser: KSerializer<T>, body: JsonElement? = null): T {
         val rb = body?.let { SongsJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
-        val (code, text) = io { rawIo(method, path, rb).use { res -> res.code to res.body?.string().orEmpty() } }
+        val c = cache?.takeIf { cacheable(method, path) }
+        if (kotlin.coroutines.coroutineContext[CacheOnly] != null) {
+            val saved = c?.let { withContext(Dispatchers.IO) { it.get(path) } } ?: throw ApiException(0, "not_saved", "Not saved on this phone.")
+            return SongsJson.decodeFromString(ser, saved)
+        }
+        val (code, text) = try {
+            io { rawIo(method, path, rb).use { res -> res.code to res.body?.string().orEmpty() } }.also { lastReadOffline = false }
+        } catch (e: ApiException) {
+            // no connection: answer from the phone's copy when there is one
+            val saved = if (c != null && e.isNetwork) withContext(Dispatchers.IO) { c.get(path) } else null
+            if (saved == null) throw e
+            lastReadOffline = true
+            200 to saved
+        }
+        if (c != null && code == 200 && !lastReadOffline && text.isNotBlank()) withContext(Dispatchers.IO) { c.put(path, text) }
         return try {
             SongsJson.decodeFromString(ser, text.ifBlank { "{}" })
         } catch (e: Exception) {

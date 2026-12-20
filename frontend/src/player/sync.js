@@ -131,8 +131,24 @@ function reconcile(old, s) {
   if (s.is_playing && !eng.playing) eng.play();
   else if (!s.is_playing && eng.playing) eng.pause();
   const local = eng.getPosition();
-  const thr = s.is_playing ? 2000 : 400;
-  if (Math.abs(local - expected) > thr && !(old && old.version === s.version)) eng.seek(s.is_playing ? expected : (s.position_ms || 0));
+  const want = s.is_playing ? expected : (s.position_ms || 0);
+  if (shouldSeek(old, s, local, want, ps().buffering)) eng.seek(want);
+}
+
+/**
+ * Whether the playing device should jump to the server's position. Only for a real seek (someone moved the position
+ * on purpose, and the server raises seek_id for that), never because this device is a little behind the server's
+ * estimate: while a song loads on a slow connection the estimate runs ahead, and jumping to it threw the loaded audio
+ * away and started loading again, so the song stalled over and over. Servers without seek_id get the old rule, but
+ * not while loading and only for a bigger gap.
+ */
+export function shouldSeek(old, s, local, want, buffering) {
+  const gap = Math.abs(local - want);
+  if (s.seek_id != null && old && old.seek_id != null) return s.seek_id !== old.seek_id && gap > 1500;
+  if (s.seek_id != null && !old) return false;
+  if (buffering) return false;
+  if (old && old.version === s.version) return false;
+  return gap > (s.is_playing ? 4000 : 400);
 }
 
 // ---------------------------------------------------------------- history

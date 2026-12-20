@@ -951,7 +951,7 @@ class PlayerSync(
         val dev = Device(me, ps.deviceName.ifBlank { defaultDeviceName }, deviceType, true, st.volume, true)
         // Offline, this phone plays on its own: it isn't in step with a Jam until it's back (then the Jam is read again).
         set { it.copy(local = true, deviceId = me, state = st.copy(devices = listOf(dev)), devices = listOf(dev), connected = false, ready = true, jam = null) }
-        say("You're offline. Downloaded songs keep playing on this phone.")
+        say("You're offline. Songs saved on this phone keep playing.")
         if (timers == null) startTimers()
         scheduleLeaveLocal()
     }
@@ -1038,9 +1038,9 @@ class PlayerSync(
         return when (name) {
             "play" -> {
                 val asked = a.trackIds.mapNotNull { known[it] }
-                if (asked.isEmpty()) { say("You're offline. Open Downloads to play the songs saved on this phone."); return null }
+                if (asked.isEmpty()) { say("You're offline. Play a downloaded song, or one you played lately."); return null }
                 val list = asked.filter { playable(it) }
-                if (list.isEmpty()) { say("That song isn't downloaded, so it can't play offline."); return null }
+                if (list.isEmpty()) { say("That song isn't saved on this phone, so it can't play offline."); return null }
                 if (a.shuffle) {
                     val first = a.index?.let { i -> max(0, list.indexOfFirst { it.id == asked.getOrNull(i)?.id }) } ?: list.indices.random()
                     val rest = list.filterIndexed { k, _ -> k != first }.shuffled()
@@ -1075,7 +1075,7 @@ class PlayerSync(
             "repeat" -> setLocal { it.copy(repeat = a.repeat ?: "off") }
             "queue_add" -> {
                 val add = a.trackIds.mapNotNull { known[it] }.filter { playable(it) }.map(::entry)
-                if (add.isEmpty()) { say("Only downloaded songs can be queued while offline."); return null }
+                if (add.isEmpty()) { say("Only songs saved on this phone can be queued while offline."); return null }
                 val at = if (a.next) idx + 1 else q.size
                 setLocal { it.copy(queue = q.subList(0, at.coerceIn(0, q.size)) + add + q.subList(at.coerceIn(0, q.size), q.size)) }
             }

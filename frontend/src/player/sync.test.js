@@ -21,3 +21,19 @@ describe('player sync helpers', () => {
     expect(unplayableMessage({ title: 'A', codec: 'alac' }, 'format')).toMatch(/alac/i);
   });
 });
+
+describe('shouldSeek', async () => {
+  const { shouldSeek } = await import('./sync.js');
+  it('jumps only for a real seek when the server counts seeks', () => {
+    const old = { seek_id: 3, version: 10, is_playing: true };
+    expect(shouldSeek(old, { seek_id: 3, version: 11, is_playing: true }, 10000, 16000, false)).toBe(false);
+    expect(shouldSeek(old, { seek_id: 4, version: 11, is_playing: true }, 10000, 60000, false)).toBe(true);
+    expect(shouldSeek(old, { seek_id: 4, version: 11, is_playing: true }, 10000, 10800, false)).toBe(false);
+  });
+  it('never jumps while loading on an older server', () => {
+    const old = { version: 10, is_playing: true };
+    expect(shouldSeek(old, { version: 11, is_playing: true }, 10000, 20000, true)).toBe(false);
+    expect(shouldSeek(old, { version: 11, is_playing: true }, 10000, 20000, false)).toBe(true);
+    expect(shouldSeek(old, { version: 11, is_playing: true }, 10000, 12500, false)).toBe(false);
+  });
+});

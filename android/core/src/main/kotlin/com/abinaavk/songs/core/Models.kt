@@ -247,6 +247,8 @@ data class AuthConfig(
     val android: AndroidRelease? = null,
     /** Years whose Wrapped an admin has opened (empty: Wrapped stays hidden). */
     val wrapped_years: List<Int> = emptyList(),
+    /** Smaller formats the server sends on request ("opus": its streaming copies); empty on older servers. */
+    val stream_formats: List<String> = emptyList(),
 )
 
 /** GET /api/version: one Songs version for the server, the website and the app. */

@@ -10,6 +10,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.abinaavk.songs.core.ApiException
 import com.abinaavk.songs.core.AuthConfig
+import com.abinaavk.songs.core.FileResponseCache
 import com.abinaavk.songs.core.PersistentCookieJar
 import com.abinaavk.songs.core.RecentSearches
 import com.abinaavk.songs.core.SongsApi
@@ -140,7 +141,17 @@ class AppGraph(val app: SongsApp) {
     /** Recent searches, newest first, shared with the website through the account's settings. */
     val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
 
+    /** The phone's copy of this account's library reads: screens open from it at once, and it works offline. */
+    private fun cacheDir(uid: Long) = java.io.File(app.filesDir, "api-cache/$uid")
+
+    private fun attachCache() {
+        api.cache = _user.value?.let { FileResponseCache(cacheDir(it.id)) }
+    }
+
     init {
+        attachCache()
+        scope.launch { _user.collect { attachCache() } }
+        downloads.refreshPlayed()
         watchNetwork()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -168,6 +179,7 @@ class AppGraph(val app: SongsApp) {
             prefs.put(KEY_SERVER, url.toString())
             _server.value = url
             api = SongsApi(url, http)
+            attachCache()
             _config.value = null
         }
         return true
@@ -216,6 +228,8 @@ class AppGraph(val app: SongsApp) {
 
     private fun clearAccount() {
         player.stop()
+        _user.value?.let { u -> runCatching { cacheDir(u.id).deleteRecursively() } }
+        downloads.forgetPlayed()
         cookies.clear()
         prefs.put(KEY_USER, null)
         prefs.put(KEY_RECENT, null)
@@ -330,6 +344,7 @@ class AppGraph(val app: SongsApp) {
                     }
                 }
                 override fun onLost(network: Network) {
+                    downloads.refreshPlayed()
                     scope.launch { _network.value = cm.activeNetwork != null }
                 }
             })
