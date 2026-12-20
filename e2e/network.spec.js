@@ -56,20 +56,21 @@ test('after the connection drops for a few seconds the song carries on, not from
 test.describe('with the service worker on', () => {
   // the other tests keep it off so each test starts clean
   test.use({ serviceWorkers: 'allow' });
-test('opening the site with no connection shows the saved home at once, with no loading placeholders', async ({ page, context }) => {
-  test.setTimeout(60_000);
-  await page.goto('/');
-  await expect(page.getByTestId('greeting')).toBeVisible();
-  // the service worker and the saved copies need a moment to be stored
-  await page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
-  await page.waitForTimeout(1500);
-  await page.reload();
-  await expect(page.getByTestId('greeting')).toBeVisible();
-  await page.waitForTimeout(1000);
-  await context.setOffline(true);
-  await page.reload();
-  await expect(page.getByTestId('greeting')).toBeVisible({ timeout: 5000 });
-  expect(await page.locator('.sk-rows, .skeleton').count(), 'loading placeholders').toBe(0);
-  await context.setOffline(false);
-});
+
+  test('opening the site with no connection shows the saved home at once, with no loading placeholders', async ({ page, context }) => {
+    test.setTimeout(60_000);
+    await page.goto('/');
+    await expect(page.getByTestId('greeting')).toBeVisible();
+    // the service worker and the saved copies need a moment to be stored
+    await page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await expect(page.getByTestId('greeting')).toBeVisible();
+    await page.waitForTimeout(1000);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByTestId('greeting')).toBeVisible({ timeout: 5000 });
+    expect(await page.locator('.sk-rows, .skeleton').count(), 'loading placeholders').toBe(0);
+    await context.setOffline(false);
+  });
 });

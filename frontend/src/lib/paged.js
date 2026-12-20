@@ -28,7 +28,8 @@ export function usePagedTracks(path, params = {}) {
       load(`${key}#p0`).then((d) => {
         if (!d || g0 !== gen.current || items.current.size) return;
         d.items.forEach((t, i) => items.current.set(i, t));
-        setSt((s) => (s.total == null ? { total: d.total, version: s.version + 1, error: null } : s));
+        // also when the request already failed for want of a connection: the saved first page is still worth showing
+        setSt((s) => (s.total == null || (s.error && s.error.status === 0) ? { total: d.total, version: s.version + 1, error: null } : s));
       });
     }
     loadPage(0);
@@ -46,7 +47,13 @@ export function usePagedTracks(path, params = {}) {
       const total = Array.isArray(r) ? list.length : r.total ?? list.length;
       if (p === 0) { for (const i of [...items.current.keys()]) if (i >= total) items.current.delete(i); save(`${key}#p0`, { total, items: list }); }
       setSt((s) => ({ total, version: s.version + 1, error: null }));
-    }).catch((error) => { if (g === gen.current) { pending.current.delete(p); setSt((s) => ({ ...s, total: s.total ?? 0, error })); } });
+    }).catch((error) => {
+      if (g !== gen.current) return;
+      pending.current.delete(p);
+      // offline with the saved first page showing: no error over it
+      if (error.status === 0 && items.current.size) return;
+      setSt((s) => ({ ...s, total: s.total ?? 0, error }));
+    });
   }
   const onRange = useCallback((a, b) => {
     for (let p = Math.floor(a / PAGE); p <= Math.floor(Math.max(a, b - 1) / PAGE); p++) if (!pending.current.has(p) && p * PAGE < (st.total ?? 1)) loadPage(p);

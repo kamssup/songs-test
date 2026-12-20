@@ -25,15 +25,22 @@ export function useApi(path, deps = [], { all = false } = {}) {
     const ac = new AbortController();
     const kept = peek(ckey);
     setSt((s) => ({ path, data: s.path === path && s.data != null ? s.data : kept ?? null, loading: true, error: null }));
+    const keptLater = kept === undefined ? load(ckey).catch(() => undefined) : Promise.resolve(kept);
     if (kept === undefined) {
-      load(ckey).then((d) => { if (d !== undefined && !ac.signal.aborted) setSt((s) => (s.path === path && s.loading && s.data == null ? { ...s, data: d } : s)); });
+      keptLater.then((d) => { if (d !== undefined && !ac.signal.aborted) setSt((s) => (s.path === path && s.loading && s.data == null ? { ...s, data: d } : s)); });
     }
     (all ? getAllPages(path, { signal: ac.signal }) : get(path, { signal: ac.signal }))
       .then((data) => { if (!ac.signal.aborted) { setSt({ path, data, error: null, loading: false }); save(ckey, data); } })
-      .catch((error) => {
+      .catch(async (error) => {
         if (ac.signal.aborted || error.name === 'AbortError') return;
-        // no connection: keep showing what was kept, without an error over it
-        setSt((s) => (s.path === path && s.data != null && error.status === 0 ? { ...s, loading: false } : { path, data: null, error, loading: false }));
+        // No connection: keep showing what was kept, without an error over it. With no connection the request fails
+        // at once, often before this browser's saved copy has been read, so wait for that copy first.
+        const saved = error.status === 0 ? await keptLater : undefined;
+        if (ac.signal.aborted) return;
+        setSt((s) => {
+          const data = s.path === path && s.data != null ? s.data : saved;
+          return error.status === 0 && data != null ? { path, data, error: null, loading: false } : { path, data: null, error, loading: false };
+        });
       });
     return () => ac.abort();
   }, [path, all, ...deps]); // eslint-disable-line
