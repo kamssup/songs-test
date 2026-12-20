@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 20, several server processes)
+- **Downloads no longer stop when a gunicorn worker ends.** Navidrome and Downtify now run under one small helpers process (`python -m helpers_main`) that the first worker starts in its own session. A worker that exits, times out or is recycled leaves it running, so a download carries on; it stops with the Songs service. Every worker shows the same status, log and queue on the Admin pages, and Restart, sync and set-up work from any worker. Nothing changes in the service file. `GSONGS_HELPERS_INLINE=1` keeps the old way.
+- A worker that starts no longer puts other workers' running upload jobs back in the queue; only jobs with no sign of life for 3 minutes are requeued.
+
 ### Added (Dec 20, Jam, waveform, 10-second buttons, recent searches; app 1.5.0)
 - **Jam (listen together).** Start a Jam from the player and share its 6-letter code or invite link (`/jam/<CODE>`); friends who join hear the same song at the same moment on their own devices. The host can let everyone control playback; otherwise guests can still add songs, and a guest who taps a song adds it to the Jam's queue. Each song moves on once when it ends, devices that drift more than 2 s are put back in step, and the host role passes on when the host leaves. Up to 12 people per Jam. Website: Jam button in the player and full-screen player, a "Jam · CODE" pill, and the invite page. App: the same sheet, plus `songs://jam/<CODE>` and `https://songs.abinaavk.com/jam/<CODE>` links.
 - **Waveform seek bar.** The full-screen player shows the song's loud and quiet parts as 80 bars you can tap or drag. The server reads each song once with ffmpeg (decoded in memory, nothing converted or stored but the numbers) and keeps the result in `track_waveforms`. Without ffmpeg the plain bar stays.

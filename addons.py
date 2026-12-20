@@ -1,6 +1,14 @@
 """Runs Navidrome and Downtify as parts of Songs: installs them on first start, starts them with Songs, stops them
 with Songs, restarts them if they stop, and keeps Navidrome's library and accounts in step with Songs.
 
+They run under one small helpers process (python -m helpers_main) that a Songs web process starts in its own
+session. So with several gunicorn workers, a worker that exits, times out or is recycled never stops a download:
+the helpers process carries on, and the next worker uses it. Only one helpers process runs (a lock in the data
+folder). It ends with the Songs server: under systemd with the service, otherwise when the process it watches (the
+gunicorn master, or the single Songs process) ends. Every web process reads its state from bundled/status.json, its
+logs from the helpers' log files and the song queue from the database, so all of them show the same thing; asks such
+as Restart or Sync go to it as files in bundled/requests/.
+
 Admin > Settings turns each part on or off while Songs runs; GSONGS_NAVIDROME=0 or GSONGS_DOWNTIFY=0 turns one off
 for good. Nothing here blocks Songs from starting: installs run in the background and the Admin pages show progress.
 """
@@ -50,6 +58,8 @@ class Part:
                "ready": self.ready}
         if self.child:
             out["process"] = self.child.info()
+        elif getattr(self, "remote", None):
+            out["process"] = self.remote
         return out
 
 
@@ -71,15 +81,119 @@ class Addons:
         self._dt_lock = threading.RLock()    # one Downtify start, setup or reset at a time
         self._dt_resetting = False
         self.dt_client.recover = self._dt_recover
+        self._req_lock = threading.Lock()
+        self._spawned = None                 # the helpers process this web process started, if any
+        self._last_spawn = 0.0
 
     # ------------------------------------------------------------------ lifecycle
-    def start(self):
-        """Run the helpers from exactly one Songs process. If the server runs several (several workers, or a second
-        copy started by hand), the first to take the lock runs them and the others only use them."""
+    def start(self, inline=None):
+        """In a web process: make sure the helpers process runs, and follow its state.
+
+        inline=True (or GSONGS_HELPERS_INLINE=1) runs the helpers inside this process instead, as before."""
         self.leader = False
-        t = threading.Thread(target=self._lead, name="gs-addon-lock", daemon=True)
+        if inline is None:
+            inline = core._bool(os.environ.get("GSONGS_HELPERS_INLINE"), False)
+        t = threading.Thread(target=self._lead if inline else self._web, name="gs-addon-lock", daemon=True)
         t.start()
         self._threads.append(t)
+
+    # ------------------------------------------------------------------ web processes
+    def _web(self):
+        while not self.stop_flag.is_set():
+            try:
+                if self._lock_free():
+                    self._spawn_helpers()
+            except Exception:
+                log.exception("could not start the Songs helpers process")
+            self._follow()
+            if self.stop_flag.wait(3):
+                return
+
+    def _lock_free(self) -> bool:
+        import fcntl
+        p = bundled.root(self.gs.cfg) / "helpers.lock"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return True
+        finally:
+            os.close(fd)
+
+    def _spawn_helpers(self):
+        """Start the helpers process in its own session, so it outlives this web process."""
+        import json
+        import subprocess
+        import sys
+        if time.time() - self._last_spawn < 15:
+            return               # one just started and may still be taking the lock
+        self._last_spawn = time.time()
+        ppid = os.getppid()
+        watch = ppid if "gunicorn" in children.cmdline(ppid) else os.getpid()
+        argv = [sys.executable, "-m", "helpers_main", "--watch", str(watch),
+                "--config", json.dumps(self.gs.cfg.overrides)]
+        self._spawned = subprocess.Popen(argv, cwd=str(core.ROOT), stdin=subprocess.DEVNULL, close_fds=True,
+                                         start_new_session=True)
+        log.info("started the Songs helpers process (pid %s, ends with process %s)", self._spawned.pid, watch)
+        threading.Thread(target=self._spawned.wait, name="gs-helpers-reap", daemon=True).start()
+
+    # ------------------------------------------------------------------ the helpers process
+    def run_helpers(self, watch_pid: int | None = None) -> int:
+        """Body of the helpers process. Returns when Songs stops, or at once when another helpers process runs."""
+        if not self._take_lock():
+            log.info("another Songs helpers process is running; this one exits")
+            return 1
+        self.leader = True
+        log.info("Songs helpers process runs Navidrome and Downtify (pid %s)", os.getpid())
+        for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop), ("requests", self._requests_loop),
+                         ("status", self._status_loop)):
+            t = threading.Thread(target=self._guard, args=(name, fn), name=f"gs-addon-{name}", daemon=True)
+            t.start()
+            self._threads.append(t)
+        while not self.stop_flag.wait(2):
+            if watch_pid and not children.alive(watch_pid):
+                log.info("process %s ended, so the Songs helpers stop", watch_pid)
+                break
+        self.stop()
+        self.write_status()
+        return 0
+
+    def _requests_loop(self):
+        while not self.stop_flag.wait(1):
+            self._take_requests("")
+
+    def _status_loop(self):
+        while not self.stop_flag.is_set():
+            self.write_status()
+            self.stop_flag.wait(2)
+
+    def write_status(self):
+        import json
+        p = bundled.root(self.gs.cfg) / "status.json"
+        data = {"pid": os.getpid(), "at": time.time(), "running": not self.stop_flag.is_set(),
+                "navidrome": self.nd.view(), "downtify": self.dt.view(),
+                "last_sync": self.last_sync, "last_sync_result": self.last_sync_result}
+        tmp = p.with_suffix(".tmp")
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(data, default=str))
+            os.replace(tmp, p)
+        except OSError:
+            pass
+
+    def read_status(self) -> dict | None:
+        import json
+        try:
+            data = json.loads((bundled.root(self.gs.cfg) / "status.json").read_text())
+        except (OSError, ValueError):
+            return None
+        if not data.get("running") or time.time() - float(data.get("at") or 0) > 15 or not children.alive(int(data.get("pid") or 0)):
+            return None
+        return data
 
     def _take_lock(self) -> bool:
         import fcntl
@@ -107,7 +221,8 @@ class Addons:
             if got:
                 self.leader = True
                 log.info("this Songs process runs Navidrome and Downtify (pid %s)", os.getpid())
-                for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop)):
+                for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop),
+                                 ("requests", self._requests_loop), ("status", self._status_loop)):
                     t = threading.Thread(target=self._guard, args=(name, fn), name=f"gs-addon-{name}", daemon=True)
                     t.start()
                     self._threads.append(t)
@@ -134,9 +249,13 @@ class Addons:
         d = bundled.root(self.gs.cfg) / "requests"
         if not d.is_dir():
             return
-        for f in d.glob(prefix + "-*"):
-            f.unlink(missing_ok=True)
-            self._do(f.name)
+        with self._req_lock:
+            for f in d.glob(f"{prefix}-*" if prefix else "*"):
+                try:
+                    f.unlink()
+                except FileNotFoundError:
+                    continue         # another thread took it
+                self._do(f.name)
 
     def _do(self, what: str):
         if what == "navidrome-sync":
@@ -152,8 +271,11 @@ class Addons:
             (self.nd_kick if part is self.nd else self.dt_kick).set()
 
     def _follow(self):
-        """In a process that doesn't run the helpers: show them as ready when they answer."""
+        """In a process that doesn't run the helpers: show the state the helpers process reports, checked by asking
+        each helper whether it answers."""
         c, d = self.gs.cfg, self.gs.db
+        st = self.read_status() or {}
+        self.last_sync, self.last_sync_result = st.get("last_sync"), st.get("last_sync_result")
         for part, on, probe in ((self.nd, navidrome.enabled(d, c), lambda: self.nd_client.ping() is not None),
                                 (self.dt, downtify.enabled(d, c), lambda: self.dt_client.health() is not None)):
             if not on:
@@ -165,8 +287,14 @@ class Addons:
                 ok = probe()
             except Exception:
                 ok = False
+            v = st.get(part.name) or {}
             part.ready = ok
-            part.set("running" if ok else "starting", "" if ok else "Another Songs process is starting it")
+            part.remote = v.get("process")
+            if v and v.get("state") in ("installing", "failed") or (v and not ok):
+                part.state, part.detail, part.error, part.progress = (v.get("state", "starting"), v.get("detail", ""),
+                                                                      v.get("error", ""), v.get("progress"))
+            else:
+                part.set("running" if ok else "starting", "" if ok else "Songs is starting it")
 
     def stop(self):
         self.stop_flag.set()

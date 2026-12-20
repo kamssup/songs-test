@@ -41,6 +41,8 @@ def _bool(v, default=False):
 class Config:
     def __init__(self, overrides: dict | None = None):
         o = {k.upper(): v for k, v in (overrides or {}).items()}
+        # kept so the helpers process (addons) can be started with the same settings as the web process
+        self.overrides = {k: v for k, v in o.items() if isinstance(v, (str, int, float, bool)) or v is None}
 
         def g(key, default=None):
             if key in o:

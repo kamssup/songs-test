@@ -77,7 +77,7 @@ npm run test:e2e        # Playwright; needs a running server
 
 ## Running under gunicorn
 
-`python app.py` (Waitress) is the supported launcher. gunicorn works too, with one or more workers: realtime events (device sync, Jam) are shared between workers through the database, and only one worker runs Navidrome and Downtify.
+`python app.py` (Waitress) is the supported launcher. gunicorn works too, with one or more workers: realtime events (device sync, Jam) are shared between workers through the database, and Navidrome and Downtify run under one separate helpers process that the first worker starts. A worker that exits, times out or is recycled doesn't stop them, so downloads carry on; the helpers stop with the Songs service.
 
 ```
 gunicorn -w 2 --threads 32 -b 127.0.0.1:8004 app:app
