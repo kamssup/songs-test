@@ -122,7 +122,7 @@ class LiveServerTest {
         assertTrue(o.url.endsWith("/navidrome"), o.url)
         assertEquals(false, o.ready)
         assertNull(o.username)
-        assertFailsWith<ApiException> { a.newOtherAppsPassword() }.also { assertEquals(503, it.status) }
+        assertFailsWith<ApiException> { a.newOtherAppsPassword() }.also { assertEquals(409, it.status) }
     }
 
     @Test fun likesPlaylistsAndSettings() = runBlocking<Unit> {
