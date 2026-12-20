@@ -11,12 +11,11 @@ jobs:
           H=https://songs.abinaavk.com
           F='%{http_code} dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} first_byte=%{time_starttransfer} total=%{time_total} bytes=%{size_download}\n'
           echo "== runner region"; curl -s https://ipinfo.io/json | grep -E '"(city|country)"' || true
-          for p in /api/health /api/version /api/auth/config /; do
-            for i in 1 2 3 4 5; do echo -n "$p #$i "; curl -s -o /dev/null -w "$F" -H 'Accept-Encoding: gzip, br' "$H$p"; done
-          done
-          echo "== headers /"; curl -s -D - -o /tmp/index.html -H 'Accept-Encoding: gzip, br' "$H/" | grep -iE '^(HTTP|server|content-encoding|cache-control|cf-cache-status|content-type)'
+          echo "== 30 health checks one after another (seconds to first byte)"; for i in $(seq 30); do curl -s -o /dev/null -w "%{time_starttransfer} " "$H/api/health"; done; echo
+          echo "== 30 health checks reusing one connection"; curl -s -o /dev/null -w "%{time_starttransfer}\n" $(for i in $(seq 30); do echo "$H/api/health"; done) | tr '\n' ' '; echo
+          echo "== cf-ray (which Cloudflare site answered)"; for i in 1 2 3 4 5; do curl -s -D - -o /dev/null "$H/api/health" | grep -i '^cf-ray' ; done
+          echo "== headers /"; curl -s -D - -o /tmp/i.html --compressed "$H/" | grep -iE '^(HTTP|server|content-encoding|cache-control|cf-cache-status|content-type)'
           echo "== headers /api/health"; curl -s -D - -o /dev/null "$H/api/health" | grep -iE '^(HTTP|server|cache-control|cf-cache-status|alt-svc)'
-          (gunzip -c /tmp/index.html 2>/dev/null || cat /tmp/index.html) > /tmp/i.html
           for a in $(grep -oE '/assets/[^"]+\.(js|css)' /tmp/i.html | sort -u); do
             echo "== asset $a"
             curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip, br' "$H$a" | grep -iE '^(HTTP|content-encoding|cache-control|cf-cache-status|content-length)'
