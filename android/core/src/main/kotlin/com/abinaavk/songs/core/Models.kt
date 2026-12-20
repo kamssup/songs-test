@@ -312,6 +312,8 @@ data class PlayerState(
     val is_playing: Boolean = false,
     val volume: Int = 80,
     val shuffle: Boolean = false,
+    /** "off", "on" or "smart" (Smart Shuffle mixes in songs that fit, marked "smart" in the queue). Older servers send only [shuffle]. */
+    val shuffle_mode: String? = null,
     val repeat: String = "off",
     val queue: List<QueueEntry> = emptyList(),
     val queue_index: Int = -1,
@@ -409,3 +411,7 @@ data class Waveform(val track_id: Long = 0, val bars: List<Int> = emptyList())
 
 @Serializable
 data class ApiErrorBody(val error: String? = null, val message: String? = null, val received: Long? = null)
+
+/** The shuffle mode: "off", "on" or "smart". */
+val PlayerState.shuffleMode: String get() = shuffle_mode ?: if (shuffle) "on" else "off"
+

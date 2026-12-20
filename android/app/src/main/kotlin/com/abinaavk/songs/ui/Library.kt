@@ -974,9 +974,9 @@ private fun LikedCover(ids: List<Long>, modifier: Modifier) {
     if (ids.isEmpty()) { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), modifier, corner = 12.dp); return }
     Box(modifier) {
         MosaicCover(ids, "liked", Modifier.fillMaxSize(), corner = 12.dp, label = "Liked Songs")
-        Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).clip(CircleShape).background(Brush.linearGradient(listOf(e.mustard, e.accent))),
+        Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).clip(CircleShape).background(Color(0x8C000000)),
             contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Favorite, null, tint = LikeRed, modifier = Modifier.size(20.dp))
         }
     }
 }
