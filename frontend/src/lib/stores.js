@@ -1,5 +1,5 @@
 import { createStore } from './store';
-import { get, put, post, setServerTranscodes } from './api';
+import { get, put, post, setServerTranscodes, setStreamFormats } from './api';
 
 const LS = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const LSset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
@@ -29,15 +29,15 @@ export async function loadAuth() {
   // answer follows and signs out only if the session really ended.
   const cachedUser = LS(ME_KEY, null);
   const keptCfg = LS('gs.config', null);
-  if (keptCfg) { setServerTranscodes(keptCfg.transcoding !== false); authStore.set({ config: { ...authStore.get().config, ...keptCfg } }); }
+  if (keptCfg) { setServerTranscodes(keptCfg.transcoding !== false); setStreamFormats(keptCfg.stream_formats); authStore.set({ config: { ...authStore.get().config, ...keptCfg } }); }
   if (cachedUser && !authStore.get().loaded) authStore.set({ user: cachedUser, loaded: true });
   const cfg = get('/api/auth/config').then((c) => {
-    setServerTranscodes(c.transcoding !== false);
+    setServerTranscodes(c.transcoding !== false); setStreamFormats(c.stream_formats);
     authStore.set({ config: { ...authStore.get().config, ...c } });
     LSset('gs.config', c);
   }).catch(() => {
     const c = LS('gs.config', null);
-    if (c) { setServerTranscodes(c.transcoding !== false); authStore.set({ config: { ...authStore.get().config, ...c } }); }
+    if (c) { setServerTranscodes(c.transcoding !== false); setStreamFormats(c.stream_formats); authStore.set({ config: { ...authStore.get().config, ...c } }); }
   });
   const me = get('/api/me').then((r) => {
     LSset(ME_KEY, r.user);

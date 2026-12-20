@@ -99,7 +99,7 @@ export class AudioEngine {
 
   async _src(track) {
     try { const off = await getOfflineBlobUrl(track.id); if (off) return off; } catch { /* ignore */ }
-    return streamUrl(track.id, this.settings.quality);
+    return streamUrl(track.id, this.settings.quality, track.audio_v);
   }
 
   /** Load + (optionally) play a track on the current element. */

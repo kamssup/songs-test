@@ -102,12 +102,13 @@ export function downloadTrack(track, quality, options = {}) {
 async function saveTrack(track, quality, { signal } = {}) {
   if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');
   if (!hasCaches()) throw new Error('Offline storage is not available in this browser.');
-  const q = resolveQuality(quality || settingsStore.get().quality || 'high');
+  const want = quality || settingsStore.get().quality || 'high';
+  const q = resolveQuality(want);
   const capBytes = (Number(settingsStore.get().offlineCap) || 2048) * 1024 * 1024;
   const existing = meta[track.id] ? meta[track.id].bytes || 0 : 0;
   const used = (await usageBytes()) - existing;
   let res;
-  try { res = await fetch(streamUrl(track.id, q), { credentials: 'same-origin', signal }); } catch (e) {
+  try { res = await fetch(streamUrl(track.id, want, track.audio_v), { credentials: 'same-origin', signal }); } catch (e) {
     if (e && e.name === 'AbortError') throw e;
     throw new Error("Can't download while offline.");
   }
