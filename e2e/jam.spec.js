@@ -44,7 +44,8 @@ test('Jam: a friend joins from the invite link and hears the same song', async (
   await expect(page.getByTestId('jam-members').locator('li')).toHaveCount(1);
   await shot(page, testInfo, 'jam-started');
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('jam-pill').first()).toBeVisible();
+  await expect(page.getByTestId('jam-sheet')).toBeHidden();
+  await expect(page.locator('[data-testid=jam-pill]:visible').first()).toBeVisible();
 
   // a friend, in their own browser and account, opens the invite link
   const friendCtx = await browser.newContext({ baseURL, ...testInfo.project.use });
@@ -69,6 +70,7 @@ test('Jam: a friend joins from the invite link and hears the same song', async (
   await expect.poll(async () => trackOf((await audioState(friend))?.src), { timeout: 15000 }).toBe(hostTrack);
   await expect.poll(async () => (await audioState(friend))?.paused, { timeout: 15000 }).toBe(false);
   await friend.keyboard.press('Escape');
+  await expect(friend.getByTestId('jam-sheet')).toBeHidden();
 
   // only the host skips; the friend follows
   const fc = await controls(friend, testInfo);
