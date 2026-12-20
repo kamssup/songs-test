@@ -98,8 +98,8 @@ export function Shelf({ title, kind, items, to, scroll = false, id }) {
 }
 
 /**
- * Page header in the Echo "featured" style: a coloured band with the artwork, a kicker, a serif title, details and
- * the page's main actions. The band takes the item's colour, darkened so cream text always reads.
+ * Page header: the artwork, a small line saying what the page is, the title, details and the page's main actions,
+ * on a soft wash of the item's colour that fades into the page (like the app).
  */
 export function PageHeader({ kind, title, meta, cover, color, children, actions }) {
   useEffect(() => { setHeaderColor(color || null); return () => setHeaderColor(null); }, [color]);

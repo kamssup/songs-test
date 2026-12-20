@@ -13,6 +13,10 @@ test('screenshots', async ({ page, loginAs }, ti) => {
   await page.goto('/');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: out('home' + sfx) });
+  await page.goto('/downloads');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: out('downloads-empty' + sfx) });
+  await page.goto('/');
   await theme(page, 'dark');
   await page.reload();
   await page.waitForTimeout(1500);
@@ -30,6 +34,8 @@ test('screenshots', async ({ page, loginAs }, ti) => {
     await page.getByRole('button', { name: /Open now playing/ }).first().click();
     await page.waitForTimeout(800);
     await page.screenshot({ path: out('now-playing-phone') });
+    await page.keyboard.press('Escape');
+    await page.screenshot({ path: out('album-phone') });
     await page.keyboard.press('Escape');
     return;
   }
