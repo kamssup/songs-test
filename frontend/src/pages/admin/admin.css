@@ -122,7 +122,13 @@
 .dt-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--line); min-width: 0; }
 .dt-row input[type=checkbox] { width: 18px; height: 18px; flex: none; }
 .dt-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.dt-st { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 90px; }
-.dt-st .progress { width: 90px; }
+.dt-st { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 96px; flex: none; }
+.dt-st .badge { white-space: nowrap; }
+.dt-prog { display: flex; align-items: center; gap: 6px; }
+.dt-prog .progress { width: 72px; }
+.dt-import { align-items: flex-start; }
+.dt-msg { display: block; text-align: left; background: none; border: 0; padding: 2px 0 0; font: inherit; font-size: 12px;
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.dt-msg.open { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .dt-cover { border-radius: 4px; object-fit: cover; flex: none; background: var(--elev2); }
 .dt-cover-empty { display: inline-block; }

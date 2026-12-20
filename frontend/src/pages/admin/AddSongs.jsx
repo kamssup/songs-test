@@ -3,7 +3,7 @@ import { Empty, ErrorState, SkeletonRows } from '../../components/States';
 import { get, post, del } from '../../lib/api';
 import { ago, dur } from '../../lib/fmt';
 import { toast, toastError } from '../../lib/stores';
-import { PageTitle, Field, Check, StatusBadge, LICENCES, usePoll } from './common';
+import { PageTitle, Field, Check, LICENCES, usePoll } from './common';
 
 // Find songs by name or link with Downtify (which runs inside Songs) and add them to the library.
 const STATE_TEXT = {
@@ -12,7 +12,42 @@ const STATE_TEXT = {
   starting: 'Downtify is starting.',
   failed: 'Downtify could not start.',
 };
-const IMPORT_LABEL = { queued: 'Waiting', downloading: 'Downloading', importing: 'Adding to library', done: 'Added', failed: 'Failed' };
+const IMPORT_LABEL = { queued: 'Waiting', downloading: 'Downloading', importing: 'Adding', done: 'Added', failed: 'Failed' };
+const IMPORT_TONE = { queued: 'warn', downloading: 'warn', importing: 'warn', done: 'ok', failed: 'bad' };
+const ALREADY_HERE = 'Already in your library.';
+
+// One song in Recent. A long message (a failure, mostly) is cut to a line; tapping it shows all of it.
+function ImportRow({ i, onRetry }) {
+  const [open, setOpen] = useState(false);
+  const here = i.status === 'done' && i.message === ALREADY_HERE;
+  const pct = typeof i.progress === 'number' && i.progress > 0 ? Math.round(i.progress * 100) : null;
+  const msgClass = `small dt-msg ${i.status === 'failed' ? 'adm-err' : 'muted'} ${open ? 'open' : ''}`;
+  return (
+    <li className="dt-row dt-import">
+      <Cover url={i.cover_url} />
+      <span className="dt-t">
+        <b className="ell">{i.title || 'Song'}</b>
+        <span className="muted small ell">{i.artist}</span>
+        {i.message && !here && (
+          <button type="button" className={msgClass} onClick={() => setOpen((v) => !v)} aria-expanded={open}
+            title={open ? 'Show less' : 'Show all'} data-testid="downtify-import-msg">{i.message}</button>
+        )}
+      </span>
+      <span className="dt-st">
+        <span className={`badge ${here ? '' : IMPORT_TONE[i.status] || ''}`}>{here ? 'In library' : IMPORT_LABEL[i.status] || i.status}</span>
+        {i.status === 'downloading' && (
+          <span className="dt-prog">
+            <span className={`progress ${pct == null ? 'indeterminate' : ''}`} role="progressbar" aria-label={`Download of ${i.title}`}
+              aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct ?? 0}%` }} /></span>
+            {pct != null && <span className="muted small">{pct}%</span>}
+          </span>
+        )}
+        <span className="muted small">{ago(i.updated_at)}</span>
+        {i.status === 'failed' && <button className="btn btn-sm" onClick={() => onRetry(i)}>Try again</button>}
+      </span>
+    </li>
+  );
+}
 
 export const coverSrc = (u) => (u ? `/api/admin/downtify/cover?url=${encodeURIComponent(u)}` : '');
 
@@ -85,7 +120,7 @@ export default function AddSongs() {
 
   return (
     <div data-testid="admin-add-songs">
-      <PageTitle title="Add songs"><span className="muted small">Downtify {info.version}</span></PageTitle>
+      <PageTitle title="Add songs"><span className="muted small">Downtify {info.version}{info.ytdlp ? ` · yt-dlp ${info.ytdlp}` : ''}</span></PageTitle>
 
       {!info.ready && (
         <section className={`card ${st.state === 'failed' ? 'warn' : ''}`} role="status" data-testid="downtify-status">
@@ -173,21 +208,7 @@ export default function AddSongs() {
           {imports.some((i) => ['done', 'failed'].includes(i.status)) && <button className="btn btn-sm" onClick={clear}>Clear finished</button>}</div>
         {!imports.length && <p className="muted">Songs you add appear here while they download.</p>}
         <ul className="dt-list" data-testid="downtify-imports">
-          {imports.map((i) => (
-            <li key={i.id} className="dt-row">
-              <Cover url={i.cover_url} />
-              <span className="dt-t ell"><b>{i.title || 'Song'}</b><span className="muted small ell">{i.artist}</span>
-                {i.message && <span className={`small ${i.status === 'failed' ? 'adm-err' : 'muted'}`}>{i.message}</span>}</span>
-              <span className="dt-st">
-                <StatusBadge status={IMPORT_LABEL[i.status] || i.status} />
-                {i.status === 'downloading' && typeof i.progress === 'number' && (
-                  <div className="progress" role="progressbar" aria-label={`Download of ${i.title}`} aria-valuenow={Math.round(i.progress * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${i.progress * 100}%` }} /></div>
-                )}
-                <span className="muted small">{ago(i.updated_at)}</span>
-              </span>
-              {i.status === 'failed' && <button className="btn btn-sm" onClick={() => retry(i)}>Try again</button>}
-            </li>
-          ))}
+          {imports.map((i) => <ImportRow key={i.id} i={i} onRetry={retry} />)}
         </ul>
       </section>
 

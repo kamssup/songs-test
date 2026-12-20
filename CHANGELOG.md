@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed (Dec 20, Add songs)
+- **Fewer "Could not find a YouTube match" failures.** When Downtify finds no match, Songs searches again with simpler words: the title without ' - From "Film"' and brackets, the main artist only, and the film name. It tries YouTube Music first, then plain YouTube, compares titles loosely (romanised spellings such as Ponaal / Ponal and Vandhu / Vanthu count as the same), checks the length, skips karaoke, remixes and covers, and hands Downtify the video it found. A song fails only after all of that, with a message that says to paste a YouTube link instead.
+- **Songs already in the library are skipped.** A song with the same ISRC, one added from Downtify before, or the same title by the same artist with about the same length is listed as "In library" and not downloaded again.
+- **Downloads survive a restart.** If Songs or Downtify restarts in the middle of an import, the unfinished songs go back to Downtify by themselves (up to 3 times) instead of staying on Downloading.
+- **yt-dlp stays current.** Once a day, while nothing is downloading, Songs checks PyPI and upgrades yt-dlp inside Downtify when a newer release is out, then restarts Downtify. `GSONGS_YTDLP_UPDATE=0` turns this off. Add songs shows the yt-dlp version.
+- On Add songs, the status badge no longer wraps, a download shows a moving bar while Downtify looks for the song and its percentage while it downloads, and a long message can be tapped to read in full.
+
 ### Fixed (Dec 20, Downtify sign-in)
 - After the many-process start-up, Downtify could refuse Songs' saved token, so Find said "Downtify refused Songs' token" and pointed to a button that did not exist. Songs now signs in to Downtify again by itself and repeats the request. If the saved password no longer works either, Songs resets Downtify's own account database (kept as `data/downtify/data-before-reset-<time>`) and sets Downtify up afresh; the library, the list of added songs and Downtify's downloads are not touched. A busy or rate-limited Downtify is never reset.
 - Admin > Add songs now always has a Downtify card with **Set up Downtify again**, **Restart Downtify** and Downtify's log, in every server process.

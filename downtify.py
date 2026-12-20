@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import core
+import dtmatch
 from core import ApiError, jdump, jload, now
 
 log = logging.getLogger("songs.downtify")
@@ -253,23 +254,39 @@ def clean_song(s) -> dict:
     return out
 
 
+ALREADY_HERE = "Already in your library."
+
+
 def add_songs(gs, client: Client, songs: list[dict], rights: dict | None, user_id) -> list[int]:
+    """Queue songs for download. Songs already in the library are listed as done and never downloaded again."""
     d = gs.db
     songs = [clean_song(s) for s in songs][:MAX_BATCH]
     if not songs:
         raise ApiError(422, "no_songs", "Pick at least one song.")
-    res = client.download_batch(songs)
-    keys = [str(k) for k in (res.get("job_ids") or [])]
+    index = dtmatch.library_index(d)
+    have = {i: dtmatch.in_library(d, s, index) for i, s in enumerate(songs)}
+    fetch = [s for i, s in enumerate(songs) if not have[i]]
+    keys = []
+    if fetch:
+        res = client.download_batch(fetch)
+        keys = [str(k) for k in (res.get("job_ids") or [])]
     ids = []
     t = now()
+    k = 0
     with d.tx():
         for i, s in enumerate(songs):
             v = song_view(s)
-            key = keys[i] if i < len(keys) else v["id"]
-            cur = d.x("""INSERT INTO downtify_imports(job_key,song,title,artist,cover_url,status,rights,user_id,created_at,updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                      (key, jdump(s), v["title"][:300], ", ".join(v["artists"])[:300], v["cover_url"][:1000], "queued",
-                       jdump(rights) if rights else None, user_id, t, t))
+            if have[i]:
+                key, status, tid, msg = v["id"], "done", have[i], ALREADY_HERE
+            else:
+                key = keys[k] if k < len(keys) else v["id"]
+                k += 1
+                status, tid, msg = "queued", None, None
+            cur = d.x("""INSERT INTO downtify_imports(job_key,song,title,artist,cover_url,status,track_id,message,rights,
+                                                      user_id,created_at,updated_at)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (key, jdump(s), v["title"][:300], ", ".join(v["artists"])[:300], v["cover_url"][:1000], status,
+                       tid, msg, jdump(rights) if rights else None, user_id, t, t))
             ids.append(cur.lastrowid)
     return ids
 
@@ -281,10 +298,115 @@ def retry(gs, client: Client, iid) -> None:
         raise ApiError(404, "not_found", "Not found.")
     if r["status"] != "failed":
         raise ApiError(409, "not_failed", "Only songs that failed can be tried again.")
-    res = client.download_batch([jload(r["song"], {})])
+    song = jload(r["song"], {})
+    tid = dtmatch.in_library(d, song)
+    if tid:
+        d.x("UPDATE downtify_imports SET status='done', track_id=?, message=?, updated_at=? WHERE id=?",
+            (tid, ALREADY_HERE, now(), iid))
+        return
+    res = client.download_batch([song])
     keys = res.get("job_ids") or [r["job_key"]]
-    d.x("UPDATE downtify_imports SET status='queued', job_key=?, message=NULL, progress=NULL, updated_at=? WHERE id=?",
-        (str(keys[0]), now(), iid))
+    # a song Songs had to search for again is searched again, from the start
+    d.x("""UPDATE downtify_imports SET status='queued', job_key=?, message=NULL, progress=NULL, search_step=0,
+           youtube_id=NULL, resent=0, updated_at=? WHERE id=?""", (str(keys[0]), now(), iid))
+
+
+# --------------------------------------------------------------------------- searching again
+NO_MATCH_RE = __import__("re").compile(r"could not find (?:a youtube|an audio) match|no (?:youtube|audio) match", 2)
+NOT_FOUND_MSG = ("Not found on YouTube Music or YouTube, also with simpler searches. Paste a YouTube link to this "
+                 "song in Find to add it.")
+
+
+def youtube_search(c, query: str, limit=8) -> list[dict]:
+    """Plain YouTube search with the yt-dlp inside Downtify (no API key). [] when it can't search."""
+    import subprocess
+    import bundled
+    py = bundled.downtify_python(c)
+    if not py.exists():
+        return []
+    try:
+        r = subprocess.run([str(py), "-m", "yt_dlp", "--flat-playlist", "--dump-single-json", "--no-warnings",
+                            "--ignore-config", f"ytsearch{int(limit)}:{query}"],
+                           env=bundled.helper_env(c), capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    out = []
+    for e in data.get("entries") or []:
+        if isinstance(e, dict) and e.get("id"):
+            out.append({"id": str(e["id"]), "title": str(e.get("title") or ""), "artists": [],
+                        "channel": str(e.get("channel") or e.get("uploader") or ""), "album": "",
+                        "duration": e.get("duration") or 0})
+    return out
+
+
+def find_again(c, client: Client, song: dict) -> tuple[str, str] | None:
+    """Search YouTube Music, then YouTube, with simpler words. (video id, where) or None."""
+    qs = dtmatch.queries(song)
+    for q in qs:
+        try:
+            rows = client.search(q)
+        except DowntifyError as e:
+            log.info("YouTube Music search for %r failed: %s", q, e)
+            rows = []
+        cands = [{"id": str(x.get("song_id") or ""), "title": str(x.get("name") or ""),
+                  "artists": [str(a) for a in (x.get("artists") or [])], "album": str(x.get("album_name") or ""),
+                  "channel": "", "duration": x.get("duration") or 0}
+                 for x in rows if isinstance(x, dict) and x.get("source", "youtube") == "youtube"]
+        hit = dtmatch.best(song, cands)
+        if hit:
+            log.info("Found %r on YouTube Music with %r: %s", song.get("name"), q, hit["id"])
+            return hit["id"], "YouTube Music"
+    for q in qs[:3]:
+        hit = dtmatch.best(song, youtube_search(c, q), plain_youtube=True)
+        if hit:
+            log.info("Found %r on YouTube with %r: %s", song.get("name"), q, hit["id"])
+            return hit["id"], "YouTube"
+    return None
+
+
+_searching: set[int] = set()
+_search_lock = threading.Lock()
+
+
+def search_again(gs, client: Client, iid: int):
+    """Look for a song Downtify could not match, and hand Downtify the video if found. Runs in its own thread."""
+    d, c = gs.db, gs.cfg
+    try:
+        r = d.one("SELECT * FROM downtify_imports WHERE id=?", (iid,))
+        if not r:
+            return
+        song = jload(r["song"], {})
+        found = None
+        try:
+            found = find_again(c, client, song)
+        except Exception:
+            log.exception("Searching again for %r failed", song.get("name"))
+        if not found:
+            d.x("UPDATE downtify_imports SET status='failed', search_step=2, message=?, progress=NULL, updated_at=? "
+                "WHERE id=?", (NOT_FOUND_MSG, now(), iid))
+            return
+        vid, where = found
+        try:
+            res = client.download_batch([{**song, "youtube_id": vid}])
+        except DowntifyError as e:
+            d.x("UPDATE downtify_imports SET status='failed', search_step=2, youtube_id=?, message=?, updated_at=? "
+                "WHERE id=?", (vid, str(e)[:500], now(), iid))
+            return
+        key = str((res.get("job_ids") or [r["job_key"]])[0])
+        d.x("""UPDATE downtify_imports SET status='queued', job_key=?, search_step=2, youtube_id=?, progress=NULL,
+               message=?, updated_at=? WHERE id=?""", (key, vid, f"Found on {where} with a simpler search.", now(), iid))
+    finally:
+        with _search_lock:
+            _searching.discard(iid)
+
+
+def _start_search(gs, client, iid):
+    with _search_lock:
+        if iid in _searching:
+            return
+        _searching.add(iid)
+    threading.Thread(target=search_again, args=(gs, client, iid), name=f"gs-dt-search-{iid}", daemon=True).start()
 
 
 def imports_out(d, limit=200) -> list[dict]:
@@ -335,6 +457,10 @@ def import_file(gs, row, path: Path) -> int:
     return tid
 
 
+RESEND_AFTER = 30         # seconds a song may be missing from Downtify's queue before Songs hands it back
+MAX_RESENDS = 3
+
+
 def watch_once(gs, client: Client) -> int:
     """Follow Downtify's queue for every song Songs is waiting on. Returns how many rows changed."""
     d, c = gs.db, gs.cfg
@@ -349,13 +475,34 @@ def watch_once(gs, client: Client) -> int:
             jobs[key] = j
     n = 0
     for r in rows:
+        if r["id"] in _searching:
+            continue
+        if r["search_step"] == 1:
+            _start_search(gs, client, r["id"])     # Songs stopped while it was searching again
+            continue
         j = jobs.get(r["job_key"])
         if j is None:
-            # Downtify forgot the job (restarted with it unfinished, or it was cleared). Give it a while, then stop.
-            if now() - r["updated_at"] > 1800:
+            # Downtify forgot the job: it restarted (or Songs did) with the song unfinished. Hand it back, a few times.
+            if now() - r["updated_at"] < RESEND_AFTER:
+                continue
+            if r["resent"] >= MAX_RESENDS:
                 d.x("UPDATE downtify_imports SET status='failed', message=?, updated_at=? WHERE id=?",
                     ("Downtify lost track of this download. Try again.", now(), r["id"]))
                 n += 1
+                continue
+            song = jload(r["song"], {})
+            if r["youtube_id"]:
+                song["youtube_id"] = r["youtube_id"]
+            try:
+                res = client.download_batch([song])
+            except DowntifyError as e:
+                log.info("Could not give %r back to Downtify yet: %s", r["title"], e)
+                continue
+            key = str((res.get("job_ids") or [r["job_key"]])[0])
+            d.x("""UPDATE downtify_imports SET status='queued', job_key=?, progress=NULL, resent=resent+1, message=?,
+                   updated_at=? WHERE id=?""", (key, "Downtify restarted, so this starts again.", now(), r["id"]))
+            log.info("Downtify had forgotten %r; queued it again", r["title"])
+            n += 1
             continue
         st = j.get("status")
         if st in ("queued", "downloading"):
@@ -364,13 +511,22 @@ def watch_once(gs, client: Client) -> int:
                 prog = max(0.0, min(1.0, float(prog) / 100.0)) if prog is not None else None
             except (TypeError, ValueError):
                 prog = None
-            if st != r["status"] or prog != r["progress"]:
+            jmsg = str(j.get("message") or "")[:300] or None
+            if st != r["status"] or prog != r["progress"] or jmsg != r["message"]:
                 d.x("UPDATE downtify_imports SET status=?, progress=?, message=?, updated_at=? WHERE id=?",
-                    (st, prog, str(j.get("message") or "")[:300] or None, now(), r["id"]))
+                    (st, prog, jmsg, now(), r["id"]))
                 n += 1
         elif st == "error":
-            d.x("UPDATE downtify_imports SET status='failed', message=?, updated_at=? WHERE id=?",
-                (str(j.get("message") or "Downtify could not download this song.")[:500], now(), r["id"]))
+            msg = str(j.get("message") or "Downtify could not download this song.")
+            if NO_MATCH_RE.search(msg) and r["search_step"] == 0 and not r["youtube_id"]:
+                d.x("UPDATE downtify_imports SET status='downloading', search_step=1, progress=NULL, message=?, "
+                    "updated_at=? WHERE id=?", ("Searching again with simpler words", now(), r["id"]))
+                _start_search(gs, client, r["id"])
+            else:
+                if NO_MATCH_RE.search(msg):
+                    msg = NOT_FOUND_MSG
+                d.x("UPDATE downtify_imports SET status='failed', message=?, updated_at=? WHERE id=?",
+                    (msg[:500], now(), r["id"]))
             n += 1
         elif st == "done":
             fn = j.get("filename")
