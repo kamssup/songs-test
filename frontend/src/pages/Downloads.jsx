@@ -68,8 +68,7 @@ export default function Downloads() {
 
       {tracks.length === 0 ? (
         <Empty icon="download" title="No downloads yet">
-          Open an album, a playlist or <Link to="/liked">Liked Songs</Link> and press <b>Download</b>, or choose “Download for offline” in any song’s menu.
-          They play here even with no connection.
+          Press Download on an album, a playlist or <Link to="/liked">Liked Songs</Link>, or in a song’s menu. Downloads play here with no connection.
         </Empty>
       ) : (
         <>

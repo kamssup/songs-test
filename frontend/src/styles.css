@@ -176,11 +176,15 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .skeleton { background: linear-gradient(90deg, var(--elev) 25%, var(--elev2) 50%, var(--elev) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 .sk-row { display: flex; gap: 12px; align-items: center; padding: 8px 0; }
-.empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 52px 16px; color: var(--muted); }
-.empty > .icon { width: 68px; height: 68px; padding: 16px; border-radius: 50%; background: var(--panel); color: var(--accent-fg); box-shadow: var(--shadow-1); }
-.empty h3 { color: var(--text); font-size: 22px; }
-.empty p { margin: 0; max-width: 440px; font-style: italic; }
+.empty { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: center; text-align: left;
+  padding: 18px 20px; margin: 20px 0 8px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+.empty > .icon { grid-column: 1; grid-row: 1 / span 2; width: 52px; height: 52px; padding: 13px; border-radius: 14px; background: var(--brand); color: #fff; }
+.empty h3 { grid-column: 2; color: var(--text); font-size: 18px; margin: 0; align-self: end; }
+.empty h3:not(:has(+ p)) { grid-row: 1 / span 2; align-self: center; }
+.empty p { grid-column: 2; margin: 0; font-size: 14px; line-height: 1.5; align-self: start; }
+.empty > :not(.icon):not(h3):not(p) { grid-column: 3; grid-row: 1 / span 2; }
 .empty a { text-decoration: underline; }
+@media (max-width: 560px) { .empty > :not(.icon):not(h3):not(p) { grid-column: 1 / -1; grid-row: auto; margin-top: 12px; } }
 
 /* ---------- covers: artwork, or a sunburst with initials ---------- */
 .cover { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--elev2); flex: none; color: #ffffff; }
@@ -247,26 +251,24 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .off-pill:hover, .dl-pill:hover { text-decoration: none; }
 
 /* ---------- featured band (Echo's teal "on air" block): home, page headers, downloads ---------- */
-.feat { --fc: var(--teal); display: flex; gap: 28px; align-items: center; color: var(--on-feat); border-radius: 28px; padding: 26px; margin: 8px 0 8px; position: relative; overflow: hidden;
-  background: color-mix(in oklab, var(--fc) 40%, #18152b); box-shadow: 0 4px 0 color-mix(in oklab, var(--fc) 30%, #0b0918), 0 20px 40px rgba(47, 30, 20, .22); }
-.feat.home-feat, .feat.dl-feat { background: var(--teal); box-shadow: 0 4px 0 var(--teal-edge), 0 20px 40px rgba(47, 111, 106, .28); }
-.feat::after { content: ""; position: absolute; right: -60px; top: -60px; width: 260px; height: 260px; border-radius: 50%; pointer-events: none;
-  background: repeating-radial-gradient(circle, transparent 0 10px, rgba(247, 245, 255, .08) 10px 12px); }
+/* Page headers (albums, playlists, Liked Songs, Downloads): the artwork and title on a soft wash of the page's colour
+   that fades into the background, like the app. No solid band, no printed edge. */
+.feat { --fc: var(--mustard); display: flex; gap: 28px; align-items: flex-end; color: var(--text); border-radius: 24px; padding: 26px; margin: 8px 0 8px; position: relative; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 46%, transparent), color-mix(in oklab, var(--fc) 10%, transparent) 78%, transparent); }
 .feat-art { width: clamp(120px, 15vw, 190px); flex: none; position: relative; z-index: 1; }
 .feat-art .cover { width: 100%; box-shadow: 0 14px 30px rgba(0, 0, 0, .3); border-radius: 18px; }
 .feat-art .cover.round { border-radius: 50%; }
-.dl-feat .feat-art { aspect-ratio: 1; border-radius: 22px; background: repeating-conic-gradient(from 0deg at 50% 110%, var(--accent) 0 8deg, var(--mustard) 8deg 16deg); display: flex; align-items: center; justify-content: center; color: #ffffff; }
+.dl-feat .feat-art { aspect-ratio: 1; border-radius: 22px; background: linear-gradient(135deg, var(--teal), #3d8bff); box-shadow: 0 14px 30px rgba(0, 0, 0, .25); display: flex; align-items: center; justify-content: center; color: #ffffff; }
 .ftext { position: relative; z-index: 1; min-width: 0; flex: 1; }
-.kicker { text-transform: uppercase; letter-spacing: .16em; font-size: 12px; font-weight: 700; color: var(--accent-fg); margin: 0; }
-.feat .kicker { color: var(--kicker-on-feat); }
-.feat h1 { font-size: clamp(28px, 3.6vw, 48px); line-height: 1.04; margin: 8px 0 10px; font-weight: 800; overflow-wrap: anywhere; text-wrap: balance; letter-spacing: -.02em; }
-.feat p, .fmeta { max-width: 560px; line-height: 1.55; opacity: .92; margin: 0; }
+.kicker { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
+.feat h1 { font-size: clamp(28px, 3.6vw, 48px); line-height: 1.04; margin: 6px 0 8px; font-weight: 700; overflow-wrap: anywhere; text-wrap: balance; letter-spacing: -.02em; }
+.feat p, .fmeta { max-width: 560px; line-height: 1.55; color: var(--muted); margin: 0; }
 .fmeta a { text-decoration: underline; text-underline-offset: 3px; }
-.feat .meter { max-width: 420px; margin-top: 12px; background: rgba(247, 245, 255, .22); }
-.feat .meter > i { background: var(--mustard); }
+.feat .meter { max-width: 420px; margin-top: 12px; background: var(--line-strong); }
+.feat .meter > i { background: var(--brand); }
 .feat-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
-.feat .icon-btn { color: var(--on-feat); }
-.feat .icon-btn:hover { background: rgba(255, 255, 255, .12); }
+.feat .icon-btn { color: var(--text); }
+.feat .icon-btn:hover { background: var(--hover); }
 .chips-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 22px 0 0; }
 .page-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .actions { display: flex; align-items: center; gap: 12px; padding: 4px 0 18px; flex-wrap: wrap; }
