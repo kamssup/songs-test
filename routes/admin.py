@@ -290,6 +290,14 @@ def site_status():
     return jsonify({**sitebuild.status(cfg()), "enabled": bool(sitebuild.enabled(cfg()) and cfg().addons)})
 
 
+@bp.get("/api/admin/streams")
+@admin_required
+def streams_status():
+    """How many songs have their small streaming copies (streamcopy.py), and the space they take."""
+    import streamcopy
+    return jsonify(streamcopy.status(core.gs()))
+
+
 @bp.post("/api/admin/site/rebuild")
 @admin_required
 def site_rebuild():
@@ -804,7 +812,7 @@ def artist_delete(aid):
 
 # =========================================================================== users / invites
 def _user_out(r):
-    return {"id": r["id"], "email": r["email"], "display_name": r["display_name"], "role": r["role"], "disabled": bool(r["disabled"]),
+    return {"id": r["id"], "email": r["email"], "display_name": r["display_name"], "avatar_id": r["avatar_id"], "role": r["role"], "disabled": bool(r["disabled"]),
             "google_linked": bool(r["google_sub"]), "has_password": bool(r["password_hash"]), "created_at": r["created_at"],
             "approved": bool(r["approved"]),
             "last_seen": r["last_seen"], "play_count": r["plays"], "upload_count": r["uploads"]}
@@ -1037,7 +1045,7 @@ def _setting_checks():
             _bad("wrapped_years must be a list of years.")
         return sorted(set(v), reverse=True)
 
-    return {"wrapped_years": years, "registration": reg, "process_audio": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
+    return {"wrapped_years": years, "registration": reg, "process_audio": boolean, "stream_copies": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
             "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,
             "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean,
             "navidrome_enabled": boolean, "navidrome_write_tags": boolean, "downtify_enabled": boolean}

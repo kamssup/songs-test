@@ -272,7 +272,8 @@ def test_config_endpoint(app, make_app, tmp_path, monkeypatch):
     monkeypatch.setattr(app_android, "release_dir", lambda: tmp_path)   # no published APK
     cfg = app.test_client().get("/api/auth/config").get_json()
     assert cfg == {"registration": "invite", "google": False, "setup_needed": True, "transcoding": False, "downloads": True,
-                   "wrapped_years": [], "api_version": 1, "android": None}
+                   "wrapped_years": [], "stream_formats": ["opus"] if app.extensions["gs"].cfg.ffmpeg else [],
+                   "api_version": 1, "android": None}
     add_user(app, "a@example.com")
     assert app.test_client().get("/api/auth/config").get_json()["setup_needed"] is False
 

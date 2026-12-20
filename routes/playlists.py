@@ -194,9 +194,16 @@ def _pl_out(d, p, admin, uid):
     member = collab and not mine and is_member(d, p, uid)
     extra = {}
     if collab:
-        owner = d.one("SELECT display_name, email FROM users WHERE id=?", (p["user_id"],))
+        owner = d.one("SELECT display_name, email, avatar_id FROM users WHERE id=?", (p["user_id"],))
         extra = {"member_count": d.one("SELECT COUNT(*) c FROM playlist_members WHERE playlist_id=?", (p["id"],))["c"],
-                 "owner_name": (owner["display_name"] or owner["email"].split("@")[0]) if owner else None}
+                 "owner_name": (owner["display_name"] or owner["email"].split("@")[0]) if owner else None,
+                 "owner_avatar_id": owner["avatar_id"] if owner else None}
+        if mine or member:
+            # the people who add songs, for the faces on the playlist's header
+            extra["members"] = [{"id": m["id"], "name": (m["display_name"] or m["email"].split("@")[0]), "avatar_id": m["avatar_id"]}
+                                for m in d.q("SELECT u.id, u.display_name, u.email, u.avatar_id FROM playlist_members pm "
+                                             "JOIN users u ON u.id=pm.user_id WHERE pm.playlist_id=? ORDER BY pm.joined_at LIMIT 20",
+                                             (p["id"],))]
         if mine or member:
             extra["invite_code"] = p["invite_code"]
     return {**extra, "id": p["id"], "name": p["name"], "title": p["name"], "description": p["description"],

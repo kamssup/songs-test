@@ -25,8 +25,14 @@ def config():
     from routes.app_android import config_extra
     return jsonify(registration=core.registration_mode(d, c), google=c.google_enabled, setup_needed=(n == 0),
                    transcoding=core.transcoding(core.gs()), downloads=bool(core.get_setting(d, "allow_downloads")),
-                   wrapped_years=core.wrapped_years(d),
+                   wrapped_years=core.wrapped_years(d), stream_formats=_stream_formats(),
                    **config_extra())
+
+
+def _stream_formats() -> list[str]:
+    """Formats the stream route can send besides the uploaded file (streamcopy.py makes them in the background)."""
+    import streamcopy
+    return ["opus"] if streamcopy.enabled(core.gs()) else []
 
 
 @bp.get("/api/version")
@@ -214,9 +220,28 @@ def avatar():
         raise ApiError(400, "no_file", "Attach an image as multipart field 'file'.")
     gs = _gs()
     data = f.read(workers.MAX_IMAGE_BYTES + 1)
-    iid = workers.process_image(gs, data, "avatar", g.user["id"])
+    crop = None
+    try:
+        vals = [float(request.form[k]) for k in ("crop_x", "crop_y", "crop_size")]
+        if all(0 <= v <= 1 for v in vals) and vals[2] > 0:
+            crop = tuple(vals)
+    except (KeyError, ValueError):
+        crop = None
+    iid = workers.process_image(gs, data, "avatar", g.user["id"], crop=crop)
     old = g.user["avatar_id"]
     db().x("UPDATE users SET avatar_id=? WHERE id=?", (iid, g.user["id"]))
+    if old:
+        workers.delete_image_files(gs, old)
+        db().x("DELETE FROM images WHERE id=?", (old,))
+    return jsonify(user=auth.user_public(db().one("SELECT * FROM users WHERE id=?", (g.user["id"],))))
+
+
+@bp.delete("/api/me/avatar")
+@login_required
+def avatar_remove():
+    """Back to initials."""
+    gs, old = _gs(), g.user["avatar_id"]
+    db().x("UPDATE users SET avatar_id=NULL WHERE id=?", (g.user["id"],))
     if old:
         workers.delete_image_files(gs, old)
         db().x("DELETE FROM images WHERE id=?", (old,))

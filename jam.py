@@ -82,7 +82,7 @@ def save_room(gs, room):
 
 
 def members(gs, code) -> list:
-    return gs.db.q("""SELECT m.user_id, m.joined_at, u.display_name, u.email FROM jam_members m JOIN users u ON u.id=m.user_id
+    return gs.db.q("""SELECT m.user_id, m.joined_at, u.display_name, u.email, u.avatar_id FROM jam_members m JOIN users u ON u.id=m.user_id
                       WHERE m.code=? ORDER BY m.joined_at, m.user_id""", (code,))
 
 
@@ -115,7 +115,7 @@ def info(gs, uid) -> dict:
     t = now()
     out = []
     for m in members(gs, code):
-        out.append({"id": m["user_id"], "name": _name(m), "host": m["user_id"] == room["host"],
+        out.append({"id": m["user_id"], "name": _name(m), "avatar_id": m["avatar_id"], "host": m["user_id"] == room["host"],
                     "online": _online(gs, m["user_id"], t), "you": m["user_id"] == uid})
     return {"active": True, "code": code, "link": f"/jam/{code}", "control": room["control"],
             "host_user_id": room["host"], "you_are_host": room["host"] == uid, "can_control": can_control(room, uid),

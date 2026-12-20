@@ -336,6 +336,7 @@ def to_int(v, default=None):
 DEFAULT_SETTINGS = {
     "registration": None,          # None -> use env
     "process_audio": False,        # False: store uploads as they are, no ffmpeg; True: convert to AAC and make quality tiers
+    "stream_copies": True,         # make small Opus copies of each song in the background for phones (needs ffmpeg)
     "keep_original": True,
     "make_opus": False,
     "make_flac": False,

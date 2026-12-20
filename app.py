@@ -250,6 +250,8 @@ def start_background(app: Flask, gs: GS):
                                ("realtime", REALTIME_POLL, lambda: gs.hub.poll_once()),
                                ("jam", JAM_TICK, lambda: jam.tick(gs))):
         threading.Thread(target=_loop, args=(stop, interval, fn, name), name="gs-" + name, daemon=True).start()
+    import streamcopy
+    streamcopy.start(gs, stop)
 
 
 def _rebuild_event(gs: GS, uid, event):
