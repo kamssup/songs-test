@@ -68,6 +68,9 @@ class Addons:
         self.last_sync_result = None
         self._threads = []
         self.leader = False
+        self._dt_lock = threading.RLock()    # one Downtify start, setup or reset at a time
+        self._dt_resetting = False
+        self.dt_client.recover = self._dt_recover
 
     # ------------------------------------------------------------------ lifecycle
     def start(self):
@@ -139,6 +142,8 @@ class Addons:
         if what == "navidrome-sync":
             self.sync_now.set()
             self.nd_kick.set()
+        elif what == "downtify-setup":
+            threading.Thread(target=self._dt_setup_safe, name="gs-downtify-setup", daemon=True).start()
         elif what in ("navidrome-restart", "downtify-restart"):
             part = self.nd if what.startswith("navidrome") else self.dt
             if part.child:
@@ -324,7 +329,107 @@ class Addons:
             if self._wait(WATCH_INTERVAL if waiting else 15, self.dt_kick):
                 return
 
+    # Downtify only answers Songs with the token Songs saved when it set Downtify up. If Downtify refuses it (seen
+    # after several Songs processes each set Downtify up at once), Songs signs in again with its saved password and
+    # gets a new token. If that password no longer works either, Songs resets Downtify's own account database
+    # (data/downtify/data, kept as data-before-reset-<time>) and sets Downtify up from scratch. Songs' library,
+    # its list of added songs and Downtify's downloads folder are not touched.
+    def _dt_recover(self, refused: str) -> bool:
+        """Called by the client when Downtify refused the token `refused`. True once a new token is saved."""
+        if not self.leader:
+            # Any Songs process can sign in again with the saved password; only resetting needs the one running it.
+            t = self.dt_client.token()
+            if t and t != refused:
+                return True
+            if (self.dt_client.creds() or {}).get("password"):
+                try:
+                    self.dt_client.bootstrap(force=True, first_setup=False)
+                    return True
+                except downtify.SignInLost:
+                    pass
+            self.request("downtify-setup")
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not self.stop_flag.is_set():
+                time.sleep(1)
+                t = self.dt_client.token()
+                if t and t != refused:
+                    return True
+            raise downtify.DowntifyError("Songs is setting Downtify up again. Try again in a minute.")
+        if self._dt_resetting:
+            raise downtify.DowntifyError("Songs is setting Downtify up again. Try again in a minute.")
+        with self._dt_lock:
+            t = self.dt_client.token()
+            if t and t != refused:
+                return True          # another request already got a new token
+            try:
+                self.dt_client.bootstrap(force=True)
+                return True
+            except downtify.SignInLost:
+                pass
+        self._dt_resetting = True
+        threading.Thread(target=self._dt_setup_safe, name="gs-downtify-setup", daemon=True).start()
+        raise downtify.DowntifyError("Songs is setting Downtify up again. Try again in a minute.")
+
+    def _dt_setup_safe(self):
+        try:
+            self.dt_setup()
+        except (bundled.InstallError, downtify.DowntifyError, OSError) as e:
+            log.error("Setting Downtify up again failed: %s", e)
+            self.dt.ready = False
+            self.dt.set("failed", error=f"Setting Downtify up again failed: {e}")
+
+    def dt_setup(self):
+        """Sign Songs in to Downtify again, and reset Downtify's own account when the saved password stopped working."""
+        with self._dt_lock:
+            self._dt_resetting = True
+            try:
+                try:
+                    self.dt_client.bootstrap(force=True)
+                    if self.dt_client.token_works():
+                        log.info("Songs signed in to Downtify again")
+                        return
+                except downtify.SignInLost:
+                    pass
+                self._dt_reset()
+            finally:
+                self._dt_resetting = False
+
+    def _dt_reset(self):
+        c, part = self.gs.cfg, self.dt
+        log.warning("Songs cannot sign in to Downtify any more; resetting Downtify's own account "
+                    "(the library, added songs and downloads stay)")
+        part.ready = False
+        part.set("starting", "Setting Downtify up again")
+        was_running = bool(part.child and part.child.wanted)
+        if part.child:
+            part.child.stop()
+        home = downtify.home(c)
+        data = home / "data"
+        for old in home.glob("data-before-reset-*"):
+            shutil.rmtree(old, ignore_errors=True)
+        if data.exists():
+            data.rename(home / f"data-before-reset-{int(time.time())}")
+        downtify.creds_path(c).unlink(missing_ok=True)
+        data.mkdir(parents=True, exist_ok=True)
+        if not (part.child and was_running):
+            self.dt_kick.set()       # the Downtify loop starts it and sets it up
+            return
+        part.child.start()
+        t0 = time.time()
+        while self.dt_client.health() is None:
+            if part.child.error or time.time() - t0 > 120 or self.stop_flag.is_set():
+                raise downtify.DowntifyError(part.child.error or "Downtify did not start again. Its log is in Admin > Add songs.")
+            time.sleep(1)
+        self.dt_client.bootstrap()
+        part.ready = True
+        part.set("running")
+        log.info("Downtify is set up for Songs again")
+
     def _dt_start(self):
+        with self._dt_lock:
+            self._dt_start_locked()
+
+    def _dt_start_locked(self):
         c, part = self.gs.cfg, self.dt
         ffmpeg = c.ffmpeg or shutil.which("ffmpeg")
         if not ffmpeg:
@@ -355,6 +460,9 @@ class Addons:
         if not self._wait_ready(lambda: part.child.running and self.dt_client.health() is not None, part, 120):
             raise downtify.DowntifyError(part.child.error or "Downtify did not start. Its log is in Admin > Add songs.")
         self.dt_client.bootstrap()
+        if not self.dt_client.token_works():
+            log.warning("Downtify refused Songs' saved token; setting Downtify up again")
+            self.dt_setup()
         part.ready = True
         part.set("running")
 

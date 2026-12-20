@@ -186,12 +186,7 @@ class Child:
                 "restarts": self.restarts, "last_exit": self.last_exit, "error": self.error}
 
     def log_tail(self, lines=40) -> list[str]:
-        if not self.log_path or not self.log_path.exists():
-            return []
-        with open(self.log_path, "rb") as fh:
-            fh.seek(0, 2)
-            fh.seek(max(0, fh.tell() - 16384))
-            return fh.read().decode("utf-8", "replace").splitlines()[-lines:]
+        return log_tail(self.log_path, lines)
 
     # ------------------------------------------------------------------ leftovers
     def _ours(self, pid: int) -> bool:
@@ -331,6 +326,17 @@ class Child:
     def restart(self):
         self.stop()
         self.start()
+
+
+def log_tail(path, lines=40) -> list[str]:
+    """The last lines of a helper's log file. Any Songs process can read it, not only the one running the helper."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 16384))
+            return fh.read().decode("utf-8", "replace").splitlines()[-lines:]
+    except (OSError, TypeError):
+        return []
 
 
 def stop_all():

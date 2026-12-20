@@ -600,3 +600,144 @@ def test_settings_switches(admin_client):
     s = admin_client.put("/api/admin/settings", json={"downtify_enabled": False}).get_json()
     assert s["downtify_enabled"] is False
     assert admin_client.put("/api/admin/settings", json={"downtify_enabled": "no"}).status_code == 422
+
+
+# --------------------------------------------------------------------------- Downtify sign-in recovery
+class DowntifyAuth:
+    """Just enough of Downtify's sign-in to test how Songs keeps its token working."""
+
+    def __init__(self):
+        self.reset()
+        self.login_status = None        # e.g. 429 to act busy
+        self.srv = Server(self.handle)
+
+    def reset(self):
+        self.password, self.tokens, self.cookies, self.n = "downtify", set(), set(), 0
+
+    def handle(self, method, path, headers, body):
+        js = json.loads(body or b"{}")
+        ok = (200, {"Content-Type": "application/json"})
+        if path == "/api/health":
+            return *ok, b'{"ok": true}'
+        if path == "/api/auth/login":
+            if self.login_status:
+                return self.login_status, {}, b"{}"
+            if js.get("password") != self.password:
+                return 401, {}, b'{"detail": "Wrong username or password"}'
+            self.n += 1
+            self.cookies.add(f"c{self.n}")
+            return 200, {"Content-Type": "application/json", "Set-Cookie": f"s=c{self.n}; Path=/"}, b"{}"
+        if path == "/api/me/password":
+            if js.get("current_password") != self.password:
+                return 403, {}, b"{}"
+            self.password = js["new_password"]
+            return *ok, b"{}"
+        if path == "/api/auth/token":
+            if js.get("password") != self.password:
+                return 401, {}, b"{}"
+            self.n += 1
+            t = f"dtfy_t{self.n}"
+            self.tokens.add(t)
+            return *ok, json.dumps({"token": t}).encode()
+        if path == "/api/settings/update":
+            return *ok, b"{}"
+        if path == "/api/queue":
+            if headers.get("Authorization", "")[7:] not in self.tokens:
+                return 401, {}, b'{"detail": "Not signed in"}'
+            return *ok, b"[]"
+        return 404, {}, b"{}"
+
+
+@pytest.fixture()
+def dtauth(monkeypatch):
+    f = DowntifyAuth()
+    monkeypatch.setattr(downtify, "base_url", lambda c: f"http://127.0.0.1:{f.srv.port}")
+    yield f
+    f.srv.close()
+
+
+def _leader(app):
+    import addons
+    a = addons.Addons(app.extensions["gs"])
+    a.leader = True
+    return a
+
+
+def test_a_refused_token_is_replaced_without_any_step(app, dtauth):
+    a = _leader(app)
+    first = a.dt_client.bootstrap()["token"]
+    dtauth.tokens.clear()                       # Downtify forgot Songs' token
+    assert a.dt_client.queue() == []            # Songs signed in again and asked once more
+    cr = a.dt_client.creds()
+    assert cr["token"] != first and cr["token"] in dtauth.tokens and cr["password"] == dtauth.password
+
+
+def test_saved_details_without_a_token_are_finished_off(app, dtauth):
+    a = _leader(app)
+    a.dt_client.bootstrap()
+    cr = a.dt_client.creds()
+    a.dt_client._save_creds({**cr, "token": ""})   # left like this when a set-up was cut short
+    assert a.dt_client.bootstrap()["token"] in dtauth.tokens
+
+
+def test_a_lost_password_resets_only_downtifys_own_account(app, dtauth):
+    a = _leader(app)
+    c = app.extensions["gs"].cfg
+    a.dt_client.bootstrap()
+    home = downtify.home(c)
+    (home / "data").mkdir(parents=True, exist_ok=True)
+    (home / "data" / "downtify.db").write_text("old")
+    (home / "downloads").mkdir(parents=True, exist_ok=True)
+    (home / "downloads" / "keep.mp3").write_text("x")
+    a.dt_client._save_creds({"username": "admin", "password": "nobody-knows", "token": "dtfy_gone"})
+    dtauth.password = "changed-elsewhere"
+
+    class Child:                                # stands in for Downtify; a fresh start is a fresh database
+        wanted, error, running, restarts = True, None, True, 0
+
+        def stop(self):
+            self.wanted = False
+
+        def start(self):
+            self.wanted = True
+            dtauth.reset()
+    a.dt.child = Child()
+    a.dt_setup()
+    assert a.dt_client.token_works() and a.dt.ready and a.dt.state == "running"
+    backups = list(home.glob("data-before-reset-*"))
+    assert len(backups) == 1 and (backups[0] / "downtify.db").read_text() == "old"
+    assert (home / "downloads" / "keep.mp3").exists() and not (home / "data" / "downtify.db").exists()
+
+
+def test_a_busy_downtify_is_never_reset(app, dtauth):
+    a = _leader(app)
+    c = app.extensions["gs"].cfg
+    a.dt_client.bootstrap()
+    (downtify.home(c) / "data").mkdir(parents=True, exist_ok=True)
+    dtauth.tokens.clear()
+    dtauth.login_status = 429
+    with pytest.raises(downtify.DowntifyError) as e:
+        a.dt_client.queue()
+    assert "429" in str(e.value)
+    assert not list(downtify.home(c).glob("data-before-reset-*")) and a.dt_client.creds()["password"] == dtauth.password
+
+
+def test_set_up_again_from_admin(app, admin_client, tmp_path):
+    a = _fake_addons(app.extensions["gs"], dt=FakeDT())
+    r = admin_client.post("/api/admin/downtify/setup", headers={"X-Request": "GaiaSongs"})
+    assert r.status_code == 202 and a.requests == ["downtify-setup"]
+    log = downtify.home(app.extensions["gs"].cfg) / "downtify.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("line one\nline two\n")
+    # the log shows in any Songs process, also one that does not run Downtify itself
+    assert admin_client.get("/api/admin/downtify").get_json()["log"] == ["line one", "line two"]
+
+
+def test_a_songs_process_that_does_not_run_downtify_fixes_the_token_too(app, dtauth):
+    import addons
+    lead = _leader(app)
+    lead.dt_client.bootstrap()
+    other = addons.Addons(app.extensions["gs"])         # another gunicorn worker
+    dtauth.tokens.clear()
+    assert other.dt_client.queue() == []
+    assert not (app.extensions["gs"].cfg.data / "bundled" / "requests").exists()   # no need to ask the runner

@@ -13,6 +13,7 @@ from flask import Blueprint, Response, g, jsonify, request
 
 import addons
 import auth
+import children
 import core
 import downtify
 import navidrome
@@ -156,7 +157,7 @@ def admin_navidrome():
             "songs_published": d.one("SELECT COUNT(*) n FROM tracks WHERE status='published' AND deleted_at IS NULL")["n"],
             "songs_linked": d.one("SELECT COUNT(*) n FROM navidrome_links")["n"],
             "last_sync": a.last_sync if a else None, "last_sync_result": a.last_sync_result if a else None,
-            "scan": None, "server": None, "log": a.nd.child.log_tail(30) if a and a.nd.child else []}
+            "scan": None, "server": None, "log": children.log_tail(navidrome.home(c) / "navidrome.log", 30)}
     if a and a.nd.ready:
         try:
             info["scan"] = a.nd_client.scan_status()
@@ -230,7 +231,7 @@ def admin_downtify():
     return jsonify(available=downtify.env_allows(c) and bool(core.get_setting(d, "downtify_enabled")),
                    ready=bool(a and a.dt.ready), status=a.dt.view() if a else {"state": "off"},
                    version=downtify.bundled_version(), waiting_files=left, imports=downtify.imports_out(d),
-                   log=a.dt.child.log_tail(30) if a and a.dt.child else [])
+                   log=children.log_tail(downtify.home(c) / "downtify.log", 30))
 
 
 @bp.get("/api/admin/downtify/find")
@@ -311,6 +312,16 @@ def admin_downtify_import_folder():
     res = downtify.import_leftovers(gs(), _uid(), rights)
     _audit("downtify.import_folder", None, queued=res["queued"])
     return jsonify(res), 202
+
+
+@bp.post("/api/admin/downtify/setup")
+@admin_required
+def admin_downtify_setup():
+    """Sign Songs in to Downtify again (and reset Downtify's own account if it has to). Runs in the background."""
+    a = _addons()
+    a.request("downtify-setup")
+    _audit("downtify.setup")
+    return jsonify(ok=True), 202
 
 
 @bp.post("/api/admin/downtify/restart")
