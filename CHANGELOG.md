@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 20, Navidrome and Downtify)
+- With several server processes (gunicorn workers), each started its own Downtify and Navidrome, so all but one failed on "address already in use" in a loop. Now only one process runs them (a lock in the data folder) and the others use them; if that process ends, another takes over.
+- A copy left running by an earlier start is stopped before starting again; a port held by some other program is named on the Admin page instead of looping. Helpers run in their own process group and the whole group is stopped. After 5 crashes in a row at start, Songs stops trying until Restart.
+- The Navidrome web player link (`/navidrome/`) opened the site's "Page not found".
+- Errors from Downtify or Navidrome no longer show as "The server can't be reached".
+
 ### Added (Dec 20, Navidrome and Downtify inside Songs)
 - **Other music apps.** Songs now runs Navidrome itself, so Subsonic apps (Symfonium, Feishin, Tempo, DSub and others) can play the library. There is still one service to run: on its first start Songs downloads Navidrome 0.65.0 from Navidrome's GitHub releases, checks it against a SHA-256 pinned in `bundled.py`, and starts it on 127.0.0.1. It stops with Songs and restarts if it stops. Apps use the server address `https://songs.abinaavk.com/navidrome`; Songs serves Navidrome there, so no new tunnel or port is needed.
 - Every published song gets a hard link in Navidrome's folder (no extra disk space) within a minute of a change, and Songs writes its tidied names into the file's tags so other apps show the same names. Admin > Settings can turn the tag writing off.

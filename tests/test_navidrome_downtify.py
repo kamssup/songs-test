@@ -163,6 +163,83 @@ def test_child_restarts_after_a_crash_and_stops_with_songs(tmp_path):
         os.kill(pid, 0)
 
 
+def _listener(tmp_path, port, name="srv.py"):
+    script = tmp_path / name
+    script.write_text("import socket, sys, time\ns = socket.socket()\ns.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+                      "s.bind(('127.0.0.1', int(sys.argv[1])))\ns.listen()\nwhile True: time.sleep(1)\n")
+    return script
+
+
+def _free_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def _wait(cond, t=10):
+    end = time.time() + t
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_a_leftover_copy_holding_the_port_is_stopped_first(tmp_path):
+    import subprocess
+    port = _free_port()
+    script = _listener(tmp_path, port)
+    # a copy an earlier Songs left behind, in its own session like Songs' helpers
+    old = subprocess.Popen([sys.executable, str(script), str(port)], start_new_session=True)
+    try:
+        assert _wait(lambda: children.port_in_use(port))
+        assert children.port_owners(port) == [old.pid]
+        k = children.Child("tester", [sys.executable, script, port], port=port, marker=str(script),
+                           pid_file=tmp_path / "tester.pid")
+        k.start()
+        assert _wait(lambda: k.running and children.port_in_use(port) and old.poll() is not None)
+        assert k.proc.pid != old.pid and (tmp_path / "tester.pid").read_text().strip() == str(k.proc.pid)
+        assert os.getpgid(k.proc.pid) == k.proc.pid          # its own process group
+        k.stop()
+        assert not children.port_in_use(port) and not (tmp_path / "tester.pid").exists()
+    finally:
+        old.kill()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_someone_elses_program_on_the_port_is_left_alone(tmp_path):
+    import subprocess
+    port = _free_port()
+    other = subprocess.Popen([sys.executable, str(_listener(tmp_path, port, "other.py")), str(port)])
+    try:
+        assert _wait(lambda: children.port_in_use(port))
+        k = children.Child("tester", [sys.executable, _listener(tmp_path, port), port], port=port,
+                           marker=str(tmp_path / "srv.py"))
+        k.start()
+        assert _wait(lambda: k.error is not None)
+        assert f"Port {port} is already used by process {other.pid}" in k.error and "GSONGS_TESTER_PORT" in k.error
+        assert other.poll() is None and not k.running
+        k.stop()
+    finally:
+        other.kill()
+
+
+def test_songs_stops_trying_after_crashes_at_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(children, "MAX_QUICK_EXITS", 2)
+    script = tmp_path / "crash.py"
+    script.write_text("import sys\nsys.exit(1)\n")
+    k = children.Child("crasher", [sys.executable, script])
+    monkeypatch.setattr(k._stop, "wait", lambda t=None: False)   # no waiting between tries in the test
+    k.start()
+    assert _wait(lambda: k.gave_up)
+    assert "stopped 2 times in a row" in k.error and k.restarts == 2
+    k.stop()
+
+
 # --------------------------------------------------------------------------- Navidrome library
 @needs_ffmpeg
 def test_library_mirror_follows_published_songs(admin_client, app, db, tmp_path):
@@ -260,6 +337,8 @@ def _fake_addons(gs, nd=None, dt=None):
     a = SimpleNamespace(nd=Part("navidrome"), dt=Part("downtify"), nd_client=nd or FakeND(), dt_client=dt,
                         sync_now=threading.Event(), nd_kick=threading.Event(), dt_kick=threading.Event(),
                         last_sync=None, last_sync_result=None)
+    a.requests = []
+    a.request = lambda what: (a.requests.append(what), what == "navidrome-sync" and a.sync_now.set())
     a.nd.ready, a.nd.state = True, "running"
     if dt is not None:
         a.dt.ready, a.dt.state = True, "running"
@@ -316,7 +395,7 @@ def test_password_endpoint_waits_for_navidrome(app, user_client):
     a = _fake_addons(gs)
     a.nd.ready, a.nd.state = False, "installing"
     r = user_client.post("/api/me/navidrome/password")
-    assert r.status_code == 503 and r.get_json()["error"] == "navidrome_not_ready"
+    assert r.status_code == 409 and r.get_json()["error"] == "navidrome_not_ready"
     gs.addons = None
     assert user_client.get("/api/me/navidrome").get_json()["ready"] is False
 
@@ -368,6 +447,45 @@ def test_navidrome_is_served_on_the_songs_address(app, upstream, user_id):
     assert "Remote-User" not in upstream.requests[-1]["headers"]
     r = c.post("/navidrome/api/playlist", data=b'{"a":1}', headers={"Content-Type": "application/json"})
     assert r.status_code == 200 and upstream.requests[-1]["body"] == b'{"a":1}' and upstream.requests[-1]["method"] == "POST"
+
+
+def test_only_one_songs_process_runs_the_helpers(app, tmp_path):
+    import addons
+    gs = app.extensions["gs"]
+    first, second = addons.Addons(gs), addons.Addons(gs)
+    assert first._take_lock() is True
+    # flock is per open file, so a second open in the same process stands in for another worker
+    assert second._take_lock() is False
+    # a follower's asks reach the leader through files
+    second.leader = False
+    second.request("downtify-restart")
+    assert (gs.cfg.data / "bundled" / "requests" / "downtify-restart").exists()
+    first.leader = True
+    seen = []
+    first._do = seen.append
+    first._take_requests("downtify")
+    assert seen == ["downtify-restart"] and not list((gs.cfg.data / "bundled" / "requests").iterdir())
+    os.close(first._lock_fd)
+    assert second._take_lock() is True                       # the lock is free once the leader is gone
+    os.close(second._lock_fd)
+
+
+def test_navidrome_root_with_slash_is_navidrome_not_the_site(app, upstream):
+    _fake_addons(app.extensions["gs"])
+    c = app.test_client()
+    r = c.get("/navidrome/")
+    assert r.headers.get("X-From") == "nd" and upstream.requests[-1]["path"] == "/navidrome"
+    r = c.get("/navidrome")
+    assert r.status_code == 308 and r.headers["Location"].endswith("/navidrome/")
+
+
+def test_part_errors_are_not_taken_for_a_server_outage(app, admin_client):
+    class Broken(FakeDT):
+        def search(self, q):
+            raise downtify.DowntifyError("Downtify answered 500.")
+    _fake_addons(app.extensions["gs"], dt=Broken())
+    r = admin_client.get("/api/admin/downtify/find?q=x")
+    assert r.status_code == 424 and r.get_json()["message"] == "Downtify answered 500."
 
 
 def test_navidrome_address_when_not_running(app):
@@ -465,8 +583,8 @@ def test_downtify_link_and_not_ready(app, admin_client):
     assert r["kind"] == "album" and len(r["songs"]) == 2
     a.dt.ready, a.dt.state = False, "installing"
     r = admin_client.get("/api/admin/downtify/find?q=hi")
-    assert r.status_code == 503 and "installed" in r.get_json()["message"]
-    assert admin_client.post("/api/admin/downtify/add", json={"songs": []}).status_code in (422, 503)
+    assert r.status_code == 409 and "installed" in r.get_json()["message"]
+    assert admin_client.post("/api/admin/downtify/add", json={"songs": []}).status_code in (409, 422)
 
 
 def test_clean_song_rejects_junk():

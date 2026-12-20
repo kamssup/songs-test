@@ -67,13 +67,101 @@ class Addons:
         self.last_sync = None
         self.last_sync_result = None
         self._threads = []
+        self.leader = False
 
     # ------------------------------------------------------------------ lifecycle
     def start(self):
-        for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop)):
-            t = threading.Thread(target=self._guard, args=(name, fn), name=f"gs-addon-{name}", daemon=True)
-            t.start()
-            self._threads.append(t)
+        """Run the helpers from exactly one Songs process. If the server runs several (several workers, or a second
+        copy started by hand), the first to take the lock runs them and the others only use them."""
+        self.leader = False
+        t = threading.Thread(target=self._lead, name="gs-addon-lock", daemon=True)
+        t.start()
+        self._threads.append(t)
+
+    def _take_lock(self) -> bool:
+        import fcntl
+        p = bundled.root(self.gs.cfg) / "helpers.lock"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode())
+        self._lock_fd = fd      # held for as long as this process lives; the kernel lets go when it ends
+        return True
+
+    def _lead(self):
+        follower_said = False
+        while not self.stop_flag.is_set():
+            try:
+                got = self._take_lock()
+            except Exception:
+                log.exception("could not take the helpers lock; running the helpers from this process")
+                got = True
+            if got:
+                self.leader = True
+                log.info("this Songs process runs Navidrome and Downtify (pid %s)", os.getpid())
+                for name, fn in (("navidrome", self._nd_loop), ("downtify", self._dt_loop)):
+                    t = threading.Thread(target=self._guard, args=(name, fn), name=f"gs-addon-{name}", daemon=True)
+                    t.start()
+                    self._threads.append(t)
+                return
+            if not follower_said:
+                log.warning("another Songs process runs Navidrome and Downtify; this one (pid %s) only uses them. "
+                            "Run a single Songs process if you can.", os.getpid())
+                follower_said = True
+            self._follow()
+            if self.stop_flag.wait(10):
+                return
+
+    # ------------------------------------------------------------------ asks from any Songs process
+    def request(self, what: str):
+        """Restart or sync a helper. Works from any Songs process: the one that runs the helpers picks it up."""
+        if self.leader:
+            self._do(what)
+            return
+        d = bundled.root(self.gs.cfg) / "requests"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / what).touch()
+
+    def _take_requests(self, prefix: str):
+        d = bundled.root(self.gs.cfg) / "requests"
+        if not d.is_dir():
+            return
+        for f in d.glob(prefix + "-*"):
+            f.unlink(missing_ok=True)
+            self._do(f.name)
+
+    def _do(self, what: str):
+        if what == "navidrome-sync":
+            self.sync_now.set()
+            self.nd_kick.set()
+        elif what in ("navidrome-restart", "downtify-restart"):
+            part = self.nd if what.startswith("navidrome") else self.dt
+            if part.child:
+                threading.Thread(target=part.child.restart, daemon=True).start()
+            part.ready = False if part.state == "failed" else part.ready
+            (self.nd_kick if part is self.nd else self.dt_kick).set()
+
+    def _follow(self):
+        """In a process that doesn't run the helpers: show them as ready when they answer."""
+        c, d = self.gs.cfg, self.gs.db
+        for part, on, probe in ((self.nd, navidrome.enabled(d, c), lambda: self.nd_client.ping() is not None),
+                                (self.dt, downtify.enabled(d, c), lambda: self.dt_client.health() is not None)):
+            if not on:
+                part.ready = False
+                part.set("off")
+                continue
+            ok = False
+            try:
+                ok = probe()
+            except Exception:
+                ok = False
+            part.ready = ok
+            part.set("running" if ok else "starting", "" if ok else "Another Songs process is starting it")
 
     def stop(self):
         self.stop_flag.set()
@@ -102,12 +190,29 @@ class Addons:
     def _wait_ready(self, check, part: Part, timeout=120) -> bool:
         t0 = time.time()
         while time.time() - t0 < timeout and not self.stop_flag.is_set():
+            if part.child and part.child.error:
+                return False      # its port is taken, or it gave up after crashing at start
             if part.child and not part.child.running and part.child.restarts:
                 return False
             if check():
                 return True
             time.sleep(1)
         return False
+
+    def _check_child(self, part: Part, label: str):
+        """After start: notice when the helper stopped, and hand a stuck one back to the start step (which backs off)."""
+        ch = part.child
+        if not ch:
+            return
+        if ch.running:
+            if part.state == "starting":
+                part.set("running")
+            return
+        if ch.error:
+            part.ready = False
+            part.set("failed", error=ch.error)
+        elif part.state == "running":
+            part.set("starting", f"{label} stopped; Songs is starting it again")
 
     # ------------------------------------------------------------------ Navidrome
     def _nd_loop(self):
@@ -131,6 +236,7 @@ class Addons:
                     if self._wait(300, self.nd_kick):
                         return
                     continue
+            self._take_requests("navidrome")
             t = time.time()
             try:
                 if self.sync_now.is_set() or t - last_sync >= SYNC_INTERVAL:
@@ -141,10 +247,7 @@ class Addons:
                 if t - last_reconcile >= RECONCILE_INTERVAL:
                     navidrome.reconcile_accounts(self.gs, self.nd_client)
                     last_reconcile = t
-                if part.child and not part.child.running:
-                    part.set("starting", "Navidrome stopped; starting it again")
-                    if self._wait_ready(lambda: self.nd_client.ping() is not None, part, 60):
-                        part.set("running")
+                self._check_child(part, "Navidrome")
             except navidrome.NavidromeError as e:
                 part.set("failed" if not (part.child and part.child.running) else "running", error=str(e))
             if self._wait(10, self.nd_kick):
@@ -164,11 +267,12 @@ class Addons:
         if not part.child:
             part.child = children.Child("navidrome", [bundled.binary_path(c, "navidrome")],
                                         env=navidrome.child_env(c, lambda e: bundled.helper_env(c, e)), cwd=str(nd),
-                                        log_path=nd / "navidrome.log")
+                                        log_path=nd / "navidrome.log", pid_file=nd / "navidrome.pid",
+                                        port=navidrome.port(c), marker=str(bundled.root(c) / "navidrome-"))
         part.set("starting", "Starting Navidrome")
         part.child.start()
-        if not self._wait_ready(lambda: self.nd_client.ping() is not None, part, 120):
-            raise navidrome.NavidromeError("Navidrome did not start. Its log is in Admin > Navidrome.")
+        if not self._wait_ready(lambda: part.child.running and self.nd_client.ping() is not None, part, 120):
+            raise navidrome.NavidromeError(part.child.error or "Navidrome did not start. Its log is in Admin > Navidrome.")
         self.nd_client.ensure_admin()
         part.ready = True
         part.set("running")
@@ -207,6 +311,7 @@ class Addons:
                     if self._wait(300, self.dt_kick):
                         return
                     continue
+            self._take_requests("downtify")
             waiting = d.one("SELECT COUNT(*) n FROM downtify_imports WHERE status IN ('queued','downloading')")["n"]
             if waiting:
                 try:
@@ -215,10 +320,7 @@ class Addons:
                         part.set("running")
                 except downtify.DowntifyError as e:
                     part.error = str(e)
-            if part.child and not part.child.running and part.state == "running":
-                part.set("starting", "Downtify stopped; starting it again")
-                if self._wait_ready(lambda: self.dt_client.health() is not None, part, 90):
-                    part.set("running")
+            self._check_child(part, "Downtify")
             if self._wait(WATCH_INTERVAL if waiting else 15, self.dt_kick):
                 return
 
@@ -246,11 +348,12 @@ class Addons:
             env["PATH"] = str(Path(ffmpeg).parent) + os.pathsep + env.get("PATH", "")
             part.child = children.Child("downtify", [bundled.downtify_python(c), base / "src" / "main.py", "web",
                                                      "--host", "127.0.0.1", "--log-level", "info"],
-                                        env=env, cwd=str(home), log_path=home / "downtify.log")
+                                        env=env, cwd=str(home), log_path=home / "downtify.log", pid_file=home / "downtify.pid",
+                                        port=downtify.port(c), marker=str(base / "src" / "main.py"))
         part.set("starting", "Starting Downtify")
         part.child.start()
-        if not self._wait_ready(lambda: self.dt_client.health() is not None, part, 120):
-            raise downtify.DowntifyError("Downtify did not start. Its log is in Admin > Add songs.")
+        if not self._wait_ready(lambda: part.child.running and self.dt_client.health() is not None, part, 120):
+            raise downtify.DowntifyError(part.child.error or "Downtify did not start. Its log is in Admin > Add songs.")
         self.dt_client.bootstrap()
         part.ready = True
         part.set("running")

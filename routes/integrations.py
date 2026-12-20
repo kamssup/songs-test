@@ -22,6 +22,10 @@ from core import ApiError, body, cfg, db, gs, now
 
 bp = Blueprint("integrations", __name__)
 
+# The site treats 502, 503 and 504 as "the server can't be reached", so these parts answer with other codes:
+# 409 while a part is installing, starting or off, and 424 when the part itself answered with an error.
+NOT_READY, PART_ERROR = 409, 424
+
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding",
        "upgrade", "host", "content-length"}
 STRIP_IN = HOP | {"remote-user", "x-real-ip", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "cookie"}
@@ -31,7 +35,7 @@ URL_RE = re.compile(r"^https?://", re.I)
 def _addons():
     a = addons.get(gs())
     if not a:
-        raise ApiError(503, "addons_off", "Navidrome and Downtify are not running in this Songs process.")
+        raise ApiError(NOT_READY, "addons_off", "Navidrome and Downtify are not running in this Songs process.")
     return a
 
 
@@ -49,7 +53,9 @@ def _same_site() -> bool:
     return site in (None, "same-origin", "none")
 
 
+# "/navidrome/" needs its own rule: <path:rest> never matches an empty rest, and the site's page catch-all would answer.
 @bp.route(navidrome.BASE_PATH, defaults={"rest": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
+@bp.route(navidrome.BASE_PATH + "/", defaults={"rest": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 @bp.route(navidrome.BASE_PATH + "/<path:rest>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 def navidrome_proxy(rest):
     import requests
@@ -116,14 +122,14 @@ def me_navidrome():
 def me_navidrome_password():
     a = _addons()
     if not a.nd.ready:
-        raise ApiError(503, "navidrome_not_ready", "Navidrome is not running yet. Try again in a minute.")
+        raise ApiError(NOT_READY, "navidrome_not_ready", "Navidrome is not running yet. Try again in a minute.")
     ok, retry = core.rate_hit(db(), f"ndpw:{_uid()}", 10, 3600)
     if not ok:
         raise ApiError(429, "rate_limited", "Too many new passwords in an hour. Try again later.", retry_after=retry)
     try:
         res = navidrome.set_app_password(gs(), a.nd_client, g.user)
     except navidrome.NavidromeError as e:
-        raise ApiError(502, "navidrome_error", str(e))
+        raise ApiError(PART_ERROR, "navidrome_error", str(e))
     core.log_activity(db(), _uid(), "navidrome_password", {"username": res["username"]})
     return jsonify(url=navidrome.public_url(cfg()), **res)
 
@@ -135,7 +141,7 @@ def me_navidrome_delete():
     try:
         navidrome.remove_account(gs(), a.nd_client, _uid())
     except navidrome.NavidromeError as e:
-        raise ApiError(502, "navidrome_error", str(e))
+        raise ApiError(PART_ERROR, "navidrome_error", str(e))
     return jsonify(ok=True)
 
 
@@ -169,8 +175,7 @@ def admin_navidrome():
 @admin_required
 def admin_navidrome_sync():
     a = _addons()
-    a.sync_now.set()
-    a.nd_kick.set()
+    a.request("navidrome-sync")
     _audit("navidrome.sync")
     return jsonify(ok=True), 202
 
@@ -179,9 +184,7 @@ def admin_navidrome_sync():
 @admin_required
 def admin_navidrome_restart():
     a = _addons()
-    if a.nd.child:
-        a.nd.child.restart()
-    a.nd_kick.set()
+    a.request("navidrome-restart")
     _audit("navidrome.restart")
     return jsonify(ok=True), 202
 
@@ -194,7 +197,7 @@ def admin_navidrome_account_delete(uid_):
         if not navidrome.remove_account(gs(), a.nd_client, uid_):
             raise ApiError(404, "not_found", "That user has no Navidrome account.")
     except navidrome.NavidromeError as e:
-        raise ApiError(502, "navidrome_error", str(e))
+        raise ApiError(PART_ERROR, "navidrome_error", str(e))
     _audit("navidrome.account_remove", uid_)
     return jsonify(ok=True)
 
@@ -205,14 +208,14 @@ def _dt_ready(a):
         msg = {"installing": "Downtify is still being installed. This happens once and takes a few minutes.",
                "starting": "Downtify is starting. Try again in a moment.",
                "off": "Downtify is turned off. Turn it on in Admin, Settings."}.get(a.dt.state, a.dt.error or "Downtify is not running.")
-        raise ApiError(503, "downtify_not_ready", msg)
+        raise ApiError(NOT_READY, "downtify_not_ready", msg)
 
 
 def _dt_call(fn, *args):
     try:
         return fn(*args)
     except downtify.DowntifyError as e:
-        raise ApiError(502, "downtify_error", str(e))
+        raise ApiError(PART_ERROR, "downtify_error", str(e))
 
 
 @bp.get("/api/admin/downtify")
@@ -314,9 +317,7 @@ def admin_downtify_import_folder():
 @admin_required
 def admin_downtify_restart():
     a = _addons()
-    if a.dt.child:
-        a.dt.child.restart()
-    a.dt_kick.set()
+    a.request("downtify-restart")
     _audit("downtify.restart")
     return jsonify(ok=True), 202
 
@@ -340,7 +341,7 @@ def admin_downtify_cover():
     try:
         r = requests.get(url, timeout=10, stream=True, allow_redirects=False, headers={"User-Agent": "Songs"})
     except requests.RequestException:
-        raise ApiError(502, "cover_unavailable", "The cover could not be loaded.")
+        raise ApiError(404, "cover_unavailable", "The cover could not be loaded.")
     ct = r.headers.get("Content-Type", "")
     if r.status_code != 200 or not ct.startswith("image/"):
         r.close()
