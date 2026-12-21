@@ -479,8 +479,7 @@ def test_submission_review_flow(admin_client, user_client, user_id, app, db):
     r = admin_client.post(f"/api/admin/submissions/{sid}/approve", json={"note": "thanks"})
     assert r.status_code == 200 and r.get_json()["status"] == "approved"
     assert user_client.get(f"/api/tracks/{t}").status_code == 200                 # public to everyone
-    mine = user_client.get("/api/contribute/mine").get_json()
-    assert mine[0]["status"] == "approved" and mine[0]["title"] == "Fixed Title" and mine[0]["note"] == "thanks"
+    assert dict(db.one("SELECT status,note FROM submissions WHERE id=?", (sid,))) == {"status": "approved", "note": "thanks"}
     assert admin_client.post(f"/api/admin/submissions/{sid}/approve").status_code == 409
     assert admin_client.patch(f"/api/admin/submissions/{sid}", json={"title": "x"}).status_code == 409
     assert last_audit(db, "submission.approve")
@@ -493,7 +492,7 @@ def test_approve_requires_rights_and_reject(admin_client, user_client, user_id, 
     assert db.one("SELECT status FROM submissions WHERE id=?", (sid,))["status"] == "pending"
     r = admin_client.post(f"/api/admin/submissions/{sid}/reject", json={"note": "Not clearly yours"})
     assert r.status_code == 200 and r.get_json()["status"] == "rejected"
-    assert user_client.get("/api/contribute/mine").get_json()[0]["note"] == "Not clearly yours"
+    assert db.one("SELECT note FROM submissions WHERE id=?", (sid,))["note"] == "Not clearly yours"
     assert admin_client.post(f"/api/admin/submissions/{sid}/reject").status_code == 409
     assert db.one("SELECT status FROM tracks WHERE id=?", (t,))["status"] == "draft"
     assert last_audit(db, "submission.reject")

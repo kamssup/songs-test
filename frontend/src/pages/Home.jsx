@@ -57,8 +57,7 @@ function Welcome({ admin }) {
         <h2>No songs here yet</h2>
         <p className="muted">{admin ? 'Add songs and they show up here, in the app and in your other music apps.' : 'Songs show up here once they are published.'}</p>
       </div>
-      {admin ? <Link className="btn btn-primary" to="/admin/add-songs">Add songs</Link>
-        : <Link className="btn" to="/contribute">Contribute a song</Link>}
+      {admin && <Link className="btn btn-primary" to="/admin/add-songs">Add songs</Link>}
     </section>
   );
 }

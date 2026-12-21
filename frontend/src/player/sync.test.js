@@ -7,13 +7,23 @@ vi.mock('./engine', () => ({ getEngine: () => ({}) }));
 vi.mock('./mediasession', () => ({ updateMediaSession() {}, bindMediaActions() {}, setMediaPosition() {}, setPlaybackState() {} }));
 vi.mock('../lib/stores', () => ({ settingsStore: { get: () => ({}), subscribe: () => () => {} }, toast() {}, toastError() {}, announce() {}, setOnline() {} }));
 
-const { advanceReport, unplayableMessage, pickPlayable } = await import('./sync');
+const { advanceReport, unplayableMessage, pickPlayable, playWindow } = await import('./sync');
 
 describe('player sync helpers', () => {
   it('reports the song that finished, plus where the queue moved, when a song ends', () => {
     expect(advanceReport({ id: 7 }, { track: { id: 8 }, qid: 55, index: 3 })).toEqual({
       track_id: 7, position_ms: 0, is_playing: true, ended: true, next_qid: 55, queue_index: 3,
     });
+  });
+  it('names the entry that ended, so a song queued twice in a row reports the right play', () => {
+    expect(advanceReport({ id: 7 }, { track: { id: 7 }, qid: 2, index: 1, fromQid: 1 })).toMatchObject({ track_id: 7, qid: 1, next_qid: 2 });
+  });
+  it('sends the whole of a 500-song list played from its first song, and 50 before a pick further down', () => {
+    expect(playWindow(500, 0)).toEqual([0, 500]);
+    expect(playWindow(600, 0)).toEqual([0, 500]);
+    expect(playWindow(600, 300)).toEqual([100, 600]);   // near the end the window fills from earlier songs
+    expect(playWindow(600, 590)).toEqual([100, 600]);
+    expect(playWindow(30, 10)).toEqual([0, 30]);
   });
   it('explains why a song was skipped', () => {
     expect(unplayableMessage({ title: 'A' }, 'missing')).toMatch(/A/);

@@ -124,6 +124,9 @@ export class AudioEngine {
     this._clear(this.other);
     this.nextTrack = null; this.nextReady = false;
     const token = ++this.loadToken;
+    // What was asked while the song's address is still being found (a seek, a pause): applied once it is known.
+    const pending = { token, position, play: autoplay };
+    this._pending = pending;
     this.lastPlayed = this.meter.begin(track);
     this.track = track;
     this.attempt = 0;
@@ -134,12 +137,13 @@ export class AudioEngine {
     this._internalPause = false;
     const src = await this._src(track);
     if (token !== this.loadToken) return;
-    this._seekOnMeta(el, position / 1000, token);
+    if (this._pending === pending) this._pending = null;
+    this._seekOnMeta(el, pending.position / 1000, token);
     this._setSrc(el, src);
     this._applyVolume();
     try { el.currentTime = 0; } catch { /* ignore */ }
     this.h.onTrack?.(track);
-    if (autoplay) await this.play();
+    if (pending.play) await this.play();
   }
 
   /** Seek once the new file's length is known. Drops the seek of a song that was replaced before it loaded. */
@@ -180,6 +184,7 @@ export class AudioEngine {
 
   async play() {
     if (!this.track) return;
+    if (this._pending && this._pending.token === this.loadToken) { this._pending.play = true; return; }   // it starts once found
     try {
       await this.el.play();
       this.h.onBlocked?.(false);
@@ -189,6 +194,7 @@ export class AudioEngine {
     }
   }
   pause() {
+    if (this._pending && this._pending.token === this.loadToken) this._pending.play = false;   // still finding the song: it starts paused
     this._cancelGap();
     this.fading && this._stopFade();
     this._userPause = true;
@@ -196,6 +202,8 @@ export class AudioEngine {
   }
   seek(ms) {
     if (!this.track) return;
+    // still finding the song's address: the newest position is where it starts
+    if (this._pending && this._pending.token === this.loadToken) { this._pending.position = Math.max(0, ms); return; }
     this._cancelGap(); // a seek back from the last moment of a song must not let the queued jump to the next song fire
     const el = this.el;
     // A seek before the file's length is known replaces the position the song was loaded at: the newest one wins.

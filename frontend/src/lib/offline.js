@@ -190,8 +190,9 @@ function saveMetaOf(o, next) {
   if (o.account === account) { meta = next; commit(); return; }
   try { localStorage.setItem(o.metaKey, JSON.stringify(next)); } catch { /* storage off */ }
 }
-export function removeDownload(id) {
-  const o = ownerNow();
+/** Whose downloads this is now: pass it on to a removal confirmed now but done later (a list that loads first). */
+export const downloadOwner = () => ownerNow();
+export function removeDownload(id, o = ownerNow()) {
   return mutate(() => deleteDownload(id, o));
 }
 async function deleteDownload(id, o = ownerNow()) {
@@ -334,7 +335,11 @@ export function downloadCollection(key, label, load, quality) {
   return run;
 }
 export function cancelCollection(key) { running[key]?.abort(); }
-export async function removeTracks(tracks) { for (const t of tracks) if (t && meta[t.id]) await removeDownload(t.id); }
+/** Removes these songs from one account's downloads: the account whose removal was confirmed ([o]), even if someone
+ *  else signs in while the list loads or the removals run. */
+export async function removeTracks(tracks, o = ownerNow()) {
+  for (const t of tracks) if (t && metaOf(o)[t.id]) await removeDownload(t.id, o);
+}
 
 // ---------------------------------------------------------------- auto-download
 // Liked Songs ("likes") and playlists ("playlist:<id>") can keep their new songs downloaded by themselves.

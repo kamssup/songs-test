@@ -1,4 +1,4 @@
-// Chunked, resumable uploads shared by the admin uploader and the contribute page.
+// Chunked, resumable uploads for the admin uploader.
 // - Files are sent in slices (file.slice is lazy), so the browser never reads a whole song into memory.
 // - Each slice goes up with XHR so progress moves smoothly on slow mobile connections.
 // - An unfinished upload is remembered per file, so adding the same file again resumes it.

@@ -466,8 +466,11 @@ def _apply(gs, room, uid, cmd, a, t):
             room["idx"], room["pos"], room["ts"] = 0, 0, t
             return
         at = room["idx"] + 1
-        if not a.get("next"):   # after the songs people already added, in the order they were added
-            at = len(q)
+        if not a.get("next"):
+            # like a personal player (and as the queue shows it): after the songs people already added, in the order
+            # they were added, before the rest of the list
+            while at < len(q) and q[at].get("source") == "queue":
+                at += 1
         q[at:at] = items
         return
     if cmd == "queue_remove":

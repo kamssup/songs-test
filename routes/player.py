@@ -32,7 +32,8 @@ def register():
 def heartbeat(did):
     b = body()
     return jsonify(ps.heartbeat(core.gs(), g.user["id"], did, core.to_int(b.get("position_ms")),
-                                b.get("playing") if "playing" in b else None))
+                                b.get("playing") if "playing" in b else None,
+                                core.to_int(b.get("track_id")), core.to_int(b.get("qid"))))
 
 
 @bp.patch("/api/devices/<did>")

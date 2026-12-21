@@ -10,7 +10,7 @@ vi.mock('./stores', () => ({
 const signIn = (key) => { acct.key = key; acct.subs.forEach((f) => f()); };
 vi.mock('./api', () => ({ streamUrl: (id) => `/tracks/${id}`, coverUrl: () => '', resolveQuality: (q) => q }));
 
-const { downloadTrack, downloadCollection, clearAll, removeDownload, usageBytes, isDownloaded, setAutoDownload, syncAutoDownloads, unclaimedOldDownloads } = await import('./offline');
+const { downloadTrack, downloadCollection, clearAll, removeDownload, removeTracks, downloadOwner, usageBytes, isDownloaded, setAutoDownload, syncAutoDownloads, unclaimedOldDownloads } = await import('./offline');
 const track = (id) => ({ id, title: `Track ${id}` });
 
 beforeEach(async () => {
@@ -162,5 +162,21 @@ describe('a removal that waits behind a save, while the account changes', () => 
     await removeDownload(7);
     expect(isDownloaded(7)).toBe(false);
     expect(cached('u30', 7)).toBe(false);
+  });
+
+  it("removing a whole list confirmed by one account never removes the next account's songs", async () => {
+    signIn('u21'); await downloadTrack(track(41)); await downloadTrack(track(43));
+    signIn('u11'); await downloadTrack(track(41)); await downloadTrack(track(43));
+    const slow = slowSave(44);
+    await new Promise((r) => setTimeout(r, 0));
+    const owner = downloadOwner();   // confirmed now; the list loads and the removals run later
+    const removing = removeTracks([track(41), track(43)], owner);
+    signIn('anon'); signIn('u21');
+    slow.release(); await slow.p; await removing;
+    expect(isDownloaded(41)).toBe(true);
+    expect(isDownloaded(43)).toBe(true);
+    expect(cached('u21', 41) && cached('u21', 43)).toBe(true);
+    signIn('u11');
+    expect(isDownloaded(41) || isDownloaded(43)).toBe(false);
   });
 });

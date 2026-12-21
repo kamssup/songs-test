@@ -104,13 +104,14 @@ function ArtistView({ d }) {
   const top = d.top_tracks || [];
   const tools = useListTools();
   const shown = applyTools(top, tools);
-  const play = () => playContext('artist', a.id, 0, a.name, top);
+  // the whole artist when the list is as it comes, or only the songs shown when it is sorted or found in
+  const play = () => (tools.plain ? playContext('artist', a.id, 0, a.name, top) : shown.length && playTracks(shown, 0));
   return (
     <>
       <PageHeader kind="Artist" title={a.name} round meta={a.track_count != null ? plural(a.track_count, 'song') : null} onPlay={top.length ? play : null}
         cover={<Cover id={a.image_id} round size={300} alt={a.name} label={a.name} />} />
       <div className="page">
-        <ListActions onPlay={play} onShuffle={a.track_count > 1 ? () => shuffleContext('artist', a.id, a.name, top) : null} tools={tools} defaultSortLabel="Most played"
+        <ListActions onPlay={play} onShuffle={a.track_count > 1 ? () => (tools.plain ? shuffleContext('artist', a.id, a.name, top) : shuffleTracks(shown)) : null} tools={tools} defaultSortLabel="Most played"
           canPlay={top.length > 0} download={top.length > 0 ? <DownloadButton dlKey={`artist:${a.id}`} label={`${a.name}: popular`} tracks={top} compact /> : null} />
         <ListFind tools={tools} hint="Find in popular songs" />
         {top.length > 0 && (
@@ -149,12 +150,12 @@ function MixView({ id, d }) {
   const tools = useListTools();
   const shown = applyTools(ts, tools);
   const playing = useIsPlayingContext('mix', id);
-  const play = () => playContext('mix', id, 0, d.title, ts);
+  const play = () => (tools.plain ? playContext('mix', id, 0, d.title, ts) : shown.length && playTracks(shown, 0));
   return (
     <>
       <PageHeader kind="Made for you" title={d.title} meta={plural(ts.length, 'song')} cover={<Mosaic size={160} ids={ts.map((t) => t.cover_id)} label={d.title} />} onPlay={play} playing={playing} />
       <div className="page">
-        <ListActions onPlay={play} playing={playing} onShuffle={() => shuffleContext('mix', id, d.title, ts)} tools={tools} defaultSortLabel="Mix order"
+        <ListActions onPlay={play} playing={playing} onShuffle={() => (tools.plain ? shuffleContext('mix', id, d.title, ts) : shuffleTracks(shown))} tools={tools} defaultSortLabel="Mix order"
           download={<DownloadButton dlKey={`mix:${id}`} label={d.title} tracks={ts} compact />} />
         <ListFind tools={tools} hint="Find in this mix" />
         {tools.selecting ? <SelectList tracks={shown} onDone={tools.endSelect} actions={pickActions()} />

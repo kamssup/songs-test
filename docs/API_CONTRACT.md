@@ -60,16 +60,14 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 ## Waveform
 - GET /api/tracks/<id>/waveform -> `{track_id,bars:[80 numbers 0..100]}` (cached a week), 404 no_waveform without ffmpeg or a file.
 
-## Contribute (/contribute) — any signed-in user
-- POST /api/contribute (multipart: file + metadata JSON incl. rights) -> {submission_id, job_id}
-- Chunked, resumable (preferred for large files and phones): upload with /api/uploads (below), then POST /api/contribute/uploads/<id>/complete {title?,artist?,album?,year?,genres?,explicit?,rights} -> {submission_id, job_id, track_id}. Blank title or artist falls back to the file's own tags.
-- GET /api/contribute/mine -> submissions [{id,title,artist,status:'processing'|'pending'|'approved'|'rejected'|'failed',note,created_at}]
+## Submissions (review only)
+Listeners can no longer send songs (the /api/contribute endpoints were removed in 1.7.4). Submissions made before then can still be reviewed.
 - GET /api/jobs/<id>
 - Admin: GET /api/admin/submissions?status= ; GET/PATCH /api/admin/submissions/<id> (edit metadata before approval); POST .../approve ; POST .../reject {note}. Approval publishes the track (public to all users).
 
-## Uploads (/api/uploads) — any signed-in user
-- GET /api/uploads/limits -> {max_upload_mb, chunk_size, max_chunk, extensions, contributions}
-- POST /api/uploads {filename,size} -> {upload_id,chunk_size}. Non-admins need contributions turned on and may hold at most 20 open uploads (429 too_many_uploads).
+## Uploads (/api/uploads) — admins
+- GET /api/uploads/limits -> {max_upload_mb, chunk_size, max_chunk, extensions}
+- POST /api/uploads {filename,size} -> {upload_id,chunk_size}. 403 forbidden for non-admins.
 - PUT /api/uploads/<id>?offset=N (raw bytes, at most max_chunk per request; streamed to disk) -> {received}; 409 with {received} when the offset is stale
 - GET /api/uploads/<id> -> {received,size}; DELETE /api/uploads/<id> cancels. Uploads are private to their owner and expire after 24 hours.
 
@@ -99,4 +97,4 @@ Scopes: tracks:read tracks:write playlists:write library:read publish.
 ## Activity log event types
 login, logout, register, password_change, play, like, unlike, playlist_create, playlist_edit, device_transfer, remote_command, upload, contribute, search, settings_change. Plays are also stored in play_history (ms_played, completed, device_id, ts) and power Stats and Wrapped.
 
-Frontend served from `dist/` at `/`, SPA fallback for non-/api paths. `/admin` and `/contribute` are SPA routes.
+Frontend served from `dist/` at `/`, SPA fallback for non-/api paths. `/admin` is an SPA route.

@@ -1,6 +1,4 @@
-"""Chunked, resumable uploads for every signed-in user (/api/uploads*).
-
-The same flow backs the admin uploader (/api/admin/uploads*, kept as aliases) and the contribute page:
+"""Chunked, resumable uploads for admins (/api/uploads*, with /api/admin/uploads* kept as aliases):
 
   POST   /api/uploads                 {filename, size}        -> {upload_id, chunk_size, size}
   PUT    /api/uploads/<id>?offset=N   raw bytes (one chunk)   -> {received}
@@ -8,8 +6,7 @@ The same flow backs the admin uploader (/api/admin/uploads*, kept as aliases) an
   DELETE /api/uploads/<id>
   GET    /api/uploads/limits                                  -> {max_upload_mb, chunk_size, extensions}
 
-Finishing an upload is role specific: admins call /api/admin/uploads/<id>/complete, everyone else calls
-/api/contribute/uploads/<id>/complete (which creates a submission for review).
+Finishing an upload: /api/admin/uploads/<id>/complete. Listeners can't upload songs (contributing was removed in 1.7.4).
 
 Memory: chunks are streamed from the request body to disk in small pieces, so a request never holds a
 whole chunk (or file) in RAM, whatever the chunk size the client picks.
@@ -36,7 +33,6 @@ CHUNK_SIZE = 5 * 1024 * 1024
 MAX_CHUNK = 16 * 1024 * 1024
 UPLOAD_TTL = 24 * 3600
 COPY_BUF = 256 * 1024
-MAX_OPEN_USER = 20           # unfinished uploads a non-admin may have at once (disk abuse guard)
 
 
 def _uid():
@@ -80,11 +76,7 @@ def start():
         raise ApiError(507, "disk_full", "Not enough free disk space for this upload.")
     sweep(d, c)
     if not is_admin():
-        if not core.get_setting(d, "allow_contribute"):
-            raise ApiError(403, "contributions_closed", "Contributions are currently disabled.")
-        n = d.one("SELECT COUNT(*) n FROM uploads WHERE user_id=?", (_uid(),))["n"]
-        if n >= MAX_OPEN_USER:
-            raise ApiError(429, "too_many_uploads", "Finish or cancel some uploads before starting more.")
+        raise ApiError(403, "forbidden", "Only admins can add songs.")
     up = uuid.uuid4().hex
     rel = f"uploads/{up}.part"
     d.x("INSERT INTO uploads(id,user_id,filename,size,received,path,created_at) VALUES (?,?,?,?,0,?,?)", (up, _uid(), name, size, rel, now()))
@@ -210,8 +202,7 @@ def take_complete(d, c, up) -> tuple[dict, Path]:
 def limits():
     c = cfg()
     return jsonify(max_upload_mb=c.max_upload_mb, chunk_size=CHUNK_SIZE, max_chunk=MAX_CHUNK,
-                   extensions=sorted(workers.ALLOWED_EXT),
-                   contributions=bool(core.get_setting(db(), "allow_contribute")))
+                   extensions=sorted(workers.ALLOWED_EXT))
 
 
 @bp.post("/api/uploads")

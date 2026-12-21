@@ -114,24 +114,3 @@ def test_listener_journey(app, library):
     assert [t["id"] for t in liked["items"]] == [b]
     assert c.delete(f"/api/tracks/{b}/like").status_code in (200, 204)
     assert c.get("/api/tracks?liked=1").get_json()["items"] == []
-
-
-def test_contributor_upload_goes_live_after_approval(app, admin_client, tmp_path):
-    gs = app.extensions["gs"]
-    f = _song(tmp_path, "gift", 857)
-    gs.cfg.ffmpeg = gs.cfg.ffprobe = ""
-    import core
-    core.set_setting(gs.db, "allow_contribute", True)
-    add_user(app, "fan@example.com")
-    c = new_client(app, "fan@example.com")
-    uid = _upload(c, f)
-    r = c.post(f"/api/contribute/uploads/{uid}/complete", json={"title": "Gift", "artist": "Fan Band",
-               "rights": {"basis": "own", "confirmed": True}})
-    assert r.status_code in (200, 201, 202), r.get_json()
-    gs.jobs.run_all()
-    mine = c.get("/api/contribute/mine").get_json()
-    mine = mine if isinstance(mine, list) else mine.get("items") or mine.get("submissions")
-    assert mine[0]["status"] == "pending"
-    sid = r.get_json()["submission_id"]
-    assert admin_client.post(f"/api/admin/submissions/{sid}/approve").status_code == 200
-    assert c.get("/api/search?q=gift").get_json()["songs"][0]["title"] == "Gift"

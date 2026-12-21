@@ -402,7 +402,9 @@ def delete_device(gs, uid, did):
         broadcast_devices(gs, uid, st)
 
 
-def heartbeat(gs, uid, did, pos=None, playing=None) -> dict:
+def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None) -> dict:
+    """The device is online; its position counts only when it is about the song (and queue entry) playing now, so a
+    heartbeat sent before a skip and delivered after it can't move the new song to the old one's position."""
     with user_lock(uid):
         dev = _device(gs, uid, did)
         if not dev:
@@ -412,7 +414,10 @@ def heartbeat(gs, uid, did, pos=None, playing=None) -> dict:
         gs.db.x("UPDATE devices SET last_seen=? WHERE id=?", (t, did))
         st = load(gs, uid)
         changed = False
-        if st["active"] == did and (pos is not None or playing is not None):
+        cur = current_item(st)
+        stale = ((track_id is not None and (not cur or cur["track_id"] != track_id))
+                 or (qid is not None and cur is not None and cur.get("qid") != qid))
+        if st["active"] == did and (pos is not None or playing is not None) and not stale:
             changed = _apply_report(gs, st, t, pos, playing)
             save(gs, uid, st)
             if changed:
@@ -745,9 +750,27 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             raise ApiError(422, "nothing_to_play", "Provide track_ids or a context with tracks.")
         # The index points into the list as sent; songs that can't play are dropped without moving the pick.
         picked = core.to_int(a.get("index"))
-        ids, index, gone = _playable_with_index(gs, uid, admin, ids, max(0, picked or 0), bool(a.get("context")))
+        # A device back online hands over its queue: which songs were added to the queue ("sources") and each song's
+        # place in its list ("orders"), lined up with track_ids, so Clear queue and shuffle off still work after it.
+        sources, orders = a.get("sources"), a.get("orders")
+        meta = None
+        if not a.get("context") and (isinstance(sources, list) or isinstance(orders, list)):
+            meta = [((sources[k] if isinstance(sources, list) and k < len(sources) else None),
+                     (core.to_int(orders[k]) if isinstance(orders, list) and k < len(orders) else None), tid)
+                    for k, tid in enumerate(ids)]
+            vis = set(_visible_ids(gs, uid, [m[2] for m in meta if str(m[2]).lstrip("-").isdigit()], admin))
+            meta, index, gone = keep_with_index(meta, lambda m: str(m[2]).lstrip("-").isdigit() and int(m[2]) in vis, max(0, picked or 0))
+            ids = [int(m[2]) for m in meta]
+        else:
+            ids, index, gone = _playable_with_index(gs, uid, admin, ids, max(0, picked or 0), bool(a.get("context")))
         if not ids:
             raise ApiError(404, "not_found", "No playable tracks.")
+        if a.get("keep_order"):
+            # the device's own repeat and shuffle come with its queue
+            if a.get("repeat") in ("off", "all", "one"):
+                st["repeat"] = a["repeat"]
+            if a.get("shuffle_mode") is not None:
+                st["shuffle"] = shuffle.parse(a.get("shuffle_mode"), shuffle.mode_of(st))
         if a.get("shuffle"):
             # "Shuffle" buttons: turn shuffle on (keeping Smart Shuffle if it's on) and start from a random song
             # unless one was picked.
@@ -756,8 +779,22 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             if picked is None:
                 index, gone = random.randrange(len(ids)), False
         index = max(0, min(index, len(ids) - 1))
-        ids, index = queue_window(ids, index, max_q)
-        st["queue"] = shuffle.number([_new_item(st, i, "context") for i in ids])
+        if meta is not None:
+            start_at = 0
+            if len(meta) > max_q:
+                ids, index2 = queue_window(ids, index, max_q)
+                start_at = next(k for k in range(len(meta)) if [int(m[2]) for m in meta[k:k + len(ids)]] == ids)
+                meta, index = meta[start_at:start_at + len(ids)], index2
+            items = []
+            for src, o, tid in meta:
+                it = _new_item(st, tid, "queue" if src == "queue" else "context")
+                if o is not None:
+                    it["o"] = o
+                items.append(it)
+            st["queue"] = shuffle.number(items)
+        else:
+            ids, index = queue_window(ids, index, max_q)
+            st["queue"] = shuffle.number([_new_item(st, i, "context") for i in ids])
         st["context"] = ctx
         mode = shuffle.mode_of(st)
         if mode != "off" and len(ids) > 1 and not a.get("keep_order"):

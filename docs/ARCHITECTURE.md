@@ -43,8 +43,8 @@ The pub/sub hub (`player_state.Hub`) delivers each event at once to the streams 
 ## Activity, stats and Wrapped
 Notable actions append to `activity_log`; plays also write `play_history` (ms played, completed, device, timestamp). Stats and Wrapped are queries over `play_history`; there are no external analytics.
 
-## Contributions
-`POST /api/contribute` stores the file as a track in a non-public state with a `submissions` row and rights information. Conversion runs as a normal job. An admin edits metadata and approves (publishes) or rejects with a note. Non-admins only ever see `published` tracks.
+## Submissions
+Listeners could once send songs (`/api/contribute`); that was removed in 1.7.4 and only admins add songs. Submissions made before then keep their `submissions` row, and an admin can still edit and approve (publish) or reject them. Non-admins only ever see `published` tracks.
 
 ## Navidrome and Downtify (addons.py)
 Songs runs two helper programs as child processes, so there is still one service to run.

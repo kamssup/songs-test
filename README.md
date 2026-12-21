@@ -4,8 +4,8 @@ A small, self-hosted music server and web player for music you have the right to
 
 ## Content rules (read first)
 
-- Upload and contribute only audio you own, have written permission to share, or that carries a licence allowing it (for example Creative Commons or public domain). Record the licence and credit when you upload.
-- Do not upload ripped, pirated or leaked music. Contributions that fail the rights check are rejected, and admins can unpublish anything.
+- Upload only audio you own, have written permission to share, or that carries a licence allowing it (for example Creative Commons or public domain). Record the licence and credit when you upload.
+- Do not upload ripped, pirated or leaked music. Admins can unpublish anything.
 - This project ships no music and no download or scraping tools for copyrighted catalogues. You are responsible for what your server hosts.
 
 ![Home](screenshots/home.png)
@@ -17,7 +17,7 @@ A small, self-hosted music server and web player for music you have the right to
 - **Downloads**: save an album, playlist, mix, Liked Songs or a single song on the device with one button (progress shows in the header and can be cancelled). The Downloads page lists them with the storage used, Play all and Shuffle, and works with no connection: the app opens offline and saved songs play, then the queue is handed back to the server when you're online again.
 - **Save files**: listeners can save a song file, or an album / playlist / Liked Songs as a ZIP, named "Artist - Title". Admins can switch this off (Admin > Settings).
 - Admin uploads: chunked and resumable. Each song is stored exactly as uploaded and plays within a second; title, artist, album, cover and volume level come from the file's own tags. No conversion runs, so a small server copes. On a stronger server you can turn on conversion with ffmpeg (Admin > Settings > Audio files) for AAC quality levels, loudness measuring and Opus or FLAC copies.
-- `/contribute`: any signed-in user can submit a track with rights details. Nothing is public until an admin reviews and approves it.
+- Only admins add songs. Listeners can't upload (the old Contribute music page was removed in 1.7.4).
 - Accounts: email and password, optional Google sign-in, invites, password reset, per-device sessions.
 - **Jam (listen together)**: start a Jam and share its 6-letter code or invite link; friends hear the same song at the same time on their own phones and computers. The host decides whether everyone can play, pause and skip; everyone can add songs.
 - **Waveform seek bar** in the full-screen player (worked out once per song with ffmpeg), **back and forward 10 seconds** buttons, and **recent searches** shared between the website and the app.
@@ -97,11 +97,11 @@ Songs runs both itself. There is nothing else to install, start or keep updated:
 ## Admin guide
 
 1. Create the admin with `auth.py create-admin`. Forgot it? `auth.py set-password you@example.com` (signs out all sessions).
-2. Open `/admin`. The dashboard shows disk space, jobs and pending submissions.
+2. Open `/admin`. The dashboard shows disk space and jobs.
 3. Upload: drag files in. Uploads resume after a dropped connection. Fill in licence, credit and source for each track. Tracks start unpublished until you publish them.
-4. Review `/contribute` submissions under Admin, Submissions: edit metadata, then approve (publishes to everyone) or reject with a note.
+4. Submissions sent by listeners before 1.7.4 can still be reviewed under Admin, Submissions: edit metadata, then approve (publishes to everyone) or reject with a note.
 5. Invite people: Admin, Invites. Or set registration to `open` in settings. Reset links can be generated per user if SMTP is not set up.
-6. Settings: keep the original file, make Opus or FLAC copies, AAC bitrate, transcode cache size, allow contributions.
+6. Settings: keep the original file, make Opus or FLAC copies, AAC bitrate, transcode cache size.
 7. Activity and audit: Admin, Activity shows what users did; Audit shows admin and token actions.
 8. Folder import (`POST /api/admin/import-folder`) only works for paths under `GSONGS_IMPORT_ALLOWLIST`.
 
@@ -237,7 +237,7 @@ Back up `data/gaia.db` first. See CHANGELOG.md.
 
 ## Responsible use
 
-Run Songs only for content you are allowed to distribute. Keep it behind HTTPS, use strong passwords, keep registration on invite, review contributions before approving, honour takedown requests promptly (unpublish, then delete), and keep tokens narrow and short-lived. Do not use it to build a pirate service.
+Run Songs only for content you are allowed to distribute. Keep it behind HTTPS, use strong passwords, keep registration on invite, honour takedown requests promptly (unpublish, then delete), and keep tokens narrow and short-lived. Do not use it to build a pirate service.
 
 ## Why I built this
 

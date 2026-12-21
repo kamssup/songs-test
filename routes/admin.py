@@ -1046,13 +1046,14 @@ def _setting_checks():
         return sorted(set(v), reverse=True)
 
     return {"wrapped_years": years, "registration": reg, "process_audio": boolean, "stream_copies": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
-            "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,
+            "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,  # accepted from older admin pages, no longer used
             "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean,
             "navidrome_enabled": boolean, "navidrome_write_tags": boolean, "downtify_enabled": boolean}
 
 
 def _settings_view(d):
     s = core.get_settings(d)
+    s.pop("allow_contribute", None)          # listeners can't contribute any more (1.7.4); an old saved value is hidden
     s["registration_effective"] = core.registration_mode(d, cfg())
     s["ffmpeg_available"] = bool(cfg().ffmpeg)
     return s

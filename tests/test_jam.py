@@ -87,7 +87,9 @@ def test_host_controls_and_guest_play_adds_to_queue(world, clock):
     cmd(guest, gd, "next", expect=403)
     # a guest who taps a song adds it to the Jam instead of taking over
     cmd(guest, gd, "play", track_ids=[ids[3]], index=0)
-    assert state(host)["queue"][-1]["track"]["id"] == ids[3]
+    # it plays next, after the song playing now (and after songs added before it), as the queue shows it
+    q = [e["track"]["id"] for e in state(host)["queue"]]
+    assert q[state(host)["queue_index"] + 1] == ids[3]
     assert state(host)["track"]["id"] == ids[1]
     # the host lets everyone control playback
     assert host.post("/api/jam/control", json={"control": "everyone"}).get_json()["control"] == "everyone"
@@ -95,7 +97,7 @@ def test_host_controls_and_guest_play_adds_to_queue(world, clock):
     cmd(guest, gd, "pause")
     assert not state(host)["is_playing"] and not state(guest)["is_playing"]
     cmd(guest, gd, "next")
-    assert state(host)["track"]["id"] == ids[2]
+    assert state(host)["track"]["id"] == ids[3]
     # shuffle is the Jam's, for everyone in it; repeat stays off in a Jam
     cmd(guest, gd, "shuffle", mode="on")
     assert state(host)["shuffle_mode"] == "on" and state(guest)["shuffle_mode"] == "on"
@@ -243,3 +245,19 @@ def test_clear_queue_in_a_jam_takes_only_the_added_songs(world, clock):
     cmd(host, hd, "queue_clear", added_only=True)
     q = [e["track"]["id"] for e in state(host)["queue"]]
     assert q == ids   # the four list songs stay, the added one is gone
+
+
+def test_songs_added_in_a_jam_play_in_the_order_the_queue_shows(world, clock):
+    app, host, guest, hd, gd, ids = world
+    cmd(host, hd, "play", track_ids=ids, index=1)
+    code = start(host, hd)["code"]
+    join(guest, gd, code)
+    x, y = seed_track(app, "X", "Other", duration_ms=200_000), seed_track(app, "Y", "Other", duration_ms=200_000)
+    cmd(guest, gd, "queue_add", track_ids=[x])
+    cmd(guest, gd, "queue_add", track_ids=[y])
+    s = state(host)
+    order = [e["track"]["id"] for e in s["queue"]][s["queue_index"]:]
+    assert order == [ids[1], x, y, ids[2], ids[3]]
+    cmd(host, hd, "queue_add", track_ids=[ids[0]], next=True)   # Play next goes straight after the playing song
+    s = state(host)
+    assert [e["track"]["id"] for e in s["queue"]][s["queue_index"] + 1] == ids[0]

@@ -83,7 +83,6 @@ export default function Settings() {
                   <option value="closed">Closed to new people</option>
                 </select>
               </Field>
-              <Check label="Let listeners contribute songs for review" checked={!!v.allow_contribute} onChange={(x) => set({ allow_contribute: x })} />
               <Check label="Let listeners save song files (single songs, albums and playlists as ZIP)" checked={v.allow_downloads !== false} onChange={(x) => set({ allow_downloads: x })} />
               <p className="muted small" style={{ margin: '4px 0 0' }}>Offline listening inside the app works either way. Only allow saving files for music whose licence permits sharing copies.</p>
             </section>
