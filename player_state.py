@@ -174,6 +174,8 @@ def load(gs, uid) -> dict:
         "active": p["active_device_id"], "idx": p["queue_index"], "pos": p["position_ms"], "ts": p["server_ts"] or now(),
         "playing": bool(p["is_playing"]), "volume": p["volume"], "shuffle": {0: "off", 2: "smart"}.get(p["shuffle"] or 0, "on"), "repeat": p["repeat"],
         "context": jload(p["context"]), "version": p["version"], "seek_id": p["seek_id"] if "seek_id" in p.keys() else 0,
+        "control_id": p["control_id"] if "control_id" in p.keys() else 0,
+        "control_at": p["control_at"] if "control_at" in p.keys() else 0.0,
         "queue": jload(q["items"], []), "next_qid": q["next_qid"],
     }
 
@@ -182,9 +184,10 @@ def save(gs, uid, st):
     d = gs.db
     with d.tx():
         d.x("""UPDATE playback_state SET active_device_id=?, queue_index=?, position_ms=?, server_ts=?, is_playing=?, volume=?,
-               shuffle=?, repeat=?, context=?, version=?, seek_id=? WHERE user_id=?""",
+               shuffle=?, repeat=?, context=?, version=?, seek_id=?, control_id=?, control_at=? WHERE user_id=?""",
             (st["active"], st["idx"], int(st["pos"]), st["ts"], int(st["playing"]), st["volume"], shuffle.as_int(shuffle.mode_of(st)),
-             st["repeat"], jdump(st["context"]) if st["context"] else None, st["version"], int(st.get("seek_id") or 0), uid))
+             st["repeat"], jdump(st["context"]) if st["context"] else None, st["version"], int(st.get("seek_id") or 0),
+             int(st.get("control_id") or 0), float(st.get("control_at") or 0), uid))
         d.x("UPDATE queue_state SET items=?, next_qid=? WHERE user_id=?", (jdump(st["queue"]), st["next_qid"], uid))
 
 
@@ -280,7 +283,10 @@ def state_out(gs, uid, st, t=None, is_admin=False) -> dict:
             continue
         if i == st["idx"]:
             new_idx = len(queue_out)
-        queue_out.append({"qid": it["qid"], "track": tr, "source": it.get("source", "context")})
+        e = {"qid": it["qid"], "track": tr, "source": it.get("source", "context")}
+        if it.get("o") is not None:
+            e["o"] = it["o"]    # the song's place in its list: a device handing its queue back sends it again (shuffle off)
+        queue_out.append(e)
     track = tmap.get(cur["track_id"]) if cur else None
     if cur and not track:
         new_idx = min(new_idx, max(0, len(queue_out) - 1))
@@ -290,6 +296,7 @@ def state_out(gs, uid, st, t=None, is_admin=False) -> dict:
         "is_playing": bool(st["playing"] and track), "volume": st["volume"], "shuffle": shuffle.mode_of(st) != "off", "shuffle_mode": shuffle.mode_of(st), "repeat": st["repeat"],
         "queue": queue_out, "queue_index": new_idx if queue_out else -1, "context": st["context"],
         "devices": devices_out(gs, uid, st, t), "version": st["version"], "seek_id": int(st.get("seek_id") or 0),
+        "control_id": int(st.get("control_id") or 0),
     }
 
 
@@ -402,9 +409,10 @@ def delete_device(gs, uid, did):
         broadcast_devices(gs, uid, st)
 
 
-def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None) -> dict:
+def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None, control_id=None) -> dict:
     """The device is online; its position counts only when it is about the song (and queue entry) playing now, so a
-    heartbeat sent before a skip and delivered after it can't move the new song to the old one's position."""
+    heartbeat sent before a skip and delivered after it can't move the new song to the old one's position. It must
+    also come after the last seek, pause or resume (control_id), or it would roll those back."""
     with user_lock(uid):
         dev = _device(gs, uid, did)
         if not dev:
@@ -416,7 +424,8 @@ def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None) -> 
         changed = False
         cur = current_item(st)
         stale = ((track_id is not None and (not cur or cur["track_id"] != track_id))
-                 or (qid is not None and cur is not None and cur.get("qid") != qid))
+                 or (qid is not None and cur is not None and cur.get("qid") != qid)
+                 or _before_control(st, control_id, t))
         if st["active"] == did and (pos is not None or playing is not None) and not stale:
             changed = _apply_report(gs, st, t, pos, playing)
             save(gs, uid, st)
@@ -544,6 +553,30 @@ def queue_window(ids, index, max_q):
 def _sought(st):
     """The position was set on purpose (not by a device's progress report): devices playing should jump to it."""
     st["seek_id"] = int(st.get("seek_id") or 0) + 1
+    _controlled(st)
+
+
+# Older apps don't send control_id: their progress is ignored this long after a seek, pause or resume instead.
+LEGACY_CONTROL_GRACE = 3.0
+
+
+def _controlled(st, t=None):
+    """The position or play/pause was set on purpose (seek, play, skip, pause, resume): progress reports made before
+    this no longer count. Unlike seek_id, a pause or resume raises it too, and devices don't jump when it changes.
+    [t] is given for a change within the same queue entry (seek, pause, resume, restart): only those start the short
+    wait for older apps, since their reports after a skip already name the old song and are dropped for that."""
+    st["control_id"] = int(st.get("control_id") or 0) + 1
+    if t is not None:
+        st["control_at"] = t
+
+
+def _before_control(st, control_id, t) -> bool:
+    """A progress report made before the last seek, pause or resume. Devices name the control_id they last saw; for
+    an older app that doesn't, a report arriving just after the change is taken as one made before it."""
+    cur = int(st.get("control_id") or 0)
+    if control_id is not None:
+        return int(control_id) < cur
+    return cur > 0 and t - float(st.get("control_at") or 0) < LEGACY_CONTROL_GRACE
 
 
 def _goto(st, idx, t, play=True):
@@ -782,8 +815,10 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         if meta is not None:
             start_at = 0
             if len(meta) > max_q:
+                # The window's offset comes from the index; searching for the first matching run of ids picks the
+                # wrong place when the list repeats (A, B, A, B...), and with it the wrong sources and orders.
                 ids, index2 = queue_window(ids, index, max_q)
-                start_at = next(k for k in range(len(meta)) if [int(m[2]) for m in meta[k:k + len(ids)]] == ids)
+                start_at = index - index2
                 meta, index = meta[start_at:start_at + len(ids)], index2
             items = []
             for src, o, tid in meta:
@@ -826,6 +861,7 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             st["pos"], st["ts"], st["playing"] = live_position(st, t, gs), t, True
         else:
             st["pos"], st["ts"], st["playing"] = live_position(st, t, gs), t, False
+        _controlled(st, t)
         return
     if cmd == "next":
         _advance(st, t, gs=gs)
@@ -834,6 +870,7 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         if live_position(st, t, gs) > 3000 or st["idx"] == 0 and st["repeat"] != "all":
             st["pos"], st["ts"] = 0, t
             _sought(st)
+            st["control_at"] = t
         else:
             _goto(st, (st["idx"] - 1) % max(1, len(st["queue"])), t, st["playing"])
         return
@@ -843,6 +880,7 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
             raise ApiError(422, "bad_value", "position_ms must be >= 0.")
         st["pos"], st["ts"] = pos, t
         _sought(st)
+        st["control_at"] = t
         return
     if cmd == "volume":
         v = core.to_int(a.get("value"))
@@ -953,4 +991,6 @@ def _cmd_report(gs, st, uid, sender, a, t) -> bool:
         else:
             _advance(st, t, natural=True, gs=gs)
         return True
+    if _before_control(st, core.to_int(a.get("control_id")), t):
+        return False    # made before the last seek, pause or resume
     return _apply_report(gs, st, t, core.to_int(a.get("position_ms")), a.get("is_playing") if "is_playing" in a else None) and True

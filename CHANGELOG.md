@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 21, 1.7.4 audit findings 3-5; Songs for Android 1.7.6)
+- **A late progress report never undoes a newer seek, pause or resume.** A heartbeat recorded before a seek (same device, song and queue entry) and delivered after it set the position back, and one recorded before a pause could restart the song. The server now raises `control_id` on every seek, play, skip, pause and resume and returns it in the player state; the website and the app send the last one they saw with every heartbeat and progress report, and the server ignores position and play/pause from an older one (the heartbeat still marks the device online). Apps that don't send it (before 1.7.6) are ignored for 3 s after a seek, pause, resume or restart of the same song instead. Migration 013.
+- The website's heartbeats and progress reports say "playing" for a song that is still loading and set to play, so a heartbeat sent in that moment can't pause it.
+- **Coming back online twice in a row keeps the list's own order.** The player state now includes each queue entry's place in its list (`o`), so the next handoff sends it back and Shuffle off still restores the list after a second reconnect.
+- **Shortening a long queue that repeats songs keeps the right entries.** When a handed-over queue was longer than the queue limit, the server found the window's place by searching for the first matching run of songs, which in a repeating list (A, B, A, B...) was often the wrong one, so the picked entry, the songs added by hand and the list places came from the wrong part. The offset now comes from the picked index.
+
 ### Fixed (Dec 21, Songs for Android 1.7.5)
 - **Play on a list of 500 songs in the app sends all 500.** The app still sent only 450 songs from the picked one (the website was fixed in 1.7.4). It now uses the website's rule: up to 50 songs before the picked one, and the rest of the 500 filled from the list (`SyncMath.playWindow`). App 1.7.5, versionCode 15.
 
