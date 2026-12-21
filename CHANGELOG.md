@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 21, web playback after the 1.7.4 audit)
+- **Pause during a slow song lookup now sticks.** Pressing Pause while a song was still being found (a downloaded song read slowly from the browser cache, or a slow address lookup) could leave the song starting once found, with the controls showing Play. The player now passes on the latest Play or Pause even while the song is still loading, not only once its audio has started.
+- **A song queued twice in a row no longer leaves the server on the wrong copy.** When the first of two consecutive copies ended, the website reported the second copy as the one that finished, so the server stayed on the first copy while the player had moved on. It now reports the copy that actually ended and the one it moved to; Repeat One is unchanged.
+
 ### Fixed (Dec 20, updating to the server-built website)
 - **An update no longer fails its health check while the website is built for the first time.** Until the first build finishes, the site answered with a "getting ready" page and status 503, so deploy tools that check the site undid a working update (the first build downloads Node and can take a few minutes). That page now answers 200 (with `no-store`), says what step the build is on or why it failed, and `/api/health` reports `"site": "building"` or `"ready"`. Later updates keep serving the last build while the next one is made, so this page shows only on the first start.
 
