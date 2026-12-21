@@ -70,6 +70,9 @@ val LightEcho = DarkEcho.copy(
 
 val LocalEcho = staticCompositionLocalOf { DarkEcho }
 
+/** Liked songs: a red heart everywhere, the same as the website. */
+val LikeRed = Color(0xFFFF3B4F)
+
 private fun fraunces(w: Int) = Font(R.font.fraunces, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 private fun workSans(w: Int) = Font(R.font.worksans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
@@ -126,3 +129,26 @@ fun parseColor(hex: String?): Color? = runCatching {
     if (h.length != 6) return null
     Color(0xFF000000 or h.toLong(16))
 }.getOrNull()
+
+/** The fine dot pattern of the website (dots 6 dp apart), drawn from one small repeated tile, for any background. */
+@androidx.compose.runtime.Composable
+fun rememberDots(color: Color): androidx.compose.ui.graphics.Brush {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    return androidx.compose.runtime.remember(density, color) {
+        val step = (6 * density).toInt().coerceAtLeast(4)
+        val tile = androidx.compose.ui.graphics.ImageBitmap(step, step)
+        val canvas = androidx.compose.ui.graphics.Canvas(tile)
+        val paint = androidx.compose.ui.graphics.Paint().apply { this.color = color; isAntiAlias = true }
+        canvas.drawCircle(androidx.compose.ui.geometry.Offset(step / 2f, step / 2f), density, paint)
+        androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(tile,
+            androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated))
+    }
+}
+
+/** The dot pattern in the theme's colour: light dots on the dark theme, dark dots on the light one. */
+@androidx.compose.runtime.Composable
+fun themeDots(): androidx.compose.ui.graphics.Brush {
+    val e = LocalEcho.current
+    return rememberDots(if (e.dark) Color.White.copy(alpha = 0.05f) else Color(0xFF17142B).copy(alpha = 0.06f))
+}
+

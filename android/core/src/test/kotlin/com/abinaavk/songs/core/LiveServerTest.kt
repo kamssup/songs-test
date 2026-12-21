@@ -265,9 +265,12 @@ class LiveServerTest {
         waitFor("host sees the guest") { sync.ui.value.jam?.members?.size == 2 }
         assertEquals(tracks[0].id, runBlocking { guest.playerState() }.track?.id)
 
-        // Guests can't pause until the host lets everyone control playback; shuffle is off during a Jam.
+        // Guests can't pause or shuffle until the host lets everyone control playback; repeat is off during a Jam.
         assertEquals(403, assertFailsWith<ApiException> { runBlocking { guest.command(guestDevice, "pause") } }.status)
-        assertEquals(409, assertFailsWith<ApiException> { runBlocking { host.command(sync.ui.value.deviceId!!, "shuffle", buildJsonObject { put("value", JsonPrimitive(true)) }) } }.status)
+        assertEquals(403, assertFailsWith<ApiException> { runBlocking { guest.command(guestDevice, "shuffle", buildJsonObject { put("mode", JsonPrimitive("on")) }) } }.status)
+        assertEquals(409, assertFailsWith<ApiException> { runBlocking { host.command(sync.ui.value.deviceId!!, "repeat", buildJsonObject { put("value", JsonPrimitive("all")) }) } }.status)
+        // the host's shuffle is the Jam's
+        assertEquals("on", runBlocking { host.command(sync.ui.value.deviceId!!, "shuffle", buildJsonObject { put("mode", JsonPrimitive("on")) }) }?.shuffleMode)
         onMain { sync.setJamControl(true) }
         assertTrue(runBlocking { guest.jam() }.can_control)
 

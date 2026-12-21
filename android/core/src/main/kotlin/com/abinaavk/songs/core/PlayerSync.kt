@@ -766,11 +766,15 @@ class PlayerSync(
         return d?.volume ?: s.volume
     }
 
-    fun toggleShuffle() {
-        val v = !(ps.state?.shuffle ?: false)
-        if (!ps.local) patchState { it.copy(shuffle = v) }
-        scope.launch { cmd("shuffle", buildJsonObject { put("value", v) }) }
+    /** The shuffle button: Off, then Shuffle, then Smart Shuffle, then Off again. Returns the new mode. */
+    fun cycleShuffle(): String {
+        val mode = when (ps.state?.shuffleMode ?: "off") { "off" -> "on"; "on" -> "smart"; else -> "off" }
+        if (!ps.local) patchState { it.copy(shuffle = mode != "off", shuffle_mode = mode) }
+        scope.launch { cmd("shuffle", buildJsonObject { put("mode", mode); put("value", mode != "off") }) }
+        return mode
     }
+
+    fun toggleShuffle() { cycleShuffle() }
 
     fun cycleRepeat() {
         val cur = ps.state?.repeat ?: "off"
@@ -815,7 +819,13 @@ class PlayerSync(
         }
     }
 
-    fun clearQueue() { scope.launch { cmd("queue_clear") } }
+    /** Clears what comes next; with [addedOnly], only the songs someone added ("Clear queue"), and the list carries on. */
+    fun clearQueue(addedOnly: Boolean = false) {
+        if (addedOnly && !ps.local) patchState { st ->
+            st.copy(queue = st.queue.take(st.queue_index + 1) + st.queue.drop(st.queue_index + 1).filter { it.source != "queue" })
+        }
+        scope.launch { cmd("queue_clear", if (addedOnly) buildJsonObject { put("added_only", true) } else JsonObject(emptyMap())) }
+    }
 
     fun addToQueue(tracks: List<Track>, playNext: Boolean = false) {
         if (tracks.isEmpty()) return
@@ -1119,11 +1129,12 @@ class PlayerSync(
                 setLocal { it.copy(volume = v, devices = it.devices.map { d -> d.copy(volume = v) }) }
             }
             "shuffle" -> {
-                val on = a.value == 1
-                if (on && !s.shuffle && q.size > 2) {
+                // offline there are no suggestions, so Smart Shuffle shuffles the downloaded songs
+                val mode = a.mode ?: if (a.value == 1) "on" else "off"
+                if (mode != "off" && !s.shuffle && q.size > 2) {
                     val tail = q.subList(idx + 1, q.size).shuffled()
-                    setLocal { it.copy(shuffle = true, queue = q.subList(0, idx + 1) + tail) }
-                } else setLocal { it.copy(shuffle = on) }
+                    setLocal { it.copy(shuffle = true, shuffle_mode = mode, queue = q.subList(0, idx + 1) + tail) }
+                } else setLocal { it.copy(shuffle = mode != "off", shuffle_mode = mode) }
             }
             "repeat" -> setLocal { it.copy(repeat = a.repeat ?: "off") }
             "queue_add" -> {
@@ -1144,7 +1155,7 @@ class PlayerSync(
                 val cur = q.getOrNull(idx)?.qid
                 setLocal { it.copy(queue = n, queue_index = max(0, n.indexOfFirst { e -> e.qid == cur })) }
             }
-            "queue_clear" -> setLocal { it.copy(queue = listOfNotNull(q.getOrNull(idx)), queue_index = if (q.getOrNull(idx) != null) 0 else -1) }
+            "queue_clear" -> if (a.addedOnly) setLocal { it.copy(queue = q.take(idx + 1) + q.drop(idx + 1).filter { e -> e.source != "queue" }) } else setLocal { it.copy(queue = listOfNotNull(q.getOrNull(idx)), queue_index = if (q.getOrNull(idx) != null) 0 else -1) }
             "transfer" -> { say("You're offline, so playback stays on this phone."); null }
             else -> null
         }
@@ -1192,6 +1203,8 @@ data class LocalArgs(
     /** volume (0-100), or 1/0 for shuffle on/off */
     val value: Int? = null,
     val repeat: String? = null,
+    val mode: String? = null,
+    val addedOnly: Boolean = false,
 ) {
     companion object {
         fun from(a: JsonObject): LocalArgs {
@@ -1207,6 +1220,8 @@ data class LocalArgs(
                 next = p("next")?.content == "true",
                 value = when (v?.content) { null -> null; "true" -> 1; "false" -> 0; else -> v.content.toDoubleOrNull()?.toInt() },
                 repeat = if (v != null && v.isString) v.content else null,
+                mode = p("mode")?.content,
+                addedOnly = p("added_only")?.content == "true",
             )
         }
     }

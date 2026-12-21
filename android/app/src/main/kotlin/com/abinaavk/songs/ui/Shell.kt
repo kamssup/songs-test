@@ -363,7 +363,7 @@ private fun MainScaffold(activity: MainActivity) {
             gesturesEnabled = drawer.isOpen,
             drawerContent = { ProfileDrawer(app) },
         ) {
-        Box(Modifier.fillMaxSize().background(e.bg)) {
+        Box(Modifier.fillMaxSize().background(e.bg).background(themeDots())) {
             Afterglow(app)
             Scaffold(
                 containerColor = Color.Transparent,
@@ -691,7 +691,7 @@ private fun MiniPlayer(app: AppUi) {
             val liked = app.liked(t)
             IconButton(onClick = { app.like(t, !liked) }) {
                 Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
-                    tint = if (liked) e.accent else e.text)
+                    tint = if (liked) LikeRed else e.text)
             }
             if (ui.buffering && ui.isActive && s.is_playing) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = e.text, strokeWidth = 2.5.dp) }
@@ -747,7 +747,7 @@ private fun TrackMenuSheet(app: AppUi) {
             // The same order as the website: what you do with the song, where it leads, then saving it.
             SheetItem("Share", Icons.Rounded.Share) { close { app.share(t) } }
             SheetItem(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                tint = if (liked) e.accent else null) { close { app.like(t, !liked) } }
+                tint = if (liked) LikeRed else null) { close { app.like(t, !liked) } }
             SheetItem("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { close { app.addToPlaylist = listOf(t) } }
             for (x in app.menuExtras) SheetItem(x.label, x.icon) { close { x.run() } }
             SheetItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close { sync?.addToQueue(listOf(t), playNext = true) } }

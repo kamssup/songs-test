@@ -429,7 +429,7 @@ fun TrackRow(
             val liked = app.liked(track)
             IconButton(onClick = { app.like(track, !liked) }, modifier = Modifier.size(44.dp).testTag("like-${track.id}")) {
                 Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike ${track.title}" else "Like ${track.title}",
-                    tint = if (liked) e.accent else e.muted, modifier = Modifier.size(22.dp))
+                    tint = if (liked) LikeRed else e.muted, modifier = Modifier.size(22.dp))
             }
             IconButton(onClick = { app.trackMenu(track, menuExtras) }, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.Rounded.MoreVert, "More for ${track.title}", tint = e.muted)

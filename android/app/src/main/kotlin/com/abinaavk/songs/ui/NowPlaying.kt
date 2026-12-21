@@ -2,6 +2,15 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.foundation.lazy.items
+import com.abinaavk.songs.core.shuffleMode
+import com.abinaavk.songs.core.QueueEntry
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.animation.togetherWith
 
 import androidx.compose.material.icons.rounded.Lyrics
@@ -182,7 +191,7 @@ fun NowPlaying(app: AppUi) {
     })
     val base = rememberCoverColor(t?.cover_id, parseColor(t?.color) ?: hashColor((t?.album?.id ?: t?.id ?: 0).toString()))
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player)).background(rememberDotMatrix())
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player)).background(rememberDots(Color.White.copy(alpha = 0.05f)))
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .clickable(enabled = false) {}.testTag("now-playing"),
     ) {
@@ -228,7 +237,7 @@ fun NowPlaying(app: AppUi) {
                 val liked = app.liked(t)
                 IconButton(onClick = { app.like(t, !liked) }) {
                     Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
-                        tint = if (liked) e.accent else White, modifier = Modifier.size(28.dp))
+                        tint = if (liked) LikeRed else White, modifier = Modifier.size(28.dp))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -238,9 +247,24 @@ fun NowPlaying(app: AppUi) {
             SeekBar(app, t, enabled = control)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (inJam) Spacer(Modifier.weight(1f))
-                else ControlButton(Icons.Rounded.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off", onClick = { sync.toggleShuffle() },
-                    tint = if (s.shuffle) e.teal else White, iconSize = 26.dp)
+                // Off, Shuffle, Smart Shuffle: the same three on every device and in a Jam
+                val mode = s.shuffleMode
+                Box(
+                    Modifier.weight(1f).height(56.dp).clip(CircleShape)
+                        .clickable(enabled = control, role = Role.Button) {
+                            val next = sync.cycleShuffle()
+                            app.graph.toast(when (next) { "on" -> "Shuffle on"; "smart" -> "Smart Shuffle on: songs that fit are mixed in"; else -> "Shuffle off" })
+                        }
+                        .semantics { contentDescription = when (mode) { "on" -> "Shuffle on"; "smart" -> "Smart Shuffle on"; else -> "Shuffle off" } + ". Change shuffle" }
+                        .testTag("shuffle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val tint = (if (mode == "off") White else e.teal).let { if (control) it else it.copy(alpha = 0.35f) }
+                    Icon(Icons.Rounded.Shuffle, null, tint = tint, modifier = Modifier.size(26.dp))
+                    if (mode == "smart") Icon(Icons.Rounded.AutoAwesome, null, tint = tint,
+                        modifier = Modifier.size(12.dp).align(Alignment.Center).offset(x = 12.dp, y = (-11).dp))
+                    if (mode != "off") Box(Modifier.align(Alignment.Center).offset(y = 17.dp).size(4.dp).clip(CircleShape).background(tint))
+                }
                 ControlButton(Icons.Rounded.Replay10, "Back 10 seconds", onClick = { sync.seekBy(-10_000) }, enabled = control, iconSize = 30.dp,
                     modifier = Modifier.testTag("back-10"))
                 ControlButton(Icons.Rounded.SkipPrevious, "Previous", onClick = { sync.prev() }, enabled = control, iconSize = 40.dp)
@@ -584,7 +608,9 @@ private fun LyricsPreview(app: AppUi, lines: List<LyricLine>) {
 @Composable
 private fun DarkSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
     val e = LocalEcho.current
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = e.panel) { content() }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = e.panel) {
+        Column(Modifier.fillMaxWidth().background(themeDots())) { content() }
+    }
 }
 
 @Composable
@@ -634,31 +660,87 @@ private fun QueueSheet(app: AppUi, onClose: () -> Unit) {
     val s = ui.state ?: return
     val sync = app.sync ?: return
     val idx = s.queue_index
-    val upcoming = s.queue.drop(idx + 1)
     val control = ui.canControl
+    val rest = s.queue.withIndex().drop(idx + 1)
+    // Now playing, then Next in queue (songs someone added), then Next from the album or playlist, then Autoplay.
+    val added = rest.filter { it.value.source == "queue" }
+    val fromList = rest.filter { it.value.source != "queue" && it.value.source != "autoplay" }
+    val auto = rest.filter { it.value.source == "autoplay" }
     DarkSheet(onClose) {
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (ui.jam != null) "Jam queue" else "Queue", style = MaterialTheme.typography.titleLarge, color = e.text, modifier = Modifier.weight(1f))
-            if (upcoming.isNotEmpty() && control) TextButton(onClick = { sync.clearQueue() }) { Text("Clear", color = e.text) }
-        }
-        s.track?.let { cur ->
-            Text("Now playing", color = e.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp))
-            TrackRow(cur, onClick = {}, trailing = {})
-        }
-        Text("Next up", color = e.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
-        if (upcoming.isEmpty()) Text("Nothing queued. Use \"Play next\" or \"Add to queue\" from any song's menu.", color = e.muted,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-        LazyColumn(Modifier.fillMaxWidth().height(400.dp)) {
-            itemsIndexed(upcoming, key = { _, q -> q.qid }) { i, q ->
-                val at = idx + 1 + i
-                val label = when (q.source) { "queue" -> "Queued"; "autoplay" -> "Autoplay"; else -> null }
-                TrackRow(q.track, onClick = { sync.jumpTo(q.qid) }, subtitle = listOfNotNull(artistLine(q.track).ifBlank { null }, label).joinToString(" • "), trailing = {
-                    IconButton(onClick = { sync.moveInQueue(q.qid, maxOf(idx + 1, at - 1)) }, enabled = control && at > idx + 1) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = e.muted) }
-                    IconButton(onClick = { sync.removeFromQueue(q.qid) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = e.muted) }
-                })
+        Text(if (ui.jam != null) "Jam queue" else "Queue", style = MaterialTheme.typography.titleLarge, color = e.text, modifier = Modifier.padding(horizontal = 20.dp))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+            s.track?.let { cur ->
+                item(key = "h-now") { QueueHeading("Now playing") }
+                item(key = "now") { TrackRow(cur, onClick = { sync.togglePlay() }, trailing = {}) }
+            }
+            if (added.isNotEmpty()) {
+                item(key = "h-added") { QueueHeading("Next in queue", if (control) "Clear queue" else null) { sync.clearQueue(addedOnly = true) } }
+                items(added, key = { it.value.qid }) { (at, q) -> QueueItemRow(app, q, at, idx, control) }
+            }
+            if (fromList.isNotEmpty()) {
+                item(key = "h-list") {
+                    QueueHeading(s.context?.title?.let { "Next from: $it" } ?: "Next up", if (control && added.isEmpty()) "Clear" else null) { sync.clearQueue() }
+                }
+                items(fromList, key = { it.value.qid }) { (at, q) -> QueueItemRow(app, q, at, idx, control) }
+            }
+            if (auto.isNotEmpty()) {
+                item(key = "h-auto") { QueueHeading("Autoplay: songs like these") }
+                items(auto, key = { it.value.qid }) { (at, q) -> QueueItemRow(app, q, at, idx, control) }
+            }
+            if (rest.isEmpty()) item(key = "empty") {
+                Text("Nothing queued. Use \"Play next\" or \"Add to queue\" from any song's menu.", color = e.muted,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun QueueHeading(title: String, action: String? = null, onAction: () -> Unit = {}) {
+    val e = LocalEcho.current
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = e.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (action != null) TextButton(onClick = onAction, modifier = Modifier.testTag("queue-clear")) { Text(action, color = e.text) }
+    }
+}
+
+/** A song in the queue: tap to play it now, swipe it away to remove it, drag the handle to move it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueItemRow(app: AppUi, q: QueueEntry, at: Int, idx: Int, control: Boolean) {
+    val e = LocalEcho.current
+    val sync = app.sync ?: return
+    val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        if (v != SwipeToDismissBoxValue.Settled) { sync.removeFromQueue(q.qid); true } else false
+    })
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val rowPx = with(density) { 62.dp.toPx() }
+    var dragY by remember(q.qid) { mutableStateOf(0f) }
+    SwipeToDismissBox(dismiss, enableDismissFromStartToEnd = false, backgroundContent = {
+        Box(Modifier.fillMaxSize().background(e.danger.copy(alpha = 0.85f)).padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
+            Icon(Icons.Rounded.Close, "Remove", tint = Color.White)
+        }
+    }) {
+        Box(Modifier.background(e.panel).offset { IntOffset(0, dragY.roundToInt()) }) {
+            val sub = listOfNotNull(if (q.source == "smart") "Suggested" else null, artistLine(q.track).ifBlank { null }).joinToString(" • ")
+            TrackRow(q.track, onClick = { sync.jumpTo(q.qid) }, subtitle = sub, trailing = {
+                if (control) Box(
+                    Modifier.size(44.dp).pointerInput(q.qid) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                val steps = (dragY / rowPx).roundToInt()
+                                if (steps != 0) sync.moveInQueue(q.qid, maxOf(idx + 1, at + steps))
+                                dragY = 0f
+                            },
+                            onDragCancel = { dragY = 0f },
+                        ) { change, dy -> change.consume(); dragY += dy }
+                    }.semantics { contentDescription = "Drag to move ${q.track.title}" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.DragHandle, null, tint = e.muted) }
+            })
+        }
     }
 }
 
@@ -796,21 +878,5 @@ private fun SleepSheet(app: AppUi, onClose: () -> Unit) {
         SheetItem("End of track", Icons.Rounded.Bedtime) { sync.setSleep(null, endOfTrack = true); onClose() }
         if (cur != null) SheetItem("Turn off", Icons.Rounded.Close) { sync.setSleep(null); onClose() }
         Spacer(Modifier.height(20.dp))
-    }
-}
-
-
-/** The website's fine dot pattern over the player's colour (6 dp apart, white at 5%), drawn from one small repeated tile. */
-@Composable
-private fun rememberDotMatrix(): Brush {
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    return remember(density) {
-        val step = (6 * density).toInt().coerceAtLeast(4)
-        val tile = androidx.compose.ui.graphics.ImageBitmap(step, step)
-        val canvas = androidx.compose.ui.graphics.Canvas(tile)
-        val paint = androidx.compose.ui.graphics.Paint().apply { color = Color.White.copy(alpha = 0.05f); isAntiAlias = true }
-        canvas.drawCircle(androidx.compose.ui.geometry.Offset(step / 2f, step / 2f), density, paint)
-        androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(tile,
-            androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated))
     }
 }
