@@ -1,10 +1,12 @@
 {
-  "version": "1.7.2",
+  "version": "1.7.3",
   "date": "2026-12-21",
   "whats_new": [
-    "Shuffle is a plain switch again: on or off. When it's on, the button is a lit green circle with a dot under it.",
-    "Play on a playlist starts at a random song while shuffle is on.",
-    "Removing downloads, songs from a playlist, the queue or Liked Songs now asks first, with a clear warning.",
-    "Playlist pages on the website look like the app's."
+    "Fixes from a careful check of 1.7.2.",
+    "A song with a damaged file on the server plays from a good copy instead of failing.",
+    "In a Jam, a short skip forward or back reaches everyone, and Clear queue takes only the songs people added.",
+    "Turning the volume down or muting during a crossfade works at once.",
+    "Offline, songs you add play next, and turning shuffle off puts the list back in order.",
+    "Play on a filtered or sorted list plays the songs you see."
   ]
 }
