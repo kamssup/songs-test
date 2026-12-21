@@ -55,6 +55,8 @@ See docs/GOOGLE_OAUTH.md.
 ## 7. Data layout
 `GSONGS_DATA/gaia.db` (SQLite, WAL mode, so also `-wal` and `-shm` files), `library/` (audio), `covers/`, `uploads/` and `tmp/` (partial uploads), `cache/` (transcodes, trimmed automatically to the cache limit), `backups/`.
 
+To keep the database outside the data folder (for example in a folder your backups already cover), set `DATABASE_LOC` to a folder (`gaia.db` goes in it) or to a `.db` file. To move an existing database there: stop Songs, copy it with `sqlite3 data/gaia.db ".backup '/new/folder/gaia.db'"`, set `DATABASE_LOC`, start Songs, then remove the old `gaia.db`, `gaia.db-wal` and `gaia.db-shm`. Until a database exists at `DATABASE_LOC`, Songs keeps using the one in the data folder and logs a warning, so setting it early never starts an empty library.
+
 ## 8. Backups, restore, update
 Documented in README.md. Always back up `gaia.db` before updating; migrations only move forward.
 

@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 21, database location)
+- **`DATABASE_LOC` keeps the database outside the data folder** (a folder, where `gaia.db` goes, or a `.db` file; `GSONGS_DATABASE_LOC` works too). The library, covers, uploads and caches stay in `GSONGS_DATA`. Until a database exists there, Songs keeps using `data/gaia.db` and logs a warning instead of starting an empty library. Tests never read it from the environment, so a test run on a server can't open the real database.
+
 ### Fixed (Dec 21, 1.7.4 audit findings 3-5; Songs for Android 1.7.6)
 - **A late progress report never undoes a newer seek, pause or resume.** A heartbeat recorded before a seek (same device, song and queue entry) and delivered after it set the position back, and one recorded before a pause could restart the song. The server now raises `control_id` on every seek, play, skip, pause and resume and returns it in the player state; the website and the app send the last one they saw with every heartbeat and progress report, and the server ignores position and play/pause from an older one (the heartbeat still marks the device online). Apps that don't send it (before 1.7.6) are ignored for 3 s after a seek, pause, resume or restart of the same song instead. Migration 013.
 - The website's heartbeats and progress reports say "playing" for a song that is still loading and set to play, so a heartbeat sent in that moment can't pause it.
