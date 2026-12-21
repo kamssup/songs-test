@@ -110,7 +110,9 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
         if (owner == userId) return Claim.SAME
         // No owner recorded: downloads from before 1.7. They go to this account only when it is the one that was
         // signed in when the update first started ([trusted]); otherwise nobody can say whose they are.
-        if (owner == null && (trusted || _songs.value.isEmpty())) return Claim.SAME
+        // The list in memory may not have loaded yet on a cold start, so ask the stored downloads themselves.
+        if (owner == null && (trusted || storedCount() == 0)) return Claim.SAME
+        if (_songs.value.isEmpty()) refresh()
         generation++
         _auto.value = emptySet()
         graph.prefs.put(KEY_AUTO, null)
@@ -217,6 +219,9 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
 
     /** Playable with no connection: downloaded, or played whole lately and still kept. */
     override fun isDownloaded(trackId: Long): Boolean = _songs.value[trackId]?.done == true || trackId in _played.value
+
+    /** How many downloads the phone has stored, read from the downloads store (not the list in memory). */
+    private fun storedCount(): Int = runCatching { manager.downloadIndex.getDownloads().use { it.count } }.getOrDefault(0)
 
     fun refresh() {
         val out = HashMap<Long, SavedSong>()
