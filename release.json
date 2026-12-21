@@ -1,13 +1,9 @@
 {
-  "version": "1.7.4",
+  "version": "1.7.5",
   "date": "2026-12-21",
   "whats_new": [
-    "Fixes from a careful check of 1.7.3.",
-    "Contribute music is gone for listeners. Only admins add songs.",
-    "Coming back online keeps the songs you added, the list order, repeat and shuffle.",
-    "Removing a downloaded list after switching accounts never removes the other account's songs.",
-    "Seek and pause work while a song is still loading, and a late progress report never moves the next song.",
-    "In a Jam, added songs play in the order the queue shows.",
-    "Play on an artist page or mix that is sorted or searched plays the songs you see, and Play on a big list sends all 500 songs."
+    "Pause while a song is still loading keeps it paused.",
+    "A song queued twice in a row moves on to the second copy and then to the next song, on every device.",
+    "Play on a list of 500 songs in the app sends all 500, like the website."
   ]
 }

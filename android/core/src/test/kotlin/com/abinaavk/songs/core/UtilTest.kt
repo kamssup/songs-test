@@ -14,6 +14,15 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 
 class UtilTest {
+    @Test fun playWindowSendsAFullListOf500() {
+        assertEquals(0 to 500, SyncMath.playWindow(500, 0))          // all 500 from the first song (was 450)
+        assertEquals(0 to 500, SyncMath.playWindow(500, 499))        // the last song: the window reaches back
+        assertEquals(150 to 650, SyncMath.playWindow(1000, 200))     // 50 before, the rest after
+        assertEquals(500 to 1000, SyncMath.playWindow(1000, 990))    // near the end: filled from before
+        assertEquals(0 to 12, SyncMath.playWindow(12, 5))
+        assertEquals(0 to 0, SyncMath.playWindow(0, 0))
+    }
+
     @Test fun serverUrls() {
         assertEquals("https://songs.example.com/", normalizeServerUrl("songs.example.com")?.toString())
         assertEquals("http://10.0.0.5:8004/", normalizeServerUrl(" http://10.0.0.5:8004/ ")?.toString())

@@ -894,8 +894,7 @@ class PlayerSync(
                 }, offlineArgs)
                 return@launch
             }
-            val lo = max(0, index - 50)
-            val hi = minOf(tracks.size, index + 450)
+            val (lo, hi) = SyncMath.playWindow(tracks.size, index)
             cmd("play", buildJsonObject {
                 target?.let { put("target_device_id", it) }
                 put("track_ids", tracks.subList(lo, hi).map { it.id }.toJson()); put("index", index - lo)

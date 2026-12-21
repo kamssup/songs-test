@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 21, Songs for Android 1.7.5)
+- **Play on a list of 500 songs in the app sends all 500.** The app still sent only 450 songs from the picked one (the website was fixed in 1.7.4). It now uses the website's rule: up to 50 songs before the picked one, and the rest of the 500 filled from the list (`SyncMath.playWindow`). App 1.7.5, versionCode 15.
+
 ### Fixed (Dec 20, updating to the server-built website)
 - **An update no longer fails its health check while the website is built for the first time.** Until the first build finishes, the site answered with a "getting ready" page and status 503, so deploy tools that check the site undid a working update (the first build downloads Node and can take a few minutes). That page now answers 200 (with `no-store`), says what step the build is on or why it failed, and `/api/health` reports `"site": "building"` or `"ready"`. Later updates keep serving the last build while the next one is made, so this page shows only on the first start.
 
