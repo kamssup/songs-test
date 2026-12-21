@@ -46,6 +46,26 @@ def want(gs, tid: int):
         log.debug("could not queue stream copy for %s", tid, exc_info=True)
 
 
+def forget_lost(gs, tid: int) -> int:
+    """Drops the records of a song's copies whose files are gone or cut short, so they are made again. Returns how many."""
+    n = 0
+    for r in gs.db.q("SELECT id, path, size FROM track_files WHERE track_id=? AND kind='stream'", (tid,)):
+        p = core.data_path(gs.cfg, r["path"])
+        ok = p.is_file() and (not r["size"] or p.stat().st_size == r["size"])
+        if not ok:
+            gs.db.x("DELETE FROM track_files WHERE id=?", (r["id"],))
+            n += 1
+    return n
+
+
+def check_files(gs) -> int:
+    """Looks for copies whose files are gone (a restored backup, a cleaned folder) and lets them be made again."""
+    n = 0
+    for r in gs.db.q("SELECT DISTINCT track_id FROM track_files WHERE kind='stream'"):
+        n += forget_lost(gs, r["track_id"])
+    return n
+
+
 def missing_sql() -> str:
     return ("NOT EXISTS (SELECT 1 FROM track_files s WHERE s.track_id=t.id AND s.kind='stream' AND s.tier='high') OR "
             "NOT EXISTS (SELECT 1 FROM track_files s WHERE s.track_id=t.id AND s.kind='stream' AND s.tier='low')")
@@ -93,6 +113,7 @@ def make(gs, tid: int) -> list[str]:
     src = core.data_path(c, src_row["path"])
     if not src.is_file():
         raise RuntimeError("The song's audio file is missing.")
+    forget_lost(gs, tid)   # a copy is done only when its file is really there
     have = {r["tier"] for r in d.q("SELECT tier FROM track_files WHERE track_id=? AND kind='stream'", (tid,))}
     out_dir = folder(c, tid)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -158,12 +179,22 @@ def _lock(c):
 def loop(gs, stop: threading.Event):
     """Body of the background thread. Several Songs processes may run it; only the one holding the lock works."""
     fd = None
+    checked = 0.0
     while not stop.is_set():
         if fd is None:
             fd = _lock(gs.cfg) if os.name == "posix" else -1
             if fd is None:
                 stop.wait(IDLE_WAIT)
                 continue
+        if enabled(gs) and time.time() - checked > 86400:
+            # once a day: copies whose files went missing are made again
+            checked = time.time()
+            try:
+                n = check_files(gs)
+                if n:
+                    log.info("%d streaming copies were missing and will be made again", n)
+            except Exception:   # noqa: BLE001
+                log.exception("checking streaming copies")
         try:
             busy = enabled(gs) and run_once(gs) is not None
         except Exception:   # noqa: BLE001

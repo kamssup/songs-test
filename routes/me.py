@@ -222,7 +222,11 @@ def _match_track(d, ref, vis, cache):
     tid = core.to_int(ref.get("id") if ref.get("id") is not None else ref.get("track_id"))
     if tid is not None and title:
         r = d.one(_REF_SQL + f"WHERE t.id=? AND t.title=? COLLATE NOCASE AND {vis}", (tid, title))
-        if r and (not artist or core.norm_text(r["artist"] or "") == na):
+        # The same id on another server can be another recording of the same song (a live or studio version), so the
+        # album and length have to agree too when the export has them.
+        if (r and (not artist or core.norm_text(r["artist"] or "") == na)
+                and (not album or not r["album"] or core.norm_text(r["album"]) == nal)
+                and (not dur or not r["duration_ms"] or abs(r["duration_ms"] - dur) <= 3000)):
             return r["id"]
     if not title:
         return None

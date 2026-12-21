@@ -13,10 +13,11 @@ import { StickyTitle } from './ListTools';
 
 const nm = (x) => (x == null ? '' : typeof x === 'string' ? x : x.name || x.title || '');
 
-export function Mosaic({ ids = [], color, label }) {
-  const u = ids.filter(Boolean).slice(0, 4);
-  if (u.length < 4) return <Cover id={u[0]} color={color} icon="playlist" label={label} />;
-  return <div className="cover"><div className="mosaic">{u.map((id, i) => <Cover key={i} id={id} size={96} />)}</div></div>;
+/** Four different covers from the list (one cover when it has fewer than four different ones). */
+export function Mosaic({ ids = [], color, label, size = 96 }) {
+  const u = [...new Set(ids.filter(Boolean))].slice(0, 4);
+  if (u.length < 4) return <Cover id={u[0]} color={color} icon="playlist" label={label} size={size * 2} />;
+  return <div className="cover"><div className="mosaic">{u.map((id) => <Cover key={id} id={id} size={size} />)}</div></div>;
 }
 
 export function itemInfo(kind, it) {

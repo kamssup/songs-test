@@ -10,9 +10,11 @@ const P = {
   next: 'M6 5l10 7-10 7zM18 5v14',
   prev: 'M18 5L8 12l10 7zM6 5v14',
   shuffle: 'M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3',
+  'shuffle-smart': 'M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h1M18 14l3 3-3 3M19 2.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z',
   repeat: 'M4 11V9a3 3 0 0 1 3-3h13l-3-3M20 13v2a3 3 0 0 1-3 3H4l3 3',
   repeat1: 'M4 11V9a3 3 0 0 1 3-3h13l-3-3M20 13v2a3 3 0 0 1-3 3H4l3 3M11 10l1.5-1v6',
-  heart: 'M12 20.5s-8-4.9-8-11A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5c0 6.1-8 11-8 11z',
+  // the classic ❤ shape
+  heart: 'M12 20.6l-1.3-1.2C6 15.2 3 12.5 3 9.1 3 6.4 5.1 4.3 7.8 4.3c1.6 0 3.1.7 4.2 1.9 1.1-1.2 2.6-1.9 4.2-1.9 2.7 0 4.8 2.1 4.8 4.8 0 3.4-3 6.1-7.7 10.3L12 20.6z',
   queue: 'M3 6h14M3 11h14M3 16h8M16 14v6l5-3z',
   volume: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
   mute: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6',
@@ -72,7 +74,7 @@ export default function Icon({ name, size = 20, fill, className = '', title, ...
   const isFill = fill ?? FILLED.has(name);
   const d = P[name === 'heart-fill' ? 'heart' : name];
   return (
-    <svg className={`icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill={isFill || name === 'heart-fill' ? 'currentColor' : 'none'}
+    <svg className={`icon ${name === 'heart-fill' ? 'heart-on ' : ''}${className}`} width={size} height={size} viewBox="0 0 24 24" fill={isFill || name === 'heart-fill' ? 'currentColor' : 'none'}
       stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} focusable="false" {...rest}>
       {title ? <title>{title}</title> : null}
       <path d={d} />

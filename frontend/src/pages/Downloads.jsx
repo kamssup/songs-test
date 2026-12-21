@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useDocTitle } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { netStore, settingsStore, toast, toastError } from '../lib/stores';
-import { useDownloads, useDownloadJobs, cancelCollection, clearAll, offlineSupported } from '../lib/offline';
+import { useDownloads, useDownloadJobs, cancelCollection, clearAll, offlineSupported, unclaimedOldDownloads, removeUnclaimedOldDownloads } from '../lib/offline';
 import { playTracks, shuffleTracks } from '../player/sync';
 import TrackTable from '../components/TrackTable';
 import Icon from '../components/Icon';
@@ -20,6 +20,7 @@ export default function Downloads() {
   const cap = (Number(useStore(settingsStore, (s) => s.offlineCap)) || 2048) * 1024 * 1024;
   const [q, setQ] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [oldCount, setOldCount] = useState(() => unclaimedOldDownloads());
   const tracks = useMemo(() => list.map((m) => m.track).filter(Boolean), [list]);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -48,6 +49,12 @@ export default function Downloads() {
         </div>
       </section>
 
+      {oldCount > 0 && (
+        <p className="note" data-testid="old-downloads">
+          {plural(oldCount, 'song')} downloaded before the last update can't be matched to an account, so nobody sees them.{' '}
+          <button className="link" onClick={() => removeUnclaimedOldDownloads().then(() => { setOldCount(0); toast('Old downloads removed'); }).catch(toastError)}>Remove them</button>
+        </p>
+      )}
       {!offlineSupported() && <p className="note warn">This browser can't keep songs offline (private windows and pages not served over HTTPS can't). You can still save song files from any album or playlist menu.</p>}
 
       {jobs.length > 0 && (

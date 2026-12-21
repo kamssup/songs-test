@@ -30,7 +30,11 @@ test.describe('playback', () => {
     await expect.poll(async () => (await audioState(page)).t, { timeout: 8000 }).toBeGreaterThan(20);
     // shuffle + repeat toggles
     const shuffle = c.getByTestId('shuffle');
+    // Off, Shuffle, Smart Shuffle, then Off again
     await shuffle.click();
+    await expect(shuffle).toHaveAttribute('data-mode', 'on');
+    await shuffle.click();
+    await expect(shuffle).toHaveAttribute('data-mode', 'smart');
     await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
     await shuffle.click();
     await expect(shuffle).toHaveAttribute('aria-pressed', 'false');

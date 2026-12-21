@@ -16,6 +16,37 @@ if (typeof window !== 'undefined') {
 
 // ---- auth
 const ME_KEY = 'gs.me';
+/**
+ * Who the data kept before 1.7 belongs to (one shared list of downloads, searches and settings). Decided once, from the
+ * account that was signed in here when this version first opened. With nobody signed in then, the owner is unknown and
+ * that data goes to no account (Downloads offers to remove it). "u<id>", "unknown", or null when there is none.
+ */
+export function legacyOwner() {
+  try {
+    const known = localStorage.getItem('gs.offline.legacyOwner') || localStorage.getItem('gs.legacyOwner');
+    if (known) return known;
+    if (!['gs.offline.meta', 'gs.autoDownload', 'gs.settings', 'gs.privateUntil'].some((k) => localStorage.getItem(k) != null)) return null;
+    const me = JSON.parse(localStorage.getItem(ME_KEY) || 'null');
+    const owner = me && me.id != null ? `u${me.id}` : 'unknown';
+    localStorage.setItem('gs.legacyOwner', owner);
+    return owner;
+  } catch { return null; }
+}
+legacyOwner();   // now, before this version stores the account that signs in next
+
+/** End of this account's private session on this device (ms), 0 for none. Each account here has its own. */
+const privateKey = () => `gs.privateUntil.${accountKey()}`;
+export function getPrivateUntil() {
+  try {
+    const v = localStorage.getItem(privateKey());
+    if (v != null) return Number(v) || 0;
+    // the one from before 1.7.1, kept for the account it belonged to
+    const old = localStorage.getItem('gs.privateUntil');
+    if (old != null && legacyOwner() === accountKey()) { localStorage.setItem(privateKey(), old); localStorage.removeItem('gs.privateUntil'); return Number(old) || 0; }
+  } catch { /* storage off */ }
+  return 0;
+}
+export function setPrivateUntil(until) { try { localStorage.setItem(privateKey(), String(Number(until) || 0)); } catch { /* storage off */ } }
 export const authStore = createStore({ loaded: false, user: null, config: { registration: false, google: false, setup_needed: false, downloads: true } });
 /** Names the account whose things on this device (settings, downloads) are in use: "u<id>", or "anon" signed out.
  *  Before the server answers, the account last signed in here. */
@@ -81,8 +112,16 @@ function readSettings() {
   const k = accountKey();
   let own = LS(settingsKey(), null);
   if (!own && k !== 'anon') {
-    own = LS('gs.settings', null);
-    if (own) { LSset(settingsKey(), own); try { localStorage.removeItem('gs.settings'); } catch { /* storage off */ } }
+    const old = LS('gs.settings', null);
+    if (old && legacyOwner() === k) {
+      own = old;
+      LSset(settingsKey(), own);
+      try { localStorage.removeItem('gs.settings'); } catch { /* storage off */ }
+    } else if (old) {
+      // Another account's look (theme, accent) is harmless to start from; its searches and private session are not.
+      const { recentSearches, privateUntil, ...look } = old;   // eslint-disable-line no-unused-vars
+      own = look;
+    }
   }
   return migrate({ ...SETTING_DEFAULTS, ...(own || {}) });
 }
@@ -122,7 +161,8 @@ export async function loadServerSettings() {
       Object.keys(SETTING_DEFAULTS).forEach((k) => { if (blob[k] !== undefined) clean[k] = blob[k]; });
       if (Object.keys(clean).length) { settingsStore.set(migrate({ ...settingsStore.get(), ...clean })); LSset(settingsKey(), settingsStore.get()); applyTheme(); }
       // A private session started on another device (the phone) counts here too.
-      if (blob.privateUntil !== undefined) { try { localStorage.setItem('gs.privateUntil', String(Number(blob.privateUntil) || 0)); } catch { /* storage off */ } }
+      // An account with no private session saved has none, whatever another account here had.
+      setPrivateUntil(Number(blob.privateUntil) || 0);
     }
   } catch { /* ignore */ }
 }

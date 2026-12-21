@@ -1,15 +1,16 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-const acct = vi.hoisted(() => ({ key: 'u1', subs: new Set() }));
+const acct = vi.hoisted(() => ({ key: 'u1', subs: new Set(), legacy: null }));
 vi.mock('./stores', () => ({
   settingsStore: { get: () => ({ offlineCap: 1 / 1024, quality: 'high' }) },
   accountKey: () => acct.key,
+  legacyOwner: () => acct.legacy,
   authStore: { subscribe: (f) => { acct.subs.add(f); return () => acct.subs.delete(f); } },
 }));
 const signIn = (key) => { acct.key = key; acct.subs.forEach((f) => f()); };
 vi.mock('./api', () => ({ streamUrl: (id) => `/tracks/${id}`, coverUrl: () => '', resolveQuality: (q) => q }));
 
-const { downloadTrack, downloadCollection, clearAll, usageBytes, isDownloaded } = await import('./offline');
+const { downloadTrack, downloadCollection, clearAll, usageBytes, isDownloaded, setAutoDownload, syncAutoDownloads, unclaimedOldDownloads } = await import('./offline');
 const track = (id) => ({ id, title: `Track ${id}` });
 
 beforeEach(async () => {
@@ -57,3 +58,46 @@ describe('accounts on one browser', () => {
     expect(isDownloaded(41)).toBe(true);
   });
 });
+
+describe('work that outlives a sign-out or a clear', () => {
+  beforeEach(() => {
+    const store = new Map();
+    vi.stubGlobal('localStorage', { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) });
+  });
+  it('a song still downloading when the account signs out never lands in the next account', async () => {
+    signIn('u1');
+    let release;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((r) => { release = () => r(new Response(new Uint8Array(100), { headers: { 'Content-Length': '100' } })); }));
+    const p = downloadTrack(track(808));
+    await new Promise((r) => setTimeout(r, 0));
+    signIn('anon');
+    signIn('u2');
+    release();
+    await expect(p).rejects.toThrow();
+    expect(isDownloaded(808)).toBe(false);
+    signIn('u1');
+    expect(isDownloaded(808)).toBe(false);
+  });
+  it('Clear All is not undone by an automatic download whose list was still loading', async () => {
+    signIn('u3');
+    setAutoDownload('likes', 'Liked Songs', true);
+    let release;
+    const fetchJson = () => new Promise((r) => { release = () => r({ items: [track(62)] }); });
+    const sync = syncAutoDownloads(fetchJson);
+    await new Promise((r) => setTimeout(r, 0));
+    await clearAll();
+    release();
+    await sync;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(isDownloaded(62)).toBe(false);
+  });
+  it('downloads from before the update stay with nobody when nobody was signed in at the update', () => {
+    acct.legacy = 'unknown';
+    localStorage.setItem('gs.offline.meta', JSON.stringify({ 5: { id: 5, bytes: 1 } }));
+    signIn('u4');
+    expect(isDownloaded(5)).toBe(false);
+    expect(unclaimedOldDownloads()).toBe(1);
+    acct.legacy = null;
+  });
+});
+

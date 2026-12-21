@@ -11,7 +11,7 @@ import threading
 import zipfile
 from pathlib import Path
 
-from flask import Blueprint, Response, g, send_file, stream_with_context
+from flask import Blueprint, Response, g, request, send_file, stream_with_context
 
 import core
 from auth import login_required, is_admin
@@ -102,11 +102,26 @@ def _zip(d, rows, title: str, numbered: bool):
         raise ApiError(404, "no_audio", "None of these songs has an audio file.")
     if total > MAX_ZIP_BYTES:
         raise ApiError(413, "too_large", "These songs are too large for one ZIP (4 GB). Save a smaller playlist.")
+    from routes.playlists import attachment_header
+    disposition = attachment_header(_safe(title, "songs"), "zip", "songs")
+    if request.method == "HEAD":
+        # Only the headers: no ZIP is made, so nothing is reserved (a HEAD used to hold the slot and block the next save).
+        resp = Response(b"", mimetype="application/zip")
+        resp.headers["Content-Disposition"] = disposition
+        resp.headers["Cache-Control"] = "private, no-store"
+        return resp
     uid = g.user["id"]
+    token = object()
     with _zip_lock:
         if uid in _zipping:
             raise ApiError(429, "busy", "Another ZIP is still being saved. Wait for it to finish, then try again.")
-        _zipping.add(uid)
+        _zipping[uid] = token
+
+    def release():
+        # Freed when the ZIP is done, when the listener goes away, and when the response closes without being sent.
+        with _zip_lock:
+            if _zipping.get(uid) is token:
+                del _zipping[uid]
 
     def gen():
         # Built as it's sent, so the first bytes leave at once (a proxy gives up on a response that stays silent for a
@@ -128,12 +143,11 @@ def _zip(d, rows, title: str, numbered: bool):
                     yield pipe.take()
             yield pipe.take()
         finally:
-            with _zip_lock:
-                _zipping.discard(uid)
+            release()
 
-    from routes.playlists import attachment_header
     resp = Response(stream_with_context(gen()), mimetype="application/zip")
-    resp.headers["Content-Disposition"] = attachment_header(_safe(title, "songs"), "zip", "songs")
+    resp.call_on_close(release)
+    resp.headers["Content-Disposition"] = disposition
     resp.headers["Cache-Control"] = "private, no-store"
     resp.headers["X-Accel-Buffering"] = "no"
     return resp
@@ -164,7 +178,7 @@ class _Pipe:
 
 
 _zip_lock = threading.Lock()
-_zipping: set = set()
+_zipping: dict = {}   # account id -> the reservation of the ZIP being saved now
 
 
 @bp.get("/api/albums/<int:alid>/download.zip")

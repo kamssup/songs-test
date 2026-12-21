@@ -19,7 +19,7 @@ test('phone track actions fit narrow screens and keep navigation independent of 
   await page.goto('/library?tab=songs');
   await row.locator('.tt-title').tap();
   await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
-  await row.getByRole('button', { name: /Pause Aurora Drift/ }).tap();
+  await page.getByTestId('mini-player').getByRole('button', { name: 'Pause' }).tap();   // rows have no play button of their own on phones
   await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
   await more.tap();
   const menu = page.getByTestId('context-menu');

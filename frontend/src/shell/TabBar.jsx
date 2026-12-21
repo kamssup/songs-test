@@ -13,7 +13,7 @@ export default function TabBar() {
   return (
     <nav className="tabbar" aria-label="Primary" data-testid="tabbar">
       {TABS.map(([to, icon, label]) => (
-        <Link key={to} to={to} className={section === to ? 'active' : ''} aria-current={pathname === to ? 'page' : section === to ? 'location' : undefined}><Icon name={icon} size={21} /><span>{label}</span></Link>
+        <Link key={to} to={to} className={section === to ? 'active' : ''} aria-current={pathname === to ? 'page' : section === to ? 'location' : undefined}><span className="tpill"><Icon name={icon} size={22} /></span><span>{label}</span></Link>
       ))}
     </nav>
   );

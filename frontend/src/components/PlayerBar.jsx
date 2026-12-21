@@ -20,13 +20,13 @@ function Mini({ s }) {
   const swipe = useSwipe({ left: () => next(), right: () => prev(), up: () => setUi({ npOpen: true }) });
   if (!t) return null;
   return (
-    <div className="mini" data-testid="mini-player" {...swipe}>
+    <div className="mini" data-testid="mini-player" style={t.color ? { '--mc': t.color } : undefined} {...swipe}>
       <button className="mini-open" onClick={() => setUi({ npOpen: true })}>
         <Cover id={t.cover_id} color={t.color} size={96} label={t.album?.title || t.title} />
         <span className="ntxt"><b className="ell">{t.title}</b><small className="ell">{names(t)}</small><span className="sr-only"> Open now playing</span></span>
       </button>
       <LikeButton track={t} />
-      <button className="mini-play" aria-label={s.is_playing ? 'Pause' : 'Play'} onClick={togglePlay}><Icon name={s.is_playing ? 'pause' : 'play'} size={20} /></button>
+      <button className="mini-play" aria-label={s.is_playing ? 'Pause' : 'Play'} onClick={togglePlay}><Icon name={s.is_playing ? 'pause' : 'play'} size={28} /></button>
       <div className="mini-bar" aria-hidden="true"><i style={{ width: pct(pos, t.duration_ms) }} /></div>
     </div>
   );

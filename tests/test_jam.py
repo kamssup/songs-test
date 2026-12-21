@@ -96,7 +96,10 @@ def test_host_controls_and_guest_play_adds_to_queue(world, clock):
     assert not state(host)["is_playing"] and not state(guest)["is_playing"]
     cmd(guest, gd, "next")
     assert state(host)["track"]["id"] == ids[2]
-    cmd(guest, gd, "shuffle", value=True, expect=409)
+    # shuffle is the Jam's, for everyone in it; repeat stays off in a Jam
+    cmd(guest, gd, "shuffle", mode="on")
+    assert state(host)["shuffle_mode"] == "on" and state(guest)["shuffle_mode"] == "on"
+    cmd(guest, gd, "repeat", value="all", expect=409)
 
 
 def test_song_end_moves_on_once_and_early_reports_are_ignored(world, clock):

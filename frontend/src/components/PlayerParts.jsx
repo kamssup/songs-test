@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
-import { playerStore, togglePlay, next, prev, seekTo, seekBy, toggleShuffle, cycleRepeat, setVolume, toggleMute, deviceVolume, currentPosition, isActive, setSleep } from '../player/sync';
+import { playerStore, togglePlay, next, prev, seekTo, seekBy, cycleShuffle, shuffleMode, SHUFFLE_LABEL, cycleRepeat, setVolume, toggleMute, deviceVolume, currentPosition, isActive, setSleep } from '../player/sync';
 import { getEngine } from '../player/engine';
 import { dur } from '../lib/fmt';
 import { useLiked, toggleLike } from '../lib/likes';
@@ -99,7 +99,8 @@ export function Transport({ big, skip = true }) {
   const off = jam.active ? ' is off during a Jam' : '';
   return (
     <div className="pl-ctl">
-      <button className={`icon-btn ${s?.shuffle ? 'on' : ''}`} aria-label={`Shuffle${off}`} aria-pressed={!!s?.shuffle} onClick={toggleShuffle} disabled={jam.active} data-testid="shuffle"><Icon name="shuffle" /></button>
+      <button className={`icon-btn shuf ${shuffleMode(s) !== 'off' ? 'on' : ''}`} aria-label={`${SHUFFLE_LABEL[shuffleMode(s)]}. Change shuffle`} title={SHUFFLE_LABEL[shuffleMode(s)]}
+        aria-pressed={shuffleMode(s) !== 'off'} onClick={cycleShuffle} data-testid="shuffle" data-mode={shuffleMode(s)}><Icon name={shuffleMode(s) === 'smart' ? 'shuffle-smart' : 'shuffle'} /></button>
       <button className="icon-btn" aria-label="Previous track" onClick={prev} disabled={!s?.track || !ctl} data-testid="prev"><Icon name="prev" /></button>
       {skip && <button className="icon-btn skip10" aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => seekBy(-10000)} disabled={!s?.track || !ctl} data-testid="back10"><Icon name="back10" size={big ? 26 : 20} /></button>}
       <button className="pl-play" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay} disabled={!s?.track} data-testid="play-pause" style={big ? { width: 56, height: 56 } : undefined}>

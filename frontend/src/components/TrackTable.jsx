@@ -136,7 +136,9 @@ export default function TrackTable({
   const [rowH, setRowH] = useState(56);
   const narrow = useMedia('(max-width: 759px)');
   const small = useMedia('(max-width: 380px)');
-  const cols = useMemo(() => narrow ? columns.filter((c) => !SM_HIDE.has(c) && !(small && c === 'duration')) : columns, [columns.join(','), narrow, small]); // eslint-disable-line
+  // Phones show what the app shows: the cover (or the track number on an album), title and artists, the heart and ⋮.
+  // Tapping a row plays it, so there's no play button on each row.
+  const cols = useMemo(() => narrow ? columns.filter((c) => !SM_HIDE.has(c) && c !== 'duration' && !(c === 'num' && showCover)) : columns, [columns.join(','), narrow, small, showCover]); // eslint-disable-line
 
   useLayoutEffect(() => {
     const v = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h'), 10);
@@ -227,7 +229,7 @@ export default function TrackTable({
           const sortable = onSort && key;
           const active = sort && sort.key === key;
           return (
-            <div role="columnheader" key={c} className={SM_HIDE.has(c) ? 'tt-hide-sm' : ''} aria-sort={active ? (sort.order === 'desc' ? 'descending' : 'ascending') : undefined} style={c === 'duration' ? { textAlign: 'right' } : c === 'num' ? { textAlign: 'center' } : undefined}>
+            <div role="columnheader" key={c} className={`tt-c ${SM_HIDE.has(c) ? 'tt-hide-sm' : ''}`} aria-sort={active ? (sort.order === 'desc' ? 'descending' : 'ascending') : undefined} style={c === 'duration' ? { textAlign: 'right' } : c === 'num' ? { textAlign: 'center' } : undefined}>
               {sortable ? <button onClick={() => onSort(key)}>{label}{active && <Icon name={sort.order === 'desc' ? 'chevdown' : 'chevup'} size={12} />}</button> : (c === 'duration' ? <Icon name="clock" size={14} title="Duration" /> : label)}
             </div>
           );
