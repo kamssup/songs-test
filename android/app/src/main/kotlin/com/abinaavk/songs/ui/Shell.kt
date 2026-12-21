@@ -365,6 +365,7 @@ private fun MainScaffold(activity: MainActivity) {
         ) {
         Box(Modifier.fillMaxSize().background(e.bg).background(themeDots())) {
             Afterglow(app)
+            AskFirstHost()
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -764,7 +765,7 @@ private fun TrackMenuSheet(app: AppUi) {
             SheetItem("View song credits", Icons.Rounded.Info) { close { app.creditsTrack = t } }
             HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 4.dp))
             when {
-                s?.done == true -> SheetItem("Remove download", Icons.Rounded.DownloadDone, tint = e.accent) { close { app.graph.downloads.remove(listOf(t.id)) } }
+                s?.done == true -> SheetItem("Remove download", Icons.Rounded.DownloadDone, tint = e.accent) { close { askFirst("Remove this download?", "\"${t.title}\" will be removed from this phone and won't play offline.", "Remove download") { app.graph.downloads.remove(listOf(t.id)) } } }
                 s?.pending == true -> SheetItem("Cancel download", Icons.Rounded.Downloading) { close { app.graph.downloads.remove(listOf(t.id)) } }
                 else -> SheetItem("Download", Icons.Rounded.Download) { close { app.graph.downloads.download(listOf(t)) } }
             }
