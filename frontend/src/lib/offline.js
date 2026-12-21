@@ -179,26 +179,38 @@ export async function downloadMany(tracks, quality, onProgress) {
   return { done, failed, error };
 }
 
-export function removeDownload(id) {
-  return mutate(() => deleteDownload(id));
+// A removal waits its turn behind saves still running, so it names the account it was asked in: if someone else has
+// signed in by the time it runs, it still removes from the first account's downloads, never from theirs.
+const ownerNow = () => ({ account, cache: CACHE, metaKey: metaKey() });
+function metaOf(o) {
+  if (o.account === account) return meta;
+  try { const v = JSON.parse(localStorage.getItem(o.metaKey) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
-async function deleteDownload(id) {
-  revoke(id);
-  const m = meta[id];
+function saveMetaOf(o, next) {
+  if (o.account === account) { meta = next; commit(); return; }
+  try { localStorage.setItem(o.metaKey, JSON.stringify(next)); } catch { /* storage off */ }
+}
+export function removeDownload(id) {
+  const o = ownerNow();
+  return mutate(() => deleteDownload(id, o));
+}
+async function deleteDownload(id, o = ownerNow()) {
+  if (o.account === account) revoke(id);
+  const m0 = metaOf(o);
+  const m = m0[id];
   if (hasCaches()) {
     try {
-      const c = await caches.open(CACHE);
+      const c = await caches.open(o.cache);
       await c.delete(key(id));
       if (m && m.track && m.track.cover_id) {
-        const stillUsed = Object.values(meta).some((o) => o.id !== id && o.track && o.track.cover_id === m.track.cover_id);
+        const stillUsed = Object.values(m0).some((x) => x.id !== id && x.track && x.track.cover_id === m.track.cover_id);
         if (!stillUsed) await c.delete(coverKey(m.track.cover_id));
       }
     } catch { /* ignore */ }
   }
-  const next = { ...meta };
+  const next = { ...metaOf(o) };
   delete next[id];
-  meta = next;
-  commit();
+  saveMetaOf(o, next);
 }
 
 /** Removes every download of this account, and turns automatic downloads off so the songs don't come back. */
@@ -210,13 +222,13 @@ export function clearAll() {
     try { localStorage.setItem(autoLs(), '{}'); } catch { /* storage off */ }
     autoSubs.forEach((f) => f());
   }
-  return mutate(clearDownloads);
+  const o = ownerNow();
+  return mutate(() => clearDownloads(o));
 }
-async function clearDownloads() {
-  [...urlCache.keys()].forEach((id) => revoke(id));
-  if (hasCaches()) { try { await caches.delete(CACHE); } catch { /* ignore */ } }
-  meta = {};
-  commit();
+async function clearDownloads(o = ownerNow()) {
+  if (o.account === account) [...urlCache.keys()].forEach((id) => revoke(id));
+  if (hasCaches()) { try { await caches.delete(o.cache); } catch { /* ignore */ } }
+  saveMetaOf(o, {});
 }
 
 export async function getOfflineBlobUrl(id) {
