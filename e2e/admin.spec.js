@@ -1,4 +1,4 @@
-import { test, expect, trackAudio, audioState, uniqueAudio, fixture, axe, secondDevice } from './fixtures.js';
+import { test, expect, audioState, uniqueAudio, fixture, axe, secondDevice } from './fixtures.js';
 
 const stamp = () => Math.random().toString(36).slice(2, 7);
 // Admin form fields are <label class="field"><span>Name</span><input/></label>; hints live inside the label, so match the span.
@@ -82,46 +82,11 @@ test.describe('admin upload and moderation', () => {
 });
 
 test.describe('contribute', () => {
-  test.setTimeout(75_000);
-  test('contributor submits (rights required) and admin approves; it becomes playable', async ({ page, loginAs, browser, baseURL, external, account }, ti) => {
-    const title = `Contributed ${stamp()}`;
+  test('listeners have no Contribute music page or menu item', async ({ page, loginAs }) => {
     await loginAs('contrib@example.com');
-    await page.goto('/contribute');
-    await axe(page);
-    await page.getByTestId('contribute-file-input').setInputFiles(uniqueAudio('contrib.mp3'));
-    await page.getByLabel(/^Title for .*contrib\.mp3$/).fill(title);
-    await page.getByLabel(/^Artist for .*contrib\.mp3$/).fill('Contrib Artist');
-    await page.getByTestId('contribute-submit').click();
-    await expect(page.getByRole('alert').filter({ hasText: /own or have permission/i })).toBeVisible();   // rights are required
-    await page.getByTestId('contribute-rights').check();
-    await field(page, 'Credit text').fill('By Cal');
-    await page.getByTestId('contribute-submit').click();
-    const mine = page.getByTestId('my-submissions');
-    await expect(mine.getByText(title)).toBeVisible();
-
-    // Admin reviews and approves.
-    const ctx = await secondDevice(browser, baseURL, { email: 'admin@example.com', password: 'e2e-password-123' }, external);
-    const a = await ctx.newPage();
-    await a.goto('/admin/submissions');
-    const subRow = a.getByTestId('submissions-table').locator('tr').filter({ hasText: title });
-    // the submission turns 'pending' once conversion finishes; the list does not poll, so reload until it shows
-    await expect(async () => {
-      await a.goto('/admin/submissions');
-      await expect(subRow).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 40000 });
-    await subRow.getByRole('button', { name: /Review/ }).click();
-    const modal = a.getByRole('dialog', { name: 'Review submission' });
-    await expect(modal).toBeVisible();
-    await field(modal, 'Album').fill('Contrib Album');
-    await a.getByTestId('approve-submission').click();
-    await expect(a.getByText('Approved and published')).toBeVisible();
-    await ctx.close();
-
-    // Contributor sees approved status; track is searchable and playable.
-    await page.goto('/contribute');
-    await expect(page.getByTestId('my-submissions').locator('tr').filter({ hasText: title }).locator('.badge')).toHaveText(/approved/i);
-    await page.goto(`/search?q=${encodeURIComponent(title)}`);
-    await expect(page.getByTestId('track-row').filter({ hasText: title }).first()).toBeVisible();
-    void ti; void trackAudio; void account;
+    await page.goto('/');
+    await page.getByTestId('account-menu').click();
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Contribute/ })).toHaveCount(0);
   });
 });

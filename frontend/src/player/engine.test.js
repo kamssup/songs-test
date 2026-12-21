@@ -237,4 +237,31 @@ describe('probeSource', () => {
     expect(eng.track.id).toBe(3);
     expect(h.advances).toEqual([]);
   });
+
+  it('a seek made while the song is still being found is where it starts', async () => {
+    const { eng } = setup();
+    let found;
+    eng._src = () => new Promise((r) => { found = () => r('/s/1'); });
+    const loading = eng.load(T(1), { position: 6000 });
+    await flush();
+    eng.seek(9000);
+    found();
+    await loading;
+    eng.el.duration = 12; eng.el.readyState = 1;
+    eng.el.emit('loadedmetadata');
+    expect(eng.el.currentTime).toBe(9);
+  });
+
+  it('a pause made while the song is still being found keeps it paused', async () => {
+    const { eng } = setup();
+    let found;
+    eng._src = () => new Promise((r) => { found = () => r('/s/1'); });
+    const loading = eng.load(T(1), { autoplay: true });
+    await flush();
+    eng.pause();
+    found();
+    await loading;
+    expect(eng.el.paused).toBe(true);
+    expect(eng.el.plays).toBe(0);
+  });
 });

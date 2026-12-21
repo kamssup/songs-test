@@ -65,8 +65,9 @@ const provider = {
     const i = upcomingIndex(q);
     if (i == null || !q.queue[i]) return null;
     const e = q.queue[i];
+    const fromQid = q.queue[q.index]?.qid;   // the entry that ended, named before the index moves (a song may be queued twice in a row)
     patchState({ queue_index: i, track: e.track, position_ms: 0, server_ts: nowServer(), is_playing: true });
-    return { track: e.track, index: i, qid: e.qid };
+    return { track: e.track, index: i, qid: e.qid, fromQid };
   },
 };
 
@@ -358,7 +359,10 @@ async function tryLeaveLocal() {
     if (s && s.track && s.queue?.length) {
       // keep_order: the offline queue is already in play order (shuffled or not), so the server must not mix it again
       handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId, keep_order: true,
-        track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0 });
+        track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0,
+        // which songs were added to the queue, each song's place in its list, and repeat and shuffle, so they survive
+        sources: s.queue.map((e) => (e.source === 'queue' ? 'queue' : 'context')), orders: s.queue.map((e) => (Number.isInteger(e.o) ? e.o : null)),
+        repeat: s.repeat || 'off', shuffle_mode: shuffleMode(s) });
       if (generation !== sessionGeneration) return;
       if (!s.is_playing) handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'pause' });
     } else {
@@ -548,8 +552,16 @@ export function playTracks(tracks, index = 0, context = null) {
   startHere(tracks[index], target);
   const base = { target_device_id: target };
   if (context && context.id != null && context.type) return cmd('play', { ...base, context: { type: context.type, id: context.id }, index }, { track_ids: tracks.map((t) => t.id), index, context });
-  const lo = Math.max(0, index - 50), hi = Math.min(tracks.length, index + 450);
+  const [lo, hi] = playWindow(tracks.length, index);
   return cmd('play', { ...base, track_ids: tracks.slice(lo, hi).map((t) => t.id), index: index - lo, context: context || undefined });
+}
+/** Which part of a long list goes to the queue (it holds 500): up to 50 songs before the picked one, and the window
+ *  filled from the rest, so a list of 500 played from its first song sends all 500. */
+export function playWindow(length, index, size = 500, before = 50) {
+  let lo = Math.max(0, index - before);
+  const hi = Math.min(length, lo + size);
+  lo = Math.max(0, Math.min(lo, hi - size));
+  return [lo, hi];
 }
 /** Play an album, playlist, artist... by reference. `tracks` (when the page has them) lets it work offline too. */
 export function playContext(type, id, index = 0, title, tracks, first) {
@@ -749,8 +761,10 @@ let lastTrackLogged = null;
 
 /** The report that tells the server a song ended and which queue entry the device moved to. */
 export function advanceReport(finished, info) {
-  return { track_id: finished ? finished.id : info.track.id, position_ms: 0, is_playing: true, ended: true,
+  const r = { track_id: finished ? finished.id : info.track.id, position_ms: 0, is_playing: true, ended: true,
     next_qid: info.qid, queue_index: info.index };
+  if (info.fromQid != null) r.qid = info.fromQid;
+  return r;
 }
 const KIND = { mp3: 'MP3', flac: 'FLAC', alac: 'Apple Lossless (ALAC)', aac: 'AAC', opus: 'Opus', vorbis: 'Ogg Vorbis', pcm: 'WAV/AIFF' };
 export function unplayableMessage(t, why) {
@@ -818,7 +832,14 @@ function startTimers() {
     if (ps().local) return;
     const eng = getEngine();
     try {
-      await post(`/api/devices/${ps().deviceId}/heartbeat`, isActive() ? { position_ms: eng.getPosition(), playing: eng.playing } : {});
+      // name the song (and queue entry) the position is about, so a heartbeat delivered late can't move the next song
+      let beat = {};
+      if (isActive()) {
+        beat = { position_ms: eng.getPosition(), playing: eng.playing, track_id: eng.track?.id };
+        const cur = ps().state?.queue?.[ps().state?.queue_index];
+        if (cur && cur.track?.id === beat.track_id && cur.qid != null) beat.qid = cur.qid;
+      }
+      await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
     } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
   }, 8000);
   repTimer = setInterval(() => { if (!ps().local && isActive() && getEngine().playing) reportNow(); }, 5000);

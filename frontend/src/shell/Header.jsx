@@ -26,7 +26,6 @@ export function accountItems(user, theme) {
     { label: 'Your stats', icon: 'chart', onClick: () => go('/stats') },
     ...((authStore.get().config?.wrapped_years || []).length ? [{ label: 'Wrapped', icon: 'sparkle', onClick: () => go('/wrapped') }] : []),
     { label: 'Activity', icon: 'clock', onClick: () => go('/activity') },
-    { label: 'Contribute music', icon: 'upload', onClick: () => go('/contribute') },
   ];
   if (user && user.role === 'admin') items.push({ label: 'Admin', icon: 'shield', onClick: () => go('/admin') });
   items.push({ hr: true },

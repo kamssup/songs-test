@@ -33,7 +33,6 @@ import Wrapped from './pages/Wrapped';
 import Track from './pages/Track';
 import PlaylistJoin from './pages/PlaylistJoin';
 import Activity from './pages/Activity';
-import Contribute from './pages/Contribute';
 import JamJoin from './pages/JamJoin';
 import Downloads from './pages/Downloads';
 
@@ -92,7 +91,6 @@ function Shell() {
               <Route path="/stats" element={<Stats />} />
               <Route path="/wrapped" element={<Wrapped />} />
               <Route path="/activity" element={<Activity />} />
-              <Route path="/contribute" element={<Contribute />} />
               <Route path="/jam/:code" element={<JamJoin />} />
               <Route path="/admin/*" element={isAdmin ? <Suspense fallback={<div className="page"><SkeletonRows /></div>}><AdminRoutes /></Suspense> : <div className="page"><Empty icon="shield" title="Admins only">You do not have access to this area.</Empty></div>} />
               <Route path="*" element={<NotFound />} />
