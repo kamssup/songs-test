@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -29,7 +30,8 @@ import kotlin.math.max
 import kotlin.math.roundToLong
 
 /** The next song the engine should preload or move to. */
-data class Upcoming(val track: Track, val index: Int, val qid: String)
+/** The next song. [fromQid]: on a move, the entry that ended, named before the index moved (a song may be queued twice in a row). */
+data class Upcoming(val track: Track, val index: Int, val qid: String, val fromQid: String? = null)
 
 /**
  * What [PlayerSync] needs from the thing that makes sound (ExoPlayer on Android, a fake in tests).
@@ -406,7 +408,12 @@ class PlayerSync(
                     if (ps.local || !started) continue
                     val id = ps.deviceId ?: continue
                     try {
-                        if (this@PlayerSync.isActive) api.heartbeat(id, engine.position(), engine.playing) else api.heartbeat(id, null, null)
+                        if (this@PlayerSync.isActive) {
+                            val t = engine.track
+                            val cur = ps.state?.let { s -> s.queue.getOrNull(s.queue_index) }
+                            val qid = cur?.takeIf { t != null && it.track.id == t.id && it.qid.isNotEmpty() }?.let { qidValue(it.qid) }
+                            api.heartbeat(id, engine.position(), engine.playing, t?.id, qid)
+                        } else api.heartbeat(id, null, null)
                     } catch (e: ApiException) {
                         when {
                             e.status == 404 -> runCatching { register(); connect() }
@@ -530,7 +537,8 @@ class PlayerSync(
     }
 
     override fun commit(): Upcoming? {
-        val u = peek() ?: return null
+        val from = ps.state?.let { it.queue.getOrNull(it.queue_index)?.qid }
+        val u = peek()?.copy(fromQid = from) ?: return null
         patchState { it.copy(queue_index = u.index, track = u.track, position_ms = 0, server_ts = nowServerSec(), is_playing = true) }
         return u
     }
@@ -555,6 +563,7 @@ class PlayerSync(
             put("ended", true)
             put("next_qid", qidValue(to.qid))
             put("queue_index", to.index)
+            to.fromQid?.takeIf { it.isNotEmpty() }?.let { put("qid", qidValue(it)) }
         })
         val id = ps.deviceId ?: return
         val gen = generation
@@ -1054,6 +1063,11 @@ class PlayerSync(
                     put("track_ids", s.queue.map { it.track.id }.toJson())
                     put("index", max(0, s.queue_index))
                     put("position_ms", if (engine.track != null) engine.position() else s.position_ms)
+                    // which songs were added to the queue, each song's place in its list, and repeat and shuffle
+                    put("sources", JsonArray(s.queue.map { JsonPrimitive(if (it.source == "queue") "queue" else "context") }))
+                    put("orders", JsonArray(s.queue.map { e -> e.o?.let { JsonPrimitive(it) } ?: JsonNull }))
+                    put("repeat", s.repeat)
+                    put("shuffle_mode", s.shuffle_mode ?: if (s.shuffle) "on" else "off")
                 })
             } else {
                 // nothing playing here: follow the server, and never let it start this phone by surprise

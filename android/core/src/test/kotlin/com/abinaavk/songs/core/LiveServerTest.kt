@@ -307,7 +307,7 @@ class LiveServerTest {
         onMain { sync.stop() }
     }
 
-    @Test fun chunkedUploadAndContribution() = runBlocking<Unit> {
+    @Test fun chunkedUploadIsForAdminsOnly() = runBlocking<Unit> {
         val fixtures = File(System.getenv("SONGS_TEST_FIXTURES").orEmpty())
         assumeTrue("SONGS_TEST_FIXTURES not set", fixtures.isDirectory)
         val file = fixtures.listFiles()!!.filter { it.extension == "mp3" }.maxByOrNull { it.length() }!!
@@ -331,18 +331,10 @@ class LiveServerTest {
         val job = admin.job(done.job_id!!)
         assertTrue(job.state in setOf("queued", "running", "done"), job.state)
 
+        // listeners can't upload songs any more (contributing was removed in 1.7.4)
         val user = signedIn("contrib@example.com")
-        val bytes2 = file.readBytes() + ByteArray(256).also { java.util.Random().nextBytes(it) }
-        val src2 = object : UploadSource {
-            override val name = "phone-song.mp3"
-            override val size = bytes2.size.toLong()
-            override val resumeKey = "phone-song|${bytes2.size}"
-            override fun open(offset: Long) = ByteArrayInputStream(bytes2, offset.toInt(), bytes2.size - offset.toInt())
-        }
-        val id2 = ChunkedUploader(user, MemoryStore()).send(src2)
-        val sub = user.finishContribution(id2, contributionMeta("Phone song", "Me", null, "CC BY", null, null))
-        assertNotNull(sub.submission_id)
-        assertTrue(user.mySubmissions().any { it.id == sub.submission_id })
+        val refused = runCatching { ChunkedUploader(user, MemoryStore()).send(src) }.exceptionOrNull()
+        assertNotNull(refused)
     }
 
     @Test fun androidReleaseEndpoint() = runBlocking<Unit> {

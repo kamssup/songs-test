@@ -164,7 +164,7 @@ class AppGraph(val app: SongsApp) {
         scope.launch { _user.collect { attachCache() } }
         downloads.refreshPlayed()
         // downloads made before 1.7 belong to the account that is signed in when this version first starts
-        _user.value?.let { downloads.claimFor(it.id, trusted = true) }
+        _user.value?.let { u -> if (downloads.claimFor(u.id, trusted = true) == Downloads.Claim.UNKNOWN) claimLater(u.id) }
         watchNetwork()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -206,13 +206,30 @@ class AppGraph(val app: SongsApp) {
 
     fun refreshConfig() = scope.launch { runCatching { loadConfig() } }
 
-    fun signedIn(user: User) {
-        prefs.put(KEY_USER, SongsJson.encodeToString(User.serializer(), user))
-        when (downloads.claimFor(user.id)) {
+    private fun onClaim(c: Downloads.Claim, userId: Long) {
+        when (c) {
             Downloads.Claim.SAME -> downloads.resumeAuto()
             Downloads.Claim.OTHER_REMOVED -> toast("Downloads from the last account on this phone were removed.")
             Downloads.Claim.OTHER -> {}
+            Downloads.Claim.UNKNOWN -> claimLater(userId)
         }
+    }
+
+    /** The stored downloads couldn't be read: check whose they are again in a little while. */
+    private fun claimLater(userId: Long) {
+        scope.launch {
+            repeat(6) {
+                delay(10_000)
+                if (_user.value?.id != userId) return@launch
+                val c = downloads.claimFor(userId)
+                if (c != Downloads.Claim.UNKNOWN) { onClaim(c, userId); return@launch }
+            }
+        }
+    }
+
+    fun signedIn(user: User) {
+        prefs.put(KEY_USER, SongsJson.encodeToString(User.serializer(), user))
+        onClaim(downloads.claimFor(user.id), user.id)
         _user.value = user
         player.start()
         refreshConfig()
