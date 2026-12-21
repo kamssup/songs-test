@@ -66,7 +66,8 @@ function QueueRow({ e, i, idx, playing, drag, setDrag, over, setOver, saved, onD
       onDragEnd={() => { setDrag(null); setOver(null); }}
       onDrop={(ev) => { ev.preventDefault(); onDropAt(i); }}
       onContextMenu={(ev) => openMenu(ev, trackMenuItems(e.track))}>
-      <button className="qmain" onClick={jump} aria-label={now ? `${playing ? 'Pause' : 'Play'} ${e.track.title}` : `Play ${e.track.title} now`} data-testid={now ? 'queue-now' : 'queue-play'}>
+      <button className="qmain" onClick={jump} data-testid={now ? 'queue-now' : 'queue-play'}>
+        <span className="sr-only">{now && playing ? 'Pause' : 'Play'} </span>
         <span className="qcover"><Cover id={e.track.cover_id} color={e.track.color} size={96} label={e.track.title} />{now && <span className="qeq"><Equalizer playing={playing} /></span>}</span>
         <span className="ep-t">
           <b className="ell t">{e.track.title}</b>

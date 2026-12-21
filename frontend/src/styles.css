@@ -1002,7 +1002,7 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
   .page-hdr .ftext { display: flex; flex-direction: column; }
   .page-hdr .ftext > * { grid-column: auto; grid-row: auto; }
   .page-hdr h1 { order: 0; font-size: 24px; line-height: 1.2; margin: 0 0 4px; }
-  .page-hdr .kicker { order: 1; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); margin: 0; }
+  .page-hdr .kicker { order: 1; align-self: flex-start; text-align: left; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); margin: 0; }
   .page-hdr .fmeta, .page-hdr p:not(.kicker) { order: 2; font-size: 13px; color: var(--muted); margin: 2px 0 0; }
 }
 
