@@ -44,6 +44,18 @@ object SyncMath {
         return (raw * (0.75 + rnd.nextDouble() * 0.5)).roundToLong()
     }
 
+    /**
+     * Which part of a long list goes to the queue (it holds [size]): up to [before] songs before the picked one, and the
+     * window filled from the rest, so a list of 500 played from its first song sends all 500. Same rule as the website.
+     * Returns [lo, hi) into the list.
+     */
+    fun playWindow(length: Int, index: Int, size: Int = 500, before: Int = 50): Pair<Int, Int> {
+        var lo = maxOf(0, index - before)
+        val hi = minOf(length, lo + size)
+        lo = maxOf(0, minOf(lo, hi - size))
+        return lo to hi
+    }
+
     /** Next index in play order (shuffle reorders the queue itself, so no shuffle bag is needed here). */
     fun peekNextIndex(length: Int, index: Int, repeat: String): Int? {
         if (length <= 0) return null
