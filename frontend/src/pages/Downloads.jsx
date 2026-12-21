@@ -9,6 +9,7 @@ import TrackTable from '../components/TrackTable';
 import Icon from '../components/Icon';
 import { Empty } from '../components/States';
 import { Confirm } from '../components/Modal';
+import { askFirst } from '../components/ContextMenu';
 import { bytes, plural, durLong } from '../lib/fmt';
 
 /** Everything saved on this device. Works with no connection: this is where offline listening starts. */
@@ -52,7 +53,7 @@ export default function Downloads() {
       {oldCount > 0 && (
         <p className="note" data-testid="old-downloads">
           {plural(oldCount, 'song')} downloaded before the last update can't be matched to an account, so nobody sees them.{' '}
-          <button className="link" onClick={() => removeUnclaimedOldDownloads().then(() => { setOldCount(0); toast('Old downloads removed'); }).catch(toastError)}>Remove them</button>
+          <button className="link" onClick={() => askFirst({ title: 'Remove old downloads?', confirmLabel: 'Remove', message: `${oldCount === 1 ? 'The old downloaded song' : `The ${oldCount} old downloaded songs`} that belong to no account will be removed from this device.`, onConfirm: () => removeUnclaimedOldDownloads().then(() => { setOldCount(0); toast('Old downloads removed'); }).catch(toastError) })}>Remove them</button>
         </p>
       )}
       {!offlineSupported() && <p className="note warn">This browser can't keep songs offline (private windows and pages not served over HTTPS can't). You can still save song files from any album or playlist menu.</p>}

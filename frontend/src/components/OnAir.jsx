@@ -9,7 +9,7 @@ import { playerStore, removeFromQueue, moveInQueue, clearQueue, cmd, togglePlay,
 import { ArtistLinks, LikeButton } from './PlayerParts';
 import { get } from '../lib/api';
 import { dur } from '../lib/fmt';
-import { openMenu, trackMenuItems } from './ContextMenu';
+import { openMenu, trackMenuItems, askFirst } from './ContextMenu';
 import { useDownloads } from '../lib/offline';
 import Tabs from './Tabs';
 
@@ -104,14 +104,14 @@ function UpNext({ s }) {
       {current && <section className="qsec"><h3>Now playing</h3><ol className="qlist">{row(current)}</ol></section>}
       {added.length > 0 && (
         <section className="qsec" aria-label="Next in queue">
-          <div className="qsec-h"><h3>Next in queue</h3><button className="btn btn-sm btn-ghost" onClick={() => clearQueue(true)} data-testid="queue-clear">Clear queue</button></div>
+          <div className="qsec-h"><h3>Next in queue</h3><button className="btn btn-sm btn-ghost" onClick={() => askFirst({ title: 'Clear the queue?', confirmLabel: 'Clear queue', message: `The ${added.length === 1 ? 'song' : `${added.length} songs`} you added to the queue will be removed. The song playing now keeps playing.`, onConfirm: () => clearQueue(true) })} data-testid="queue-clear">Clear queue</button></div>
           <ol className="qlist">{added.map(row)}</ol>
         </section>
       )}
       {fromList.length > 0 && (
         <section className="qsec" aria-label="Next from the list">
           <div className="qsec-h"><h3 className="ell">{ctxTitle ? <>Next from: <span>{ctxTitle}</span></> : 'Next up'}</h3>
-            {!added.length && <button className="btn btn-sm btn-ghost" onClick={() => clearQueue(false)} data-testid="queue-clear">Clear</button>}</div>
+            {!added.length && <button className="btn btn-sm btn-ghost" onClick={() => askFirst({ title: 'Clear what plays next?', confirmLabel: 'Clear', message: 'The songs after this one will be removed from what plays next. The song playing now keeps playing.', onConfirm: () => clearQueue(false) })} data-testid="queue-clear">Clear</button>}</div>
           <ol className="qlist">{fromList.map(row)}</ol>
         </section>
       )}

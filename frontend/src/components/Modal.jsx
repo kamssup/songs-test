@@ -43,7 +43,7 @@ export function Confirm({ title, message, confirmLabel = 'Confirm', danger, onCo
   return (
     <Modal title={title} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancel</button>
-      <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>
+      <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => { onConfirm(); onClose(); }} data-testid="confirm-ok">{confirmLabel}</button>
     </>}>
       <p>{message}</p>
     </Modal>

@@ -6,6 +6,7 @@ import { useApi, useDocTitle } from '../lib/hooks';
 import { ago } from '../lib/fmt';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
+import { askFirst } from '../components/ContextMenu';
 import AvatarCrop from '../components/AvatarCrop';
 import { Async, Skeleton } from '../components/States';
 import './pages.css';
@@ -167,7 +168,7 @@ function Sessions() {
                   <Icon name="laptop" />
                   <span className="dl-t ell"><b>{s.device_name || 'Unknown device'}</b>{s.current && <span className="badge ok" style={{ marginLeft: 8 }}>This device</span>}
                     <span className="muted small" style={{ display: 'block' }}>Last active {ago(s.last_seen)}</span></span>
-                  {!s.current && <button className="btn btn-sm" onClick={() => off(s.id)} aria-label={`Sign out ${s.device_name || 'device'}`}>Sign out</button>}
+                  {!s.current && <button className="btn btn-sm" onClick={() => askFirst({ title: `Sign out ${s.device_name || 'this device'}?`, confirmLabel: 'Sign out', message: 'That device will need to sign in again to play your music.', onConfirm: () => off(s.id) })} aria-label={`Sign out ${s.device_name || 'device'}`}>Sign out</button>}
                 </li>
               ))}
             </ul>
@@ -175,7 +176,7 @@ function Sessions() {
         }}
       </Async>
       <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn" onClick={all} disabled={busy} data-testid="account-logout-all">Sign out everywhere</button>
+        <button className="btn" onClick={() => askFirst({ title: 'Sign out everywhere?', confirmLabel: 'Sign out everywhere', message: 'Every device, this one included, will need to sign in again.', onConfirm: all })} disabled={busy} data-testid="account-logout-all">Sign out everywhere</button>
       </div>
     </Section>
   );

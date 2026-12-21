@@ -3,7 +3,7 @@ import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { authStore, toast, toastError } from '../lib/stores';
 import { cancelCollection, downloadCollection, offlineSupported, removeTracks, savedState, useDownloadJobs, useDownloads, autoDownloadOn, autoKeyPath, setAutoDownload, subscribeAuto } from '../lib/offline';
-import { openMenu } from './ContextMenu';
+import { openMenu, askFirst } from './ContextMenu';
 
 /** Can this person save song files (ZIP / single file)? Admins always can; listeners when the server allows it. */
 export function useCanSave() {
@@ -52,7 +52,9 @@ export default function DownloadButton({ dlKey, label, tracks, loadAll, zip, com
     ...(offlineSupported() && st.state !== 'all' ? [{ label: st.state === 'some' ? 'Download the rest' : 'Download for offline', icon: 'download', onClick: start }] : []),
     ...(autoable ? [{ label: autoOn ? 'Stop downloading new songs' : 'Download new songs automatically', icon: autoOn ? 'close' : 'refresh',
       onClick: () => { setAutoDownload(dlKey, label, !autoOn); toast(autoOn ? 'New songs will no longer download by themselves' : 'New songs will download by themselves'); } }] : []),
-    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: async () => { try { if (autoable) setAutoDownload(dlKey, label, false); await removeTracks(await load()); toast('Downloads removed'); } catch (e) { toastError(e); } } }] : []),
+    ...(st.saved ? [{ label: 'Remove downloads', icon: 'trash', onClick: () => askFirst({ title: `Remove downloads of ${label}?`, confirmLabel: 'Remove downloads',
+      message: `The ${st.saved === 1 ? 'downloaded song' : `${st.saved} downloaded songs`} of ${label} will be removed from this device and won't play offline${autoable ? ', and new songs stop downloading by themselves' : ''}. The ${label} list itself is not changed.`,
+      onConfirm: async () => { try { if (autoable) setAutoDownload(dlKey, label, false); await removeTracks(await load()); toast('Downloads removed'); } catch (e) { toastError(e); } } }) }] : []),
     ...(zip && canSave ? [{ hr: true }, { label: 'Save files to this device (ZIP)', icon: 'save', onClick: () => { saveFile(zip); toast('Preparing the ZIP. Your browser will save it.'); } }] : []),
   ], { anchor: true });
 

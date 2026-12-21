@@ -12,6 +12,7 @@ import Cover from '../components/Cover';
 import Icon from '../components/Icon';
 import { playTracks, playContext } from '../player/sync';
 import { asList } from '../lib/paged';
+import { askFirst } from '../components/ContextMenu';
 
 function Top({ top }) {
   if (!top || !top.item) return null;
@@ -56,7 +57,7 @@ function Recent() {
     <section aria-label="Recent searches" data-testid="recent-searches">
       <div className="recent-h">
         <h2>Recent searches</h2>
-        <button className="btn btn-ghost btn-sm" onClick={clearSearches} data-testid="recent-clear">Clear</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => askFirst({ title: 'Clear recent searches?', confirmLabel: 'Clear', message: 'Every recent search on this list will be removed.', onConfirm: clearSearches })} data-testid="recent-clear">Clear</button>
       </div>
       <ul className="recent-list">
         {list.map((q) => (

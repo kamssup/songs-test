@@ -88,6 +88,9 @@ test('playlist tools: find, select many and remove', async ({ page }, ti) => {
   await expect(page.getByText('2 selected')).toBeVisible();
   await shot(page, ti, 'playlist-select');
   await page.getByRole('toolbar', { name: 'Selected songs' }).getByRole('button', { name: /Remove/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Remove 2 songs?' })).toBeVisible();   // asks before removing
+  await shot(page, ti, 'remove-confirm');
+  await page.getByTestId('confirm-ok').click();
   await page.getByTestId('select-done').click();
   await expect(page.getByTestId('track-row')).toHaveCount(1);
 });

@@ -111,5 +111,6 @@ test('recent searches are remembered, removed and cleared', async ({ page }) => 
   await expect(page).toHaveURL(/q=Song/);
   await page.goto('/search');
   await page.getByTestId('recent-clear').click();
+  await page.getByTestId('confirm-ok').click();
   await expect(page.getByTestId('recent-searches')).toHaveCount(0);
 });
