@@ -13,6 +13,8 @@ import { del, get } from '../lib/api';
 
 export function openDialog(kind, props = {}) { uiStore.set({ dialog: { kind, props }, menu: null }); }
 export function closeDialog() { uiStore.set({ dialog: null }); }
+/** Ask before anything that removes, deletes or can't be undone: a warning with Cancel and a red button that does it. */
+export function askFirst({ title, message, confirmLabel = 'Remove', onConfirm }) { openDialog('confirm', { title, message, confirmLabel, onConfirm }); }
 export function closeMenu() { if (uiStore.get().menu) uiStore.set({ menu: null }); }
 
 export function openMenu(e, items, opts = {}) {
@@ -79,7 +81,8 @@ export function trackMenuItems(track, ctx = {}) {
   if (ctx.playlist && ctx.entryId != null) {
     items.push({
       label: 'Remove from this playlist', icon: 'minus',
-      onClick: async () => { try { await del(`/api/playlists/${ctx.playlist}/tracks/${ctx.entryId}`); toast('Removed from playlist'); ctx.onChanged && ctx.onChanged(); } catch (e) { toastError(e); } },
+      onClick: () => askFirst({ title: 'Remove from this playlist?', confirmLabel: 'Remove', message: `"${track.title}" will be taken out of this playlist.`,
+        onConfirm: async () => { try { await del(`/api/playlists/${ctx.playlist}/tracks/${ctx.entryId}`); toast('Removed from playlist'); ctx.onChanged && ctx.onChanged(); } catch (e) { toastError(e); } } }),
     });
     if (ctx.moveUp) items.push({ label: 'Move up', icon: 'chevup', onClick: ctx.moveUp });
     if (ctx.moveDown) items.push({ label: 'Move down', icon: 'chevdown', onClick: ctx.moveDown });
@@ -96,7 +99,7 @@ export function trackMenuItems(track, ctx = {}) {
   if (!jamStore.get().active) items.push({ label: 'Start a Jam', icon: 'people', onClick: () => openDialog('jam') });
   if (ctx.sleep) items.push({ label: 'Sleep timer', icon: 'moon', onClick: ctx.sleep });
   items.push({ label: 'View song credits', icon: 'info', onClick: () => openDialog('trackInfo', { track }) }, { hr: true });
-  if (isDownloaded(track.id)) items.push({ label: 'Remove download', icon: 'offline', onClick: () => removeDownload(track.id).then(() => toast('Download removed')) });
+  if (isDownloaded(track.id)) items.push({ label: 'Remove download', icon: 'offline', onClick: () => askFirst({ title: 'Remove this download?', confirmLabel: 'Remove download', message: `"${track.title}" will be removed from this device and won't play offline.`, onConfirm: () => removeDownload(track.id).then(() => toast('Download removed')) }) });
   else if (offlineSupported()) items.push({ label: 'Download for offline', icon: 'download', onClick: async () => { try { toast('Downloading…'); await downloadTrack(track, undefined); toast(`"${track.title}" is ready offline`, 'success'); } catch (e) { toastError(e); } } });
   const cfg = authStore.get().config || {};
   if (user && (user.role === 'admin' || cfg.downloads !== false)) {

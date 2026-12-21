@@ -9,6 +9,7 @@ import { useDocTitle } from '../lib/hooks';
 import { useDownloads, removeDownload, clearAll, offlineSupported } from '../lib/offline';
 import Icon from '../components/Icon';
 import { Confirm } from '../components/Modal';
+import { askFirst } from '../components/ContextMenu';
 import { installStore, installMode, installSteps } from '../lib/install';
 import { startInstall, InstallSteps, ApkButton, useAndroidApp } from '../shell/InstallDialog';
 import './pages.css';
@@ -80,7 +81,7 @@ function Offline({ s }) {
             <li key={m.id} className="dl-item">
               <span className="dl-t ell"><b>{(m.track && m.track.title) || `Track ${m.id}`}</b> <span className="muted">{m.track && m.track.artist && m.track.artist.name}</span></span>
               <span className="muted small">{bytes(m.bytes)}</span>
-              <button className="icon-btn" aria-label={`Remove download ${(m.track && m.track.title) || m.id}`} onClick={() => removeDownload(m.id).catch(toastError)}><Icon name="trash" /></button>
+              <button className="icon-btn" aria-label={`Remove download ${(m.track && m.track.title) || m.id}`} onClick={() => askFirst({ title: 'Remove this download?', confirmLabel: 'Remove download', message: `"${(m.track && m.track.title) || 'This song'}" will be removed from this device and won't play offline.`, onConfirm: () => removeDownload(m.id).catch(toastError) })}><Icon name="trash" /></button>
             </li>
           ))}
         </ul>

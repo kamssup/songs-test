@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { openMenu, artistNames } from './ContextMenu';
 import { sortTracks } from './TrackTable';
-import { togglePlay } from '../player/sync';
+import { togglePlay, playerStore, shuffleMode, cycleShuffle } from '../player/sync';
+import { useStore } from '../lib/store';
 
 /** Find, sort and select for a page of songs, the same on every playlist, album and Liked Songs page. */
 export function useListTools(defaultSort = 'default') {
@@ -31,20 +32,17 @@ export const defaultSortOptions = (label) => [
 ];
 
 /**
- * One row of actions on every song-list page: play, shuffle, download, then sort, find, select and ⋮.
+ * One row of actions on every song-list page, like the app: download, sort, find, select and ⋮ on the left;
+ * the shuffle switch and the round Play button on the right. Play starts at a random song while shuffle is on.
  *  download: the page's DownloadButton (or null)   menu: items for the ⋮ menu   sortOptions: [[key, label]]
  */
 export function ListActions({ onPlay, playing, onShuffle, download, tools, sortOptions, defaultSortLabel = 'Custom order', menu = [], canPlay = true, shuffleId = 'shuffle-all' }) {
   const opts = sortOptions || defaultSortOptions(defaultSortLabel);
   const sortMenu = (e) => openMenu(e, opts.map(([k, label]) => ({ label, icon: k === tools.sort ? 'check' : undefined, onClick: () => tools.setSort(k) })), { anchor: true, title: 'Sort by' });
+  const shuf = useStore(playerStore, (x) => shuffleMode(x.state) !== 'off');
+  const play = playing ? togglePlay : (shuf && onShuffle ? onShuffle : onPlay);
   return (
     <div className="list-acts" role="toolbar" aria-label="Actions for this list">
-      {canPlay && (
-        <button className="list-play" onClick={playing ? togglePlay : onPlay} aria-label={playing ? 'Pause' : 'Play'} data-testid="play-all">
-          <Icon name={playing ? 'pause' : 'play'} size={26} />
-        </button>
-      )}
-      {canPlay && onShuffle && <button className="icon-btn big" onClick={onShuffle} aria-label="Shuffle" title="Shuffle" data-testid={shuffleId}><Icon name="shuffle" size={24} /></button>}
       {download}
       {tools && canPlay && (
         <>
@@ -55,6 +53,17 @@ export function ListActions({ onPlay, playing, onShuffle, download, tools, sortO
         </>
       )}
       {menu.length > 0 && <button className="icon-btn" aria-label="More options" aria-haspopup="menu" data-testid="playlist-menu" onClick={(e) => openMenu(e, menu, { anchor: true })}><Icon name="more" /></button>}
+      <span className="la-gap" />
+      {canPlay && onShuffle && (
+        <button className={`shuf-switch ${shuf ? 'on' : ''}`} onClick={cycleShuffle} aria-pressed={shuf} aria-label="Shuffle" title={shuf ? 'Shuffle on' : 'Shuffle off'} data-testid={shuffleId}>
+          <Icon name="shuffle" size={22} />
+        </button>
+      )}
+      {canPlay && (
+        <button className="list-play" onClick={play} aria-label={playing ? 'Pause' : shuf && onShuffle ? 'Play in shuffle' : 'Play'} data-testid="play-all">
+          <Icon name={playing ? 'pause' : 'play'} size={26} />
+        </button>
+      )}
     </div>
   );
 }

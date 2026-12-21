@@ -1032,3 +1032,31 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
   .tabbar a.active .tpill { background: color-mix(in srgb, var(--mustard) 28%, transparent); }
   .dock { background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg) 94%, transparent) 18%, var(--bg)); }
 }
+
+/* ---------- 1.7.2: list actions like the app; shuffle is a clear on/off switch ---------- */
+.list-acts { flex-wrap: nowrap; }
+.la-gap { flex: 1 1 auto; min-width: 4px; }
+.shuf-switch { position: relative; flex: none; width: 46px; height: 46px; border-radius: 50%; display: inline-grid; place-items: center; color: var(--muted);
+  border: 2px solid color-mix(in oklab, var(--muted) 45%, transparent); margin-right: 8px; transition: background var(--t) var(--ease), color var(--t) var(--ease); }
+.shuf-switch:hover { color: var(--text); }
+.shuf-switch.on, .icon-btn.shuf.on, .player .icon-btn.shuf.on, .np .icon-btn.shuf.on, .mini .icon-btn.shuf.on {
+  color: #fff; background: var(--teal); border-color: var(--teal); border-radius: 50%; box-shadow: 0 4px 14px color-mix(in oklab, var(--teal) 45%, transparent); }
+.shuf-switch.on::after, .icon-btn.shuf.on::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--teal); display: block; }
+.icon-btn.shuf:not(.on) { color: var(--muted); }
+.list-acts .dl-btn.compact { width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center; border-radius: 50%; margin: 0 4px 0 0; border-width: 2px; }
+.list-acts .dl-btn.compact .dl-txt, .list-acts .dl-btn.run.compact > svg { display: none; }
+.list-acts .dl-btn.compact.done { background: var(--coral); color: #fff; border-color: var(--coral); }
+.list-acts .dl-group { display: inline-flex; align-items: center; }
+.list-acts .dl-group > .icon-btn { width: 30px; margin-right: 2px; }
+@media (max-width: 759px) {
+  .list-acts .icon-btn:not(.shuf) { width: 36px; height: 36px; }
+  .list-acts .dl-btn.compact { width: 36px; height: 36px; min-height: 36px; }
+  .shuf-switch { width: 42px; height: 42px; margin-right: 6px; }
+  /* the kicker and the count on one line under the title, like the app: "Playlist • 40 songs · 2 hr 50 min" */
+  .page-hdr .ftext { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 0; }
+  .page-hdr .ftext > h1, .page-hdr .ftext > .feat-acts, .page-hdr .ftext > :not(.kicker):not(.fmeta):not(h1) { flex-basis: 100%; }
+  .page-hdr .ftext:has(.fmeta) > .kicker::after { content: "\00a0•\00a0"; }
+  .page-hdr .fmeta { margin: 0; }
+}
+.tt-act.on { background: none; }
+.tt-sub .saved { color: var(--coral); margin-right: 4px; }

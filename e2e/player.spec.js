@@ -30,14 +30,14 @@ test.describe('playback', () => {
     await expect.poll(async () => (await audioState(page)).t, { timeout: 8000 }).toBeGreaterThan(20);
     // shuffle + repeat toggles
     const shuffle = c.getByTestId('shuffle');
-    // Off, Shuffle, Smart Shuffle, then Off again
+    // shuffle is on or off, and its look says which
+    await expect(shuffle).toHaveAttribute('aria-pressed', 'false');
     await shuffle.click();
-    await expect(shuffle).toHaveAttribute('data-mode', 'on');
-    await shuffle.click();
-    await expect(shuffle).toHaveAttribute('data-mode', 'smart');
     await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
+    await expect(shuffle).toHaveClass(/\bon\b/);
     await shuffle.click();
     await expect(shuffle).toHaveAttribute('aria-pressed', 'false');
+    await expect(shuffle).not.toHaveClass(/\bon\b/);
     const rep = c.getByTestId('repeat');
     await rep.click();
     await expect(rep).toHaveAttribute('aria-pressed', 'true');
@@ -50,9 +50,14 @@ test.describe('playback', () => {
     void title1;
   });
 
-  test('Shuffle on All songs starts playing with shuffle on', async ({ page }, testInfo) => {
+  test('the shuffle switch on All songs turns shuffle on, and Play then starts in shuffle', async ({ page }, testInfo) => {
     await page.goto('/songs');
-    await page.getByTestId('all-songs-shuffle').click();
+    const sw = page.getByTestId('all-songs-shuffle');
+    await expect(sw).toHaveAttribute('aria-pressed', 'false');
+    await sw.click();
+    await expect(sw).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('play-all')).toHaveAttribute('aria-label', 'Play in shuffle');
+    await page.getByTestId('play-all').click();
     await expect.poll(async () => (await audioState(page))?.paused, { timeout: 10000 }).toBe(false);
     const c = await controls(page, testInfo);
     await expect(c.getByTestId('shuffle')).toHaveAttribute('aria-pressed', 'true');

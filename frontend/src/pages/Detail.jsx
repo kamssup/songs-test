@@ -10,7 +10,7 @@ import { Avatar } from '../shell/Header';
 import TrackTable from '../components/TrackTable';
 import { useListTools, applyTools, ListActions, ListFind } from '../components/ListTools';
 import { Confirm } from '../components/Modal';
-import { openDialog, openMenu, artistNames } from '../components/ContextMenu';
+import { openDialog, openMenu, artistNames, askFirst } from '../components/ContextMenu';
 import SelectList from '../components/SelectList';
 import { playContext, playTracks, addToQueue, playerStore, shuffleTracks, shuffleContext } from '../player/sync';
 import DownloadButton from '../components/DownloadButton';
@@ -208,7 +208,7 @@ function PlaylistView({ id }) {
     { label: 'Duplicate', icon: 'copy', onClick: duplicate },
     { label: 'Export M3U', icon: 'external', onClick: () => { const x = document.createElement('a'); x.href = `/api/playlists/${p.id}/export.m3u`; x.download = ''; document.body.appendChild(x); x.click(); x.remove(); } },
     ...(mine ? [{ hr: true }, { label: 'Delete playlist', icon: 'trash', onClick: () => setConfirm(true) }] : []),
-    ...(p.member ? [{ hr: true }, { label: 'Leave playlist', icon: 'logout', onClick: async () => { try { await post(`/api/playlists/${p.id}/leave`); toast('You left the playlist'); window.dispatchEvent(new CustomEvent('gs:library')); nav('/library'); } catch (e) { toastError(e); } } }] : []),
+    ...(p.member ? [{ hr: true }, { label: 'Leave playlist', icon: 'logout', onClick: () => askFirst({ title: 'Leave this playlist?', confirmLabel: 'Leave', message: `"${p.name}" will leave your library and you won't be able to add songs to it. You can join again only with a new invite.`, onConfirm: async () => { try { await post(`/api/playlists/${p.id}/leave`); toast('You left the playlist'); window.dispatchEvent(new CustomEvent('gs:library')); nav('/library'); } catch (e) { toastError(e); } } }) }] : []),
   ];
   return (
     <>
@@ -224,12 +224,12 @@ function PlaylistView({ id }) {
           download={tracks.length > 0 ? <DownloadButton dlKey={`playlist:${p.id}`} label={p.name} tracks={tracks} zip={`/api/playlists/${p.id}/download.zip`} compact /> : null} />
         <ListFind tools={tools} hint="Find in playlist" />
         {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : tools.selecting ? (
-          <SelectList tracks={sorted} onDone={tools.endSelect} actions={pickActions(canSongs ? [{ label: 'Remove', icon: 'minus', danger: true, onClick: async (ts) => {
+          <SelectList tracks={sorted} onDone={tools.endSelect} actions={pickActions(canSongs ? [{ label: 'Remove', icon: 'minus', danger: true, onClick: (ts) => askFirst({ title: `Remove ${plural(ts.length, 'song')}?`, confirmLabel: 'Remove', message: `${plural(ts.length, 'song')} will be taken out of "${p.name}".`, onConfirm: async () => {
             try {
               for (const t of ts) if (t.entry_id != null) await del(`/api/playlists/${p.id}/tracks/${t.entry_id}`);
               toast(`Removed ${plural(ts.length, 'song')}`); reload();
             } catch (e) { toastError(e); reload(); }
-          } }] : [])} />
+          } }) }] : [])} />
         ) : (
           <>
             {tools.q && !sorted.length && <p className="muted">No songs here match "{tools.find}".</p>}
@@ -296,9 +296,8 @@ function PagedList({ path, params, kind, title, color, cover, context, emptyTitl
         <ListFind tools={tools} hint={`Find in ${title}`} />
         {p.error ? <ErrorState error={p.error} onRetry={p.reload} /> : needAll ? (
           !all ? <SkeletonRows /> : tools.selecting ? (
-            <SelectList tracks={shown} onDone={tools.endSelect} actions={pickActions(context.type === 'likes' ? [{ label: 'Unlike', icon: 'heart', danger: true, onClick: async (ts) => {
-              try { for (const t of ts) await del(`/api/tracks/${t.id}/like`); toast(`Removed ${plural(ts.length, 'song')} from Liked Songs`); window.dispatchEvent(new CustomEvent('gs:likes')); setAll(null); } catch (e) { toastError(e); }
-            } }] : [])} />
+            <SelectList tracks={shown} onDone={tools.endSelect} actions={pickActions(context.type === 'likes' ? [{ label: 'Unlike', icon: 'heart', danger: true, onClick: (ts) => askFirst({ title: `Unlike ${plural(ts.length, 'song')}?`, confirmLabel: 'Unlike', message: `${plural(ts.length, 'song')} will be removed from Liked Songs.`, onConfirm: async () => {
+              try { for (const t of ts) await del(`/api/tracks/${t.id}/like`); toast(`Removed ${plural(ts.length, 'song')} from Liked Songs`); window.dispatchEvent(new CustomEvent('gs:likes')); setAll(null); } catch (e) { toastError(e); } } }) }] : [])} />
           ) : (
             <>
               {tools.q && !shown.length && <p className="muted">No songs here match "{tools.find}".</p>}

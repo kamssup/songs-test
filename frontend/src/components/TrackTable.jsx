@@ -42,8 +42,8 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
         <div className="tt-c tt-main" role="gridcell" key={c}>
           {ctx.showCover && <Cover id={track.cover_id} color={track.color} size={96} />}
           <div className="ell" style={{ minWidth: 0 }}>
-            <div className="tt-title ell">{saved && <span className="saved" title="Downloaded: plays offline"><Icon name="download" size={12} /><span className="sr-only">Downloaded. </span></span>}{track.explicit && <span className="explicit" title="Explicit">E</span>}{track.title}{track.status && track.status !== 'published' && <span className="tag-draft" title="Only admins can see this song until it is published">{track.status === 'draft' || track.status === 'unpublished' ? 'Not published' : track.status}</span>}</div>
-            {showArtistSub && <div className="tt-sub ell">{artists.map((a, k) => <React.Fragment key={a.id}>{k > 0 && ', '}<Link to={`/artist/${a.id}`}>{a.name}</Link></React.Fragment>)}</div>}
+            <div className="tt-title ell">{!showArtistSub && saved && <span className="saved" title="Downloaded: plays offline"><Icon name="download" size={12} /><span className="sr-only">Downloaded. </span></span>}{track.explicit && <span className="explicit" title="Explicit">E</span>}{track.title}{track.status && track.status !== 'published' && <span className="tag-draft" title="Only admins can see this song until it is published">{track.status === 'draft' || track.status === 'unpublished' ? 'Not published' : track.status}</span>}</div>
+            {showArtistSub && <div className="tt-sub ell">{saved && <span className="saved" title="Downloaded: plays offline"><Icon name="download" size={12} /><span className="sr-only">Downloaded. </span></span>}{artists.map((a, k) => <React.Fragment key={a.id}>{k > 0 && ', '}<Link to={`/artist/${a.id}`}>{a.name}</Link></React.Fragment>)}</div>}
           </div>
         </div>);
       case 'artist': return <div className="tt-c tt-sub ell tt-hide-sm" role="gridcell" key={c}>{artists.map((a, k) => <React.Fragment key={a.id}>{k > 0 && ', '}<Link to={`/artist/${a.id}`}>{a.name}</Link></React.Fragment>)}</div>;

@@ -1,12 +1,10 @@
 {
-  "version": "1.7.1",
+  "version": "1.7.2",
   "date": "2026-12-21",
   "whats_new": [
-    "Shuffle has three modes: Off, Shuffle and Smart Shuffle, which adds songs you may like. It also works in a Jam.",
-    "Shuffle spreads out artists and albums and never repeats a song.",
-    "The queue is in sections, with drag to move, swipe to remove and Clear queue.",
-    "Liked songs show a red heart.",
-    "A soft dot pattern behind every screen.",
-    "Downloads from before 1.7 stay with the account they belong to."
+    "Shuffle is a plain switch again: on or off. When it's on, the button is a lit green circle with a dot under it.",
+    "Play on a playlist starts at a random song while shuffle is on.",
+    "Removing downloads, songs from a playlist, the queue or Liked Songs now asks first, with a clear warning.",
+    "Playlist pages on the website look like the app's."
   ]
 }

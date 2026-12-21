@@ -73,6 +73,8 @@ test.describe('library features', () => {
     await expect(row(page, 'Harbor Lights')).toBeVisible();
     await row(page, 'Copper Streets').getByRole('button', { name: /More options/ }).click();
     await page.getByRole('menuitem', { name: 'Remove from this playlist' }).click();
+    await expect(row(page, 'Copper Streets')).toBeVisible();   // nothing goes before the warning is answered
+    await page.getByTestId('confirm-ok').click();
     await expect(row(page, 'Copper Streets')).toHaveCount(0);
     await expect(row(page, 'Harbor Lights')).toBeVisible();
   });
@@ -119,7 +121,9 @@ test.describe('library features', () => {
     }
     await queued.first().getByRole('button', { name: /^Remove .* from queue$/ }).click();
     await expect(queued).toHaveCount(2);
-    await page.getByTestId('queue-clear').click();   // "Clear queue": the added songs go, the library carries on
+    await page.getByTestId('queue-clear').click();   // "Clear queue" asks first; then the added songs go, the library carries on
+    await expect(page.getByRole('dialog', { name: 'Clear the queue?' })).toBeVisible();
+    await page.getByTestId('confirm-ok').click();
     await expect(queued).toHaveCount(0);
     await expect(list.getByRole('region', { name: 'Next from the list' }).locator('li').first()).toBeVisible();
     await axe(page);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import Modal from './Modal';
+import Modal, { Confirm } from './Modal';
 import Icon from './Icon';
 import Cover from './Cover';
 import { useStore } from '../lib/store';
@@ -21,6 +21,7 @@ export default function Dialogs() {
     case 'importM3U': return <ImportM3U {...P} />;
     case 'jam': return <JamDialog {...P} />;
     case 'collaborate': return <Collaborate {...P} />;
+    case 'confirm': return <Confirm danger title={P.title} message={P.message} confirmLabel={P.confirmLabel} onConfirm={() => P.onConfirm && P.onConfirm()} onClose={closeDialog} />;
     default: return null;
   }
 }

@@ -455,15 +455,16 @@ export function shuffleMode(s = ps().state) {
   if (s.shuffle_mode) return s.shuffle_mode;
   return s.shuffle ? 'on' : 'off';
 }
-const SHUFFLE_NEXT = { off: 'on', on: 'smart', smart: 'off' };
-export const SHUFFLE_LABEL = { off: 'Shuffle off', on: 'Shuffle on', smart: 'Smart Shuffle on' };
-/** The shuffle button: Off, then Shuffle, then Smart Shuffle, then Off again. */
+/** Shuffle is on or off. (A player left in Smart Shuffle by an older app counts as on, and the next tap turns it off.) */
+export const shuffleOn = (s = ps().state) => shuffleMode(s) !== 'off';
+export const SHUFFLE_LABEL = { off: 'Shuffle off', on: 'Shuffle on', smart: 'Shuffle on' };
+/** The shuffle button: on, then off. */
 export function cycleShuffle() {
-  const mode = SHUFFLE_NEXT[shuffleMode()];
-  if (!ps().local) patchState({ shuffle: mode !== 'off', shuffle_mode: mode });
+  const mode = shuffleOn() ? 'off' : 'on';
+  if (!ps().local) patchState({ shuffle: mode === 'on', shuffle_mode: mode });
   announce(SHUFFLE_LABEL[mode]);
-  toast(mode === 'smart' ? 'Smart Shuffle on: songs that fit are mixed in, marked in the queue' : SHUFFLE_LABEL[mode], 'info', 2500);
-  return cmd('shuffle', { mode, value: mode !== 'off' });
+  toast(SHUFFLE_LABEL[mode], 'info', 2000);
+  return cmd('shuffle', { mode, value: mode === 'on' });
 }
 export const toggleShuffle = cycleShuffle;
 export function cycleRepeat() {
