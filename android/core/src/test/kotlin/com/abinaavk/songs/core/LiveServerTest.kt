@@ -6,6 +6,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -335,6 +336,34 @@ class LiveServerTest {
         val user = signedIn("contrib@example.com")
         val refused = runCatching { ChunkedUploader(user, MemoryStore()).send(src) }.exceptionOrNull()
         assertNotNull(refused)
+    }
+
+    @Test fun aLateHeartbeatNeverUndoesANewerSeek() = runBlocking<Unit> {
+        val a = signedIn("likes@example.com")
+        val dev = a.registerDevice(null, "Seek phone", "phone").device_id
+        val t = a.tracks(limit = 2).items
+        val s0 = a.command(dev, "play", buildJsonObject {
+            put("track_ids", JsonArray(t.map { JsonPrimitive(it.id) })); put("index", JsonPrimitive(0)); put("target_device_id", JsonPrimitive(dev))
+        })!!
+        val before = s0.control_id
+        assertNotNull(before)
+        val qid = JsonPrimitive(s0.queue[s0.queue_index].qid.toLong())
+        // the server keeps positions within the song, and the test songs are short: work in parts of its length
+        val dur = t[0].duration_ms
+        assertTrue(dur >= 6_000, "test song too short: $dur ms")
+        val seekTo = dur * 6 / 10
+        val later = dur * 8 / 10
+        val s1 = a.command(dev, "seek", buildJsonObject { put("position_ms", JsonPrimitive(seekTo)) })!!
+        assertTrue(s1.control_id!! > before!!)
+        // the heartbeat recorded at 1 s, before the seek, arrives after it
+        a.heartbeat(dev, 1_000, true, t[0].id, qid, before)
+        val kept = a.playerState().position_ms
+        assertTrue(kept >= seekTo, "rolled back to $kept ms, seek was $seekTo ms")
+        // one made after it counts
+        a.heartbeat(dev, later, true, t[0].id, qid, s1.control_id)
+        val moved = a.playerState().position_ms
+        assertTrue(moved >= later, "at $moved ms, reported $later ms")
+        a.command(dev, "pause")
     }
 
     @Test fun androidReleaseEndpoint() = runBlocking<Unit> {

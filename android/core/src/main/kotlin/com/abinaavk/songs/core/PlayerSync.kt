@@ -412,7 +412,7 @@ class PlayerSync(
                             val t = engine.track
                             val cur = ps.state?.let { s -> s.queue.getOrNull(s.queue_index) }
                             val qid = cur?.takeIf { t != null && it.track.id == t.id && it.qid.isNotEmpty() }?.let { qidValue(it.qid) }
-                            api.heartbeat(id, engine.position(), engine.playing, t?.id, qid)
+                            api.heartbeat(id, engine.position(), engine.playing, t?.id, qid, ps.state?.control_id)
                         } else api.heartbeat(id, null, null)
                     } catch (e: ApiException) {
                         when {
@@ -639,7 +639,10 @@ class PlayerSync(
     }
 
     /** Names the queue entry a report is about, so a late report about one play of a song queued twice can't move the other. */
-    private fun withQid(body: JsonObject): JsonObject {
+    private fun withQid(body0: JsonObject): JsonObject {
+        // the last seek, pause or resume this phone has seen: the server ignores a report made before a newer one
+        val ctl = ps.state?.control_id
+        val body = if (ctl != null && !body0.containsKey("control_id")) JsonObject(body0 + ("control_id" to JsonPrimitive(ctl))) else body0
         if (body.containsKey("qid")) return body
         val s = ps.state ?: return body
         val cur = s.queue.getOrNull(s.queue_index) ?: return body

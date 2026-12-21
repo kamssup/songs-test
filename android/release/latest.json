@@ -1,8 +1,8 @@
 {
-  "version_code": 15,
-  "version_name": "1.7.5",
+  "version_code": 16,
+  "version_name": "1.7.6",
   "min_version_code": 1,
-  "sha256": "b1b58e15478322c0760a61d3b99f2fcde79a1f487a61a098d2a53d636878e35f",
-  "size": 3113642,
-  "notes": "\u2022 Pause while a song is still loading keeps it paused.\n\u2022 A song queued twice in a row moves on to the second copy and then to the next song, on every device.\n\u2022 Play on a list of 500 songs in the app sends all 500, like the website."
+  "sha256": "792fd4ede6e5565d2d8da10e9df3ddc357e7400ffd494dfe73fb839e8ceabac2",
+  "size": 3113646,
+  "notes": "\u2022 A progress update that arrives late never undoes a newer seek, pause or resume.\n\u2022 Coming back online twice in a row still lets Shuffle off put the list back in its own order.\n\u2022 A long queue that repeats the same songs keeps the song you picked and the songs you added when it is shortened.\n\u2022 Pause while a song is still loading keeps it paused, and a song queued twice in a row moves on correctly.\n\u2022 Play on a list of 500 songs in the app sends all 500, like the website."
 }

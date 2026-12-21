@@ -1,9 +1,11 @@
 {
-  "version": "1.7.5",
+  "version": "1.7.6",
   "date": "2026-12-21",
   "whats_new": [
-    "Pause while a song is still loading keeps it paused.",
-    "A song queued twice in a row moves on to the second copy and then to the next song, on every device.",
+    "A progress update that arrives late never undoes a newer seek, pause or resume.",
+    "Coming back online twice in a row still lets Shuffle off put the list back in its own order.",
+    "A long queue that repeats the same songs keeps the song you picked and the songs you added when it is shortened.",
+    "Pause while a song is still loading keeps it paused, and a song queued twice in a row moves on correctly.",
     "Play on a list of 500 songs in the app sends all 500, like the website."
   ]
 }

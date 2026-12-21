@@ -792,7 +792,11 @@ export function reportNow(extra = {}) {
   const { deviceId } = ps();
   if (!started || !deviceId || !isActive() || ps().local) return;
   const generation = sessionGeneration;
-  const body = { device_id: deviceId, cmd: 'report', position_ms: eng.getPosition(), is_playing: eng.playing, track_id: eng.track?.id, ...extra };
+  // intendsPlay: a song still loading is about to play, not paused
+  const body = { device_id: deviceId, cmd: 'report', position_ms: eng.getPosition(), is_playing: eng.intendsPlay, track_id: eng.track?.id, ...extra };
+  // the last seek, pause or resume this device has seen: a report made before a newer one is ignored by the server
+  const ctl = ps().state?.control_id;
+  if (body.control_id == null && ctl != null) body.control_id = ctl;
   // Name the queue entry too, so a late report about one play of a song queued twice can't move the other play.
   const cur = ps().state?.queue?.[ps().state?.queue_index];
   if (body.qid == null && cur && cur.track?.id === body.track_id && cur.qid != null) body.qid = cur.qid;
@@ -834,12 +838,15 @@ function startTimers() {
     if (ps().local) return;
     const eng = getEngine();
     try {
-      // name the song (and queue entry) the position is about, so a heartbeat delivered late can't move the next song
+      // name the song (and queue entry) the position is about, so a heartbeat delivered late can't move the next song,
+      // and the last seek, pause or resume this device has seen, so a late one can't undo it
       let beat = {};
       if (isActive()) {
-        beat = { position_ms: eng.getPosition(), playing: eng.playing, track_id: eng.track?.id };
+        beat = { position_ms: eng.getPosition(), playing: eng.intendsPlay, track_id: eng.track?.id };
         const cur = ps().state?.queue?.[ps().state?.queue_index];
         if (cur && cur.track?.id === beat.track_id && cur.qid != null) beat.qid = cur.qid;
+        const ctl = ps().state?.control_id;
+        if (ctl != null) beat.control_id = ctl;
       }
       await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
     } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }

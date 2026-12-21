@@ -44,12 +44,14 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 
 ## Realtime / player
 - GET /api/realtime?device_id=  SSE. events: `state` (full state), `devices` (list), `device_command` (targeted at that device), `toast`, `library` (live sync), `jam` (Jam info, below), `ping` every 10s.
-- POST /api/devices/register {id?,name,type} -> {device_id}; POST /api/devices/<id>/heartbeat {position_ms?,playing?}; PATCH /api/devices/<id> {name}; DELETE /api/devices/<id>
+- POST /api/devices/register {id?,name,type} -> {device_id}; POST /api/devices/<id>/heartbeat {position_ms?,playing?,track_id?,qid?,control_id?}; PATCH /api/devices/<id> {name}; DELETE /api/devices/<id>
 - GET /api/player/state -> state:
-  `{active_device_id,track:T|null,position_ms,server_ts,is_playing,volume(0-100),shuffle,repeat:'off'|'all'|'one',queue:[{qid,track:T,source}],queue_index,context:{type,id,title}|null,devices:[{id,name,type,online,volume,active}],version}`
+  `{active_device_id,track:T|null,position_ms,server_ts,is_playing,volume(0-100),shuffle,repeat:'off'|'all'|'one',queue:[{qid,track:T,source,o?}],queue_index,context:{type,id,title}|null,devices:[{id,name,type,online,volume,active}],version,seek_id,control_id}`
+  `o` is the entry's place in the list it came from (shuffle off puts it back); a device handing its queue back sends it as `orders`. `seek_id` goes up when the position is set on purpose (playing devices jump to it); `control_id` goes up on every seek, play, skip, pause or resume.
 - POST /api/player/command {device_id(sender), cmd, target_device_id?, ...args}
-  cmds: play {track_ids|context:{type,id},index?,position_ms?}, pause, resume, toggle, next, prev, seek {position_ms}, volume {value, target_device_id?}, shuffle {value}, repeat {value}, queue_add {track_ids,next:bool}, queue_remove {qid}, queue_move {qid,to_index}, queue_clear, transfer {target_device_id}, report {position_ms,is_playing,track_id,ended?} (sent by active device on progress/ended).
+  cmds: play {track_ids|context:{type,id},index?,position_ms?}, pause, resume, toggle, next, prev, seek {position_ms}, volume {value, target_device_id?}, shuffle {value}, repeat {value}, queue_add {track_ids,next:bool}, queue_remove {qid}, queue_move {qid,to_index}, queue_clear, transfer {target_device_id}, report {position_ms,is_playing,track_id,qid?,control_id?,ended?} (sent by active device on progress/ended).
   The active device receives state events and plays; non-active devices act as remotes. Server computes live position from position_ms+server_ts. Active device with no heartbeat for 20s -> server pauses and sets active=null.
+  Progress (heartbeat position/playing, and report without ended) is ignored when it names another song or queue entry (`track_id`, `qid`) or a `control_id` older than the server's, so a late report can't undo a skip, seek, pause or resume; the heartbeat still marks the device online. Apps that don't send `control_id` (before 1.7.6) are instead ignored for 3 s after a seek, pause, resume or restart of the same song.
 
 ## Jam (listen together, jam.py)
 - GET /api/jam -> `{active:false}` or `{active:true,code,link:"/jam/CODE",control:'host'|'everyone',host_user_id,you_are_host,can_control,members:[{id,name,host,online,you}],max_members,version}`

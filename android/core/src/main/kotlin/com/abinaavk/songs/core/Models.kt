@@ -324,6 +324,9 @@ data class PlayerState(
     val version: Long = 0,
     /** Raised by the server only when the position is set on purpose (a seek, play, skip); null on older servers. */
     val seek_id: Long? = null,
+    /** Raised on every seek, play, skip, pause or resume; sent back in progress reports so a late one can't undo them.
+     *  Null on older servers. */
+    val control_id: Long? = null,
 )
 
 @Serializable
