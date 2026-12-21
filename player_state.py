@@ -549,8 +549,11 @@ def _goto(st, idx, t, play=True):
     st["playing"] = play
 
 
-def _advance(st, t, natural=False, gs=None):
-    """Move to the next track honouring repeat. natural=True when the track ended by itself."""
+def _advance(st, t, natural=False, gs=None, first_qid=None):
+    """Move to the next track honouring repeat. natural=True when the track ended by itself.
+
+    first_qid: on a new shuffled round, the entry the device has already started (it preloaded it), kept first so the
+    device and the server agree on what plays."""
     n = len(st["queue"])
     if n == 0:
         st["playing"] = False
@@ -565,6 +568,10 @@ def _advance(st, t, natural=False, gs=None):
             last = st["queue"][-1]["track_id"]
             st["queue"] = shuffle.shuffle_items(gs, [it for it in st["queue"] if it.get("source") != shuffle.SMART_SOURCE],
                                                 avoid_first=last)
+            if first_qid is not None:
+                at = next((i for i, it in enumerate(st["queue"]) if it["qid"] == first_qid), None)
+                if at:
+                    st["queue"].insert(0, st["queue"].pop(at))
         _goto(st, 0, t, True)
     else:   # end of queue
         st["pos"], st["ts"], st["playing"] = 0, t, False
@@ -891,12 +898,20 @@ def _cmd_report(gs, st, uid, sender, a, t) -> bool:
     tid = core.to_int(a.get("track_id"))
     if tid is not None and (not cur or cur["track_id"] != tid):
         return False    # stale report from before a skip
+    qid = core.to_int(a.get("qid"))
+    if qid is not None and cur and cur.get("qid") != qid:
+        return False    # about another play of the same song (a song queued twice): stale too
     if a.get("ended"):
         # The device names the queue entry it moved on to (it may have preloaded it already); follow it when it is in
         # the queue, so server and device agree on what is playing. Without one, take the natural next track.
         nq = core.to_int(a.get("next_qid"))
         at = next((i for i, it in enumerate(st["queue"]) if it["qid"] == nq), None) if nq is not None else None
-        if at is not None:
+        if at is not None and at > st["idx"]:
+            _goto(st, at, t, True)
+        elif at is not None and not (st["repeat"] == "one" and at == st["idx"]):
+            # back to the start: a new round (Repeat all), shuffled again when shuffle is on, starting with that entry
+            _advance(st, t, natural=True, gs=gs, first_qid=nq)
+        elif at is not None:
             _goto(st, at, t, True)
         else:
             _advance(st, t, natural=True, gs=gs)

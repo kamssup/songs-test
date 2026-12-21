@@ -46,13 +46,20 @@ def want(gs, tid: int):
         log.debug("could not queue stream copy for %s", tid, exc_info=True)
 
 
+def healthy(gs, r) -> bool:
+    """A streaming copy's file is there and as long as when it was made (not cut short by a full disk or a bad copy)."""
+    p = core.data_path(gs.cfg, r["path"])
+    try:
+        return p.is_file() and (not r["size"] or p.stat().st_size == r["size"])
+    except OSError:
+        return False
+
+
 def forget_lost(gs, tid: int) -> int:
     """Drops the records of a song's copies whose files are gone or cut short, so they are made again. Returns how many."""
     n = 0
     for r in gs.db.q("SELECT id, path, size FROM track_files WHERE track_id=? AND kind='stream'", (tid,)):
-        p = core.data_path(gs.cfg, r["path"])
-        ok = p.is_file() and (not r["size"] or p.stat().st_size == r["size"])
-        if not ok:
+        if not healthy(gs, r):
             gs.db.x("DELETE FROM track_files WHERE id=?", (r["id"],))
             n += 1
     return n

@@ -10,7 +10,8 @@ const store = vi.hoisted(() => {
 });
 vi.mock('./api', () => ({ get: vi.fn(), put: vi.fn(async () => ({})), post: vi.fn(), setServerTranscodes: () => {}, setStreamFormats: () => {} }));
 
-const { authStore, settingsStore, getPrivateUntil, setPrivateUntil, legacyOwner } = await import('./stores');
+const { authStore, settingsStore, getPrivateUntil, setPrivateUntil, legacyOwner, loadServerSettings } = await import('./stores');
+const api = await import('./api');
 
 describe('one browser, several accounts', () => {
   it('data from before the update with nobody signed in goes to no account', () => {
@@ -28,5 +29,16 @@ describe('one browser, several accounts', () => {
     authStore.set({ user: { id: 1 }, loaded: true });
     expect(getPrivateUntil()).toBeGreaterThan(Date.now());
     void store;
+  });
+  it("an account's settings that arrive after someone else signed in are dropped", async () => {
+    authStore.set({ user: { id: 11 }, loaded: true });
+    let answer;
+    vi.mocked(api.get).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    const loading = loadServerSettings();
+    authStore.set({ user: { id: 12 }, loaded: true });
+    answer({ settings: { recentSearches: ['a secret'], privateUntil: Date.now() + 60_000 } });
+    await loading;
+    expect(settingsStore.get().recentSearches).toEqual([]);
+    expect(getPrivateUntil()).toBe(0);
   });
 });

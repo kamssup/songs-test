@@ -9,7 +9,7 @@ import SelectList from '../components/SelectList';
 import DownloadButton from '../components/DownloadButton';
 import Tabs from '../components/Tabs';
 import TrackTable from '../components/TrackTable';
-import { playContext, playTracks, shuffleContext, addToQueue } from '../player/sync';
+import { playContext, playTracks, shuffleContext, shuffleTracks, addToQueue } from '../player/sync';
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { go } from '../lib/nav';
 import Icon from '../components/Icon';
@@ -93,7 +93,8 @@ export function SongsPage() {
         cover={<Mosaic size={160} ids={covers} label="All songs" />} />
       <div className="page">
         <ListActions onPlay={playShown} canPlay={n > 0} tools={tools} shuffleId="all-songs-shuffle"
-          onShuffle={() => shuffleContext('library', 'all', 'All songs')}
+          onShuffle={() => (plain ? shuffleContext('library', 'all', 'All songs')
+            : get(`/api/tracks?sort=${key}&order=${order}&limit=500${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => r.items?.length && shuffleTracks(r.items)).catch(() => {}))}
           sortOptions={[['default', 'Title'], ['reverse', 'Title, Z to A'], ['artist', 'Artist'], ['album', 'Album'], ['added', 'Recently added'], ['duration', 'Length']]}
           download={n > 0 ? <DownloadButton dlKey="library:all" label="All songs" tracks={[]} loadAll={loadAll} compact /> : null} />
         <ListFind tools={tools} hint="Find in all songs" />

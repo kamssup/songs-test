@@ -153,8 +153,12 @@ authStore.subscribe(() => {
   if (typeof document !== 'undefined') applyTheme();
 });
 export async function loadServerSettings() {
+  // The account asked for; an answer that arrives after someone else signed in is that account's, not theirs, so it
+  // is dropped (their saved searches and private session would show to the next person).
+  const asked = accountKey();
   try {
     const s = await get('/api/settings');
+    if (accountKey() !== asked) return;
     const blob = s && (s.settings || s);
     if (blob && typeof blob === 'object') {
       const clean = {};

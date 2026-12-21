@@ -23,18 +23,18 @@ def pick_file(gs, tid, quality, fmt=None):
         lost = False
         for tier in order:
             r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='stream' AND tier=?", (tid, tier))
-            if r and core.data_path(gs.cfg, r["path"]).is_file():
+            if r and streamcopy.healthy(gs, r):
                 if quality != "low" and tier == "low" and lost:
                     break   # the high copy is gone: make it again rather than settle for the small one
                 return r
             if r:
                 lost = True
-                streamcopy.forget_lost(gs, tid)   # its file went missing: make that copy again
+                streamcopy.forget_lost(gs, tid)   # its file went missing or was cut short: make that copy again
         if streamcopy.enabled(gs):
             streamcopy.want(gs, tid)
         if lost:
             r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='stream' AND tier='low'", (tid,))
-            if r and core.data_path(gs.cfg, r["path"]).is_file():
+            if r and streamcopy.healthy(gs, r):
                 return r
         r = d.one("SELECT * FROM track_files WHERE track_id=? AND kind='opus'", (tid,))
         if r:

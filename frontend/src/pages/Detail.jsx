@@ -49,7 +49,8 @@ function AlbumView({ d }) {
   const playing = useIsPlayingContext('album', a.id);
   const tools = useListTools();
   const shown = applyTools(all, tools);
-  const play = () => playContext('album', a.id, 0, a.title, all);
+  // Play and shuffle play the list as shown: the whole album, or only the songs matching the find text, in the chosen order
+  const play = () => (tools.plain ? playContext('album', a.id, 0, a.title, all) : shown.length && playTracks(shown, 0));
   let offset = 0;
   return (
     <>
@@ -57,7 +58,7 @@ function AlbumView({ d }) {
         cover={<Cover id={a.cover_id} color={a.color} size={300} alt={`Cover of ${a.title}`} label={a.title} />}
         meta={<>{a.artist ? <Link to={`/artist/${a.artist.id}`}><strong>{a.artist.name}</strong></Link> : null}{[a.year, plural(all.length, 'song'), durLong(a.duration_ms)].filter(Boolean).map((x) => <span key={x}> · {x}</span>)}</>} />
       <div className="page">
-        <ListActions onPlay={play} playing={playing} onShuffle={() => shuffleTracks(all, { type: 'album', id: a.id, title: a.title })} tools={tools} defaultSortLabel="Album order"
+        <ListActions onPlay={play} playing={playing} onShuffle={() => (tools.plain ? shuffleTracks(all, { type: 'album', id: a.id, title: a.title }) : shuffleTracks(shown))} tools={tools} defaultSortLabel="Album order"
           download={<DownloadButton dlKey={`album:${a.id}`} label={a.title} tracks={all} zip={`/api/albums/${a.id}/download.zip`} compact />}
           menu={[{ label: 'Add to queue', icon: 'queue', onClick: () => addToQueue(all) }, { label: 'Add to playlist', icon: 'plus', onClick: () => openDialog('addToPlaylist', { tracks: all }) }]} />
         <ListFind tools={tools} hint="Find in this album" />
@@ -199,7 +200,7 @@ function PlaylistView({ id }) {
   const duplicate = async () => {
     try { const r = await post(`/api/playlists/${p.id}/duplicate`); toast('Playlist duplicated'); window.dispatchEvent(new CustomEvent('gs:library')); nav(`/playlist/${r.id || r.playlist?.id}`); } catch (e) { toastError(e); }
   };
-  const play = () => playContext('playlist', p.id, 0, p.name, tracks);
+  const play = () => (tools.plain ? playContext('playlist', p.id, 0, p.name, tracks) : sorted.length && playTracks(sorted, 0));
   const menu = [
     ...(mine ? [{ label: 'Edit details', icon: 'edit', onClick: () => openDialog('playlistEdit', { playlist: p, onSaved: reload }) }] : []),
     ...(mine && !p.is_smart ? [{ label: p.collaborative ? 'Invite people' : 'Make collaborative', icon: 'people', onClick: () => openDialog('collaborate', { playlist: p, onSaved: reload }) }] : []),
@@ -219,7 +220,7 @@ function PlaylistView({ id }) {
           </span>)}{p.collaborative && p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
         cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic size={160} ids={tracks.map((t) => t.cover_id)} label={p.name} />} />
       <div className="page">
-        <ListActions onPlay={play} playing={playing} onShuffle={tracks.length > 1 ? () => shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name }) : null}
+        <ListActions onPlay={play} playing={playing} onShuffle={tracks.length > 1 ? () => (tools.plain ? shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name }) : shuffleTracks(sorted)) : null}
           canPlay={tracks.length > 0} tools={tools} defaultSortLabel="Custom order" menu={menu}
           download={tracks.length > 0 ? <DownloadButton dlKey={`playlist:${p.id}`} label={p.name} tracks={tracks} zip={`/api/playlists/${p.id}/download.zip`} compact /> : null} />
         <ListFind tools={tools} hint="Find in playlist" />
@@ -284,13 +285,13 @@ function PagedList({ path, params, kind, title, color, cover, context, emptyTitl
   const playing = useIsPlayingContext(context.type, context.id);
   useDocTitle(title);
   const onPlayIndex = (i) => playContext(context.type, context.id, i, title, p.all());
-  const play = () => playContext(context.type, context.id, 0, title, p.all());
+  const play = () => (needAll && all ? shown.length && playTracks(shown, 0) : playContext(context.type, context.id, 0, title, p.all()));
   const shown = all ? applyTools(all, tools) : [];
   return (
     <>
       <PageHeader kind={kind} title={title} color={color} cover={cover} meta={p.total != null ? plural(p.total, 'song') : null} onPlay={p.total > 0 ? play : null} playing={playing} />
       <div className="page">
-        <ListActions onPlay={play} playing={playing} onShuffle={p.total > 1 ? () => shuffleContext(context.type, context.id, title, p.all()) : null}
+        <ListActions onPlay={play} playing={playing} onShuffle={p.total > 1 ? () => (needAll && all ? shuffleTracks(shown) : shuffleContext(context.type, context.id, title, p.all())) : null}
           canPlay={p.total > 0} tools={tools} defaultSortLabel={defaultSortLabel}
           download={p.total > 0 ? <DownloadButton dlKey={dlKey} label={title} tracks={Array.from({ length: p.total }, (_, i) => p.getTrack(i) || { id: `not-loaded-${i}` })} loadAll={() => fetchAll(path)} zip={zip} compact /> : null} />
         <ListFind tools={tools} hint={`Find in ${title}`} />

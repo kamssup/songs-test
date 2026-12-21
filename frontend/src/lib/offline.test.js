@@ -10,7 +10,7 @@ vi.mock('./stores', () => ({
 const signIn = (key) => { acct.key = key; acct.subs.forEach((f) => f()); };
 vi.mock('./api', () => ({ streamUrl: (id) => `/tracks/${id}`, coverUrl: () => '', resolveQuality: (q) => q }));
 
-const { downloadTrack, downloadCollection, clearAll, usageBytes, isDownloaded, setAutoDownload, syncAutoDownloads, unclaimedOldDownloads } = await import('./offline');
+const { downloadTrack, downloadCollection, clearAll, removeDownload, usageBytes, isDownloaded, setAutoDownload, syncAutoDownloads, unclaimedOldDownloads } = await import('./offline');
 const track = (id) => ({ id, title: `Track ${id}` });
 
 beforeEach(async () => {
@@ -101,3 +101,66 @@ describe('work that outlives a sign-out or a clear', () => {
   });
 });
 
+
+
+describe('a removal that waits behind a save, while the account changes', () => {
+  // each account has its own cache on this browser, so the stand-in keeps one store per cache name
+  let named;
+  beforeEach(() => {
+    const store = new Map();
+    vi.stubGlobal('localStorage', { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) });
+    named = new Map();
+    const open = async (name) => {
+      if (!named.has(name)) named.set(name, new Map());
+      const m = named.get(name);
+      return { put: async (k, r) => { m.set(k, await r.blob()); }, delete: async (k) => m.delete(k), match: async (k) => (m.has(k) ? new Response(m.get(k)) : undefined) };
+    };
+    vi.stubGlobal('caches', { open, delete: async (name) => named.delete(name) });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array(100), { headers: { 'Content-Length': '100', 'Content-Type': 'audio/mpeg' } })));
+  });
+  async function bothHave41() {
+    signIn('u20'); await downloadTrack(track(41));
+    signIn('u10'); await downloadTrack(track(41));
+  }
+  function slowSave(id) {
+    let release;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((r) => { release = () => r(new Response(new Uint8Array(100), { headers: { 'Content-Length': '100' } })); }));
+    const p = downloadTrack(track(id)).catch(() => {});
+    return { p, release: () => release() };
+  }
+  const cached = (acc, id) => [...named.entries()].some(([n, m]) => n.endsWith(acc) && m.has(`/offline/track/${id}`));
+
+  it("Clear All asked by one account never clears the next account's downloads", async () => {
+    await bothHave41();
+    const slow = slowSave(42);
+    await new Promise((r) => setTimeout(r, 0));
+    const cleared = clearAll();
+    signIn('anon'); signIn('u20');
+    slow.release(); await slow.p; await cleared;
+    expect(isDownloaded(41)).toBe(true);
+    expect(cached('u20', 41)).toBe(true);
+    signIn('u10');
+    expect(isDownloaded(41)).toBe(false);
+  });
+
+  it("removing one song asked by one account never removes it from the next account", async () => {
+    await bothHave41();
+    const slow = slowSave(42);
+    await new Promise((r) => setTimeout(r, 0));
+    const removed = removeDownload(41);
+    signIn('anon'); signIn('u20');
+    slow.release(); await slow.p; await removed;
+    expect(isDownloaded(41)).toBe(true);
+    expect(cached('u20', 41)).toBe(true);
+    signIn('u10');
+    expect(isDownloaded(41)).toBe(false);
+    expect(cached('u10', 41)).toBe(false);
+  });
+
+  it('removing a song in the same account still works', async () => {
+    signIn('u30'); await downloadTrack(track(7));
+    await removeDownload(7);
+    expect(isDownloaded(7)).toBe(false);
+    expect(cached('u30', 7)).toBe(false);
+  });
+});

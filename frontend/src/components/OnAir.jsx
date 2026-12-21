@@ -48,7 +48,7 @@ function Credits({ track }) {
 }
 
 /** One song in the queue: cover, title and artists; tap to play it, drag the handle to move it, swipe or × to remove. */
-function QueueRow({ e, i, idx, playing, drag, setDrag, over, setOver, saved, onDropAt }) {
+function QueueRow({ e, i, idx, playing, drag, setDrag, over, setOver, saved, onDropAt, prevInPart }) {
   const [dx, setDx] = useState(0);
   const start = React.useRef(null);
   const now = i === idx;
@@ -57,10 +57,11 @@ function QueueRow({ e, i, idx, playing, drag, setDrag, over, setOver, saved, onD
   const down = (ev) => { if (!now && ev.pointerType === 'touch') start.current = { x: ev.clientX, y: ev.clientY }; };
   const move = (ev) => { const st = start.current; if (!st) return; const x = ev.clientX - st.x; if (Math.abs(ev.clientY - st.y) > 24) { start.current = null; setDx(0); return; } setDx(Math.min(0, x)); };
   const up = () => { if (!start.current) return; start.current = null; if (dx < -90) removeFromQueue(e.qid); setDx(0); };
+  const cancel = () => { start.current = null; setDx(0); };   // a swipe the browser took over (a scroll) never removes
   return (
     <li className={`qrow ${now ? 'on' : ''} ${over === e.qid ? 'drop-before' : ''}`} data-source={e.source}
       style={dx ? { transform: `translateX(${dx}px)`, opacity: 1 + dx / 240 } : undefined}
-      draggable={!now} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      draggable={!now} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
       onDragStart={(ev) => { setDrag(e.qid); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', e.track.title); }}
       onDragOver={(ev) => { if (drag != null && !now) { ev.preventDefault(); setOver(e.qid); } }}
       onDragEnd={() => { setDrag(null); setOver(null); }}
@@ -76,7 +77,7 @@ function QueueRow({ e, i, idx, playing, drag, setDrag, over, setOver, saved, onD
       </button>
       {!now && <>
         <span className="qhandle" aria-hidden="true" title="Drag to move"><Icon name="drag" size={18} /></span>
-        <button className="icon-btn sm" aria-label={`Move ${e.track.title} up`} onClick={() => moveInQueue(e.qid, Math.max(idx + 1, i - 1))} disabled={i <= idx + 1}><Icon name="chevup" size={16} /></button>
+        <button className="icon-btn sm" aria-label={`Move ${e.track.title} up`} onClick={() => { const at = prevInPart(i); if (at != null) moveInQueue(e.qid, at); }} disabled={prevInPart(i) == null}><Icon name="chevup" size={16} /></button>
         <button className="icon-btn sm" aria-label={`Remove ${e.track.title} from queue`} onClick={() => removeFromQueue(e.qid)} data-testid="queue-remove"><Icon name="close" size={16} /></button>
       </>}
     </li>
@@ -97,8 +98,18 @@ function UpNext({ s }) {
   const fromList = rows.filter((x) => x.i > idx && x.e.source !== 'queue' && x.e.source !== 'autoplay');
   const auto = rows.filter((x) => x.i > idx && x.e.source === 'autoplay');
   const ctxTitle = s?.context?.title;
-  const onDropAt = (i) => { if (drag != null) { const from = q.findIndex((e) => e.qid === drag); if (from >= 0 && from !== i) moveInQueue(drag, Math.max(idx + 1, i)); } setDrag(null); setOver(null); };
-  const row = ({ e, i }) => <QueueRow key={e.qid} e={e} i={i} idx={idx} playing={playing} drag={drag} setDrag={setDrag} over={over} setOver={setOver} saved={isDownloaded(e.track.id)} onDropAt={onDropAt} />;
+  // A song moves within its own part (added songs among added songs, the list among the list), so the queue shown
+  // and the order that plays always agree.
+  const part = (x) => (x.source === 'queue' ? 'queue' : x.source === 'autoplay' ? 'autoplay' : 'list');
+  const onDropAt = (i) => {
+    if (drag != null) {
+      const from = q.findIndex((e) => e.qid === drag);
+      if (from >= 0 && from !== i && q[i] && part(q[from]) === part(q[i])) moveInQueue(drag, Math.max(idx + 1, i));
+    }
+    setDrag(null); setOver(null);
+  };
+  const prevInPart = (i) => { for (let k = i - 1; k > idx; k--) if (part(q[k]) === part(q[i])) return k; return null; };
+  const row = ({ e, i }) => <QueueRow key={e.qid} e={e} i={i} idx={idx} playing={playing} drag={drag} setDrag={setDrag} over={over} setOver={setOver} saved={isDownloaded(e.track.id)} onDropAt={onDropAt} prevInPart={prevInPart} />;
   return (
     <div className="queue" data-testid="queue-list">
       {current && <section className="qsec"><h3>Now playing</h3><ol className="qlist">{row(current)}</ol></section>}

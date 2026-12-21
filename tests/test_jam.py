@@ -208,3 +208,38 @@ def test_events_reach_streams_in_another_process(tmp_path, clock):
         events.append(sub.q.get_nowait())
     st = [d for e, d in events if e == "state"]
     assert st and st[-1]["track"]["id"] == ids[1]
+
+
+def test_a_short_deliberate_seek_reaches_every_member(world, clock):
+    app, host, guest, hd, gd, ids = world
+    code = start(host, hd)["code"]
+    join(guest, gd, code)
+    before = state(guest)["seek_id"]
+    clock.advance(1)
+    cmd(host, hd, "seek", position_ms=3500)   # a 2.5 s jump: inside the drift allowance, but someone chose it
+    s = state(guest)
+    assert s["seek_id"] != before
+    assert abs(s["position_ms"] - 3500) < 1000
+
+
+def test_a_jam_started_from_a_shuffled_queue_can_go_back_to_the_list_order(world, clock):
+    app, host, guest, hd, gd, ids = world
+    cmd(host, hd, "play", track_ids=ids, index=0)
+    cmd(host, hd, "shuffle", mode="on")
+    start(host, hd)
+    cmd(host, hd, "shuffle", mode="off")
+    s = state(host)
+    assert [e["track"]["id"] for e in s["queue"]][s["queue_index"]:] == ids[ids.index(s["track"]["id"]):]
+
+
+def test_clear_queue_in_a_jam_takes_only_the_added_songs(world, clock):
+    app, host, guest, hd, gd, ids = world
+    cmd(host, hd, "play", track_ids=ids, index=0)
+    code = start(host, hd)["code"]
+    join(guest, gd, code)
+    extra = seed_track(app, "Extra", "Other", duration_ms=200_000)
+    cmd(guest, gd, "queue_add", track_ids=[extra])
+    assert len(state(host)["queue"]) == 5
+    cmd(host, hd, "queue_clear", added_only=True)
+    q = [e["track"]["id"] for e in state(host)["queue"]]
+    assert q == ids   # the four list songs stay, the added one is gone

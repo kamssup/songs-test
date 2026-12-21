@@ -7,6 +7,7 @@ import { settingsStore, toast, toastError, announce, setOnline, getPrivateUntil,
 import { isDownloaded } from '../lib/offline';
 import { getEngine } from './engine';
 import { peekNextIndex } from './queue';
+import { numbered, addAt, shuffleTail, unshuffleTail } from './localqueue';
 import { livePosition, tsToMs, backoffMs } from './sync-math';
 import { updateMediaSession, bindMediaActions, setMediaPosition, setPlaybackState } from './mediasession';
 
@@ -210,7 +211,8 @@ const known = new Map();
 function remember(list) { (list || []).forEach((t) => { if (t && t.id != null) known.set(t.id, t); }); }
 const playable = (t) => !!t && (isDownloaded(t.id) || getEngine().track?.id === t.id);
 let qn = 0;
-const entry = (t) => ({ qid: `local-${Date.now().toString(36)}-${qn++}`, track: t, source: 'local' });
+// source: 'context' for the list's songs, 'queue' for songs added to the queue (the same words the server uses)
+const entry = (t, source = 'context') => ({ qid: `local-${Date.now().toString(36)}-${qn++}`, track: t, source });
 function emptyState(me) {
   return { active_device_id: me, track: null, position_ms: 0, server_ts: nowServer(), is_playing: false, volume: 70, shuffle: false, repeat: 'off',
     queue: [], queue_index: -1, context: null, devices: [], version: 0 };
@@ -279,14 +281,15 @@ function localCmd(name, a = {}) {
       const list = keep.list;
       if (a.shuffle) {
         // like the server: a random first song (unless one was picked), the rest mixed after it
-        const first = a.index != null ? keep.index : Math.floor(Math.random() * list.length);
-        const rest = list.filter((_, k) => k !== first);
+        const order = numbered(list.map((t) => entry(t)));
+        const first = a.index != null ? keep.index : Math.floor(Math.random() * order.length);
+        const rest = order.filter((_, k) => k !== first);
         for (let k = rest.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [rest[k], rest[j]] = [rest[j], rest[k]]; }
-        const mixed = [list[first], ...rest];
-        return setLocal({ queue: mixed.map(entry), queue_index: 0, track: mixed[0], position_ms: 0, is_playing: true, shuffle: true, context: a.context || null });
+        const mixed = [order[first], ...rest];
+        return setLocal({ queue: mixed, queue_index: 0, track: mixed[0].track, position_ms: 0, is_playing: true, shuffle: true, shuffle_mode: 'on', context: a.context || null });
       }
       const i = keep.index;
-      return setLocal({ queue: list.map(entry), queue_index: i, track: list[i], position_ms: keep.gone ? 0 : a.position_ms || 0, is_playing: true, context: a.context || null });
+      return setLocal({ queue: numbered(list.map((t) => entry(t))), queue_index: i, track: list[i], position_ms: keep.gone ? 0 : a.position_ms || 0, is_playing: true, context: a.context || null });
     }
     case 'pause': return setLocal({ is_playing: false, position_ms: pos() });
     case 'resume': return s.track ? setLocal({ is_playing: true, position_ms: pos() }) : null;
@@ -303,18 +306,16 @@ function localCmd(name, a = {}) {
       // like the server: turning shuffle on mixes the songs after the current one (offline there are no suggestions,
       // so Smart Shuffle shuffles the downloaded songs)
       const mode = a.mode || (a.value ? 'on' : 'off');
-      if (mode !== 'off' && !s.shuffle && q.length > 2) {
-        const tail = q.slice(idx + 1);
-        for (let i = tail.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tail[i], tail[j]] = [tail[j], tail[i]]; }
-        return setLocal({ shuffle: true, shuffle_mode: mode, queue: [...q.slice(0, idx + 1), ...tail] });
-      }
+      const was = shuffleMode(s) !== 'off';
+      if (mode !== 'off' && !was && q.length > 2) return setLocal({ shuffle: true, shuffle_mode: mode, queue: shuffleTail(q, idx) });
+      if (mode === 'off' && was && q.length > 2) return setLocal({ shuffle: false, shuffle_mode: 'off', queue: unshuffleTail(q, idx) });
       return setLocal({ shuffle: mode !== 'off', shuffle_mode: mode });
     }
     case 'repeat': return setLocal({ repeat: a.value || 'off' });
     case 'queue_add': {
-      const add = (a.track_ids || []).map((id) => known.get(id)).filter(playable).map(entry);
+      const add = (a.track_ids || []).map((id) => known.get(id)).filter(playable).map((t) => entry(t, 'queue'));
       if (!add.length) { toast("Only downloaded songs can be queued while offline."); return null; }
-      const at = a.next ? idx + 1 : q.length;
+      const at = addAt(q, idx, !!a.next);
       return setLocal({ queue: [...q.slice(0, at), ...add, ...q.slice(at)] });
     }
     case 'queue_remove': {
@@ -715,6 +716,8 @@ function wireEngine() {
     onTrack: (t) => { if (!lastTrackLogged || lastTrackLogged.id !== t.id) lastTrackLogged = t; },
     onQueueEnd: (t, played) => {
       logPlay(t, played, true);
+      // offline there is no server to tell: the player itself shows the end, stopped at the last song
+      if (ps().local) { setLocal({ is_playing: false, position_ms: t.duration_ms || 0 }); return; }
       reportNow({ track_id: t.id, position_ms: t.duration_ms || 0, is_playing: false, ended: true });
     },
     onUnplayable: (t, why) => {
@@ -774,6 +777,9 @@ export function reportNow(extra = {}) {
   if (!started || !deviceId || !isActive() || ps().local) return;
   const generation = sessionGeneration;
   const body = { device_id: deviceId, cmd: 'report', position_ms: eng.getPosition(), is_playing: eng.playing, track_id: eng.track?.id, ...extra };
+  // Name the queue entry too, so a late report about one play of a song queued twice can't move the other play.
+  const cur = ps().state?.queue?.[ps().state?.queue_index];
+  if (body.qid == null && cur && cur.track?.id === body.track_id && cur.qid != null) body.qid = cur.qid;
   post('/api/player/command', body).then((r) => { if (generation === sessionGeneration && r && (r.queue || r.state)) applyState(r); }).catch(() => {});
 }
 

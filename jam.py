@@ -158,7 +158,7 @@ def apply_to_member(gs, uid, room, t, activate=None, force=False):
         st["pos"] = live_pos(gs, room, t)
         # a jump in the Jam (or a member far out of step) moves the member's device; a member a little behind because
         # their song is still loading is left alone, so it doesn't throw the loaded audio away and stall again
-        if was is None or abs(was - st["pos"]) > 3000:
+        if was is None or abs(was - st["pos"]) > 3000 or room.get("sought"):
             ps._sought(st)
         st["ts"] = t
         st["playing"] = bool(room["playing"] and st["active"] and room["queue"])
@@ -208,16 +208,23 @@ def start(gs, user, device_id) -> dict:
                 continue
             if cur and it["qid"] == cur["qid"]:
                 idx = len(queue)
-            queue.append({"qid": len(queue) + 1, "track_id": it["track_id"], "source": "jam", "by": uid})
+            item = {"qid": len(queue) + 1, "track_id": it["track_id"], "source": "queue" if it.get("source") == "queue" else "jam", "by": uid}
+            if it.get("o") is not None:
+                item["o"] = it["o"]
+            queue.append(item)
         if cur and cur["track_id"] not in visible:
             idx = min(idx, max(0, len(queue) - 1))
         if len(queue) > MAX_QUEUE:
             ids, idx = ps.queue_window([q["track_id"] for q in queue], idx, MAX_QUEUE)
             queue = [{"qid": i + 1, "track_id": tid, "source": "jam", "by": uid} for i, tid in enumerate(ids)]
+        if not any("o" in q for q in queue if q["source"] != "queue"):
+            shuffle.number([q for q in queue if q["source"] != "queue"])
         pos = ps.live_position(st, t, gs) if cur and cur["track_id"] in visible else 0
+        # the Jam starts with the host's shuffle, so turning it off later puts the list back in order
         d.x("""INSERT INTO jam_rooms(code,host_user_id,control,queue,next_qid,queue_index,position_ms,server_ts,is_playing,version,
-               created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (code, uid, "host", jdump(queue), len(queue) + 1, idx, pos, t, int(bool(st["playing"] and queue)), 1, t, t))
+               created_at,updated_at,shuffle) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (code, uid, "host", jdump(queue), len(queue) + 1, idx, pos, t, int(bool(st["playing"] and queue)), 1, t, t,
+             shuffle.as_int(shuffle.mode_of(st))))
         d.x("INSERT INTO jam_members(user_id,code,joined_at) VALUES (?,?,?)", (uid, code, t))
     room = load_room(gs, code)
     apply_to_member(gs, uid, room, t, activate=device_id)
@@ -434,6 +441,7 @@ def _apply(gs, room, uid, cmd, a, t):
     if cmd == "prev":
         if live_pos(gs, room, t) > 3000 or room["idx"] == 0:
             room["pos"], room["ts"] = 0, t
+            room["sought"] = True
         else:
             _goto(room, room["idx"] - 1, t, room["playing"])
         return
@@ -442,6 +450,7 @@ def _apply(gs, room, uid, cmd, a, t):
         if pos is None or pos < 0:
             raise ApiError(422, "bad_value", "position_ms must be >= 0.")
         room["pos"], room["ts"] = pos, t
+        room["sought"] = True   # a jump someone chose: every member follows it, even a short one
         return
     if cmd == "queue_add":
         ids = ps._visible_ids(gs, uid, a.get("track_ids") or [], False)
@@ -450,6 +459,8 @@ def _apply(gs, room, uid, cmd, a, t):
         if len(q) + len(ids) > MAX_QUEUE:
             raise ApiError(422, "queue_full", "The Jam's queue is full.")
         items = [_item(room, i, uid) for i in ids]
+        for it in items:
+            it["source"] = "queue"
         if not q:
             q.extend(items)
             room["idx"], room["pos"], room["ts"] = 0, 0, t
@@ -488,6 +499,11 @@ def _apply(gs, room, uid, cmd, a, t):
         return
     if cmd == "queue_clear":
         cur = q[room["idx"]] if 0 <= room["idx"] < len(q) else None
+        if a.get("added_only"):
+            # only the songs people added after this one; the list carries on
+            idx = room["idx"]
+            room["queue"] = q[:idx + 1] + [it for it in q[idx + 1:] if it.get("source") != "queue"]
+            return
         room["queue"] = [cur] if cur else []
         room["idx"] = 0
         return
@@ -503,6 +519,9 @@ def _report(gs, user, sender_id, code, mine, a, t):
         return ps.state_out(gs, uid, mine, t, admin)
     cur = room["queue"][room["idx"]] if 0 <= room["idx"] < len(room["queue"]) else None
     tid = core.to_int(a.get("track_id"))
+    qid = core.to_int(a.get("qid"))
+    if qid is not None and cur and cur.get("qid") != qid:
+        tid = -1   # about another play of a song queued twice: never moves the Jam on, only puts this device back in step
     if a.get("ended"):
         moved = False
         if cur and (tid is None or tid == cur["track_id"]):
