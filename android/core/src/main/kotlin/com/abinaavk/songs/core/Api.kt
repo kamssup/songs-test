@@ -395,12 +395,14 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     /** [trackId] and [qid] name the song and queue entry the position is about, so a late heartbeat can't move the next song;
      *  [controlId] is the last seek, pause or resume this phone has seen, so a late heartbeat can't undo a newer one. */
     suspend fun heartbeat(deviceId: String, positionMs: Long?, playing: Boolean?, trackId: Long? = null, qid: JsonPrimitive? = null,
-                          controlId: Long? = null) = send("POST", "api/devices/${encPath(deviceId)}/heartbeat", buildJsonObject {
+                          controlId: Long? = null, rs: String? = null, seq: Long? = null) = send("POST", "api/devices/${encPath(deviceId)}/heartbeat", buildJsonObject {
         if (positionMs != null) put("position_ms", positionMs)
         if (playing != null) put("playing", playing)
         if (trackId != null) put("track_id", trackId)
         if (qid != null) put("qid", qid)
         if (controlId != null) put("control_id", controlId)
+        // numbered within this app start, so a heartbeat delivered after a newer one can't move the position back
+        if (rs != null && seq != null) { put("rs", rs); put("seq", seq) }
     })
     suspend fun renameDevice(deviceId: String, name: String) = send("PATCH", "api/devices/${encPath(deviceId)}", buildJsonObject { put("name", name) })
     suspend fun playerState() = call("GET", "api/player/state", PlayerState.serializer())

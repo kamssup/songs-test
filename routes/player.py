@@ -34,7 +34,7 @@ def heartbeat(did):
     return jsonify(ps.heartbeat(core.gs(), g.user["id"], did, core.to_int(b.get("position_ms")),
                                 b.get("playing") if "playing" in b else None,
                                 core.to_int(b.get("track_id")), core.to_int(b.get("qid")),
-                                core.to_int(b.get("control_id"))))
+                                core.to_int(b.get("control_id")), b.get("rs"), core.to_int(b.get("seq"))))
 
 
 @bp.patch("/api/devices/<did>")

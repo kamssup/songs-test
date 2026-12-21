@@ -24,11 +24,28 @@ export function startBackToClose(win = window) {
   const wide = () => !!(win.matchMedia && win.matchMedia(WIDE).matches);
   const isGuard = (st) => !!(st && st.songsGuard);
   const anyOpen = () => !!topOverlay(uiStore.get(), wide());
-  const pushGuard = () => { try { win.history.pushState({ ...(win.history.state || {}), songsGuard: true }, '', win.location.href); } catch { /* ignore */ } };
+  const H = win.history;
+  const origPush = H.pushState.bind(H);
+  const origReplace = H.replaceState.bind(H);
+  const pushGuard = () => { try { origPush({ ...(H.state || {}), songsGuard: true }, '', win.location.href); } catch { /* ignore */ } };
   let closingByBack = false;
   let selfBack = false;   // a Back we started ourselves (taking our entry off), not one the person pressed
+  let cleanup = null;     // the timer that takes our entry off after a layer closed with a button
+  let navs = 0;           // page changes made by the app (router pushes, redirects)
+  let navsAtBack = 0;
   let wasOpen = anyOpen();
   if (wasOpen) pushGuard();
+
+  // A page change wins over taking our entry off: going Back then would undo it (Log out staying on Home, a move to
+  // Library cut short). So the app's own pushes and redirects, and the page unloading, cancel a pending clean-up.
+  const cancelCleanup = () => { clearTimeout(cleanup); cleanup = null; };
+  const sameAddress = (url) => { try { return url == null || new URL(String(url), win.location.href).href === win.location.href; } catch { return true; } };
+  H.pushState = function pushState(...args) { navs += 1; cancelCleanup(); return origPush(...args); };
+  H.replaceState = function replaceState(...args) {
+    if (!sameAddress(args[2])) { navs += 1; cancelCleanup(); }
+    return origReplace(...args);
+  };
+  win.addEventListener('beforeunload', cancelCleanup);
 
   uiStore.subscribe(() => {
     const open = anyOpen();
@@ -36,7 +53,11 @@ export function startBackToClose(win = window) {
     if (!open && wasOpen && !closingByBack) {
       // Closed with a button: take our entry back off, unless the close came with a move to another page.
       const href = win.location.href;
-      setTimeout(() => { if (!anyOpen() && isGuard(win.history.state) && win.location.href === href) { selfBack = true; win.history.back(); } }, 50);
+      cancelCleanup();
+      cleanup = setTimeout(() => {
+        cleanup = null;
+        if (!anyOpen() && isGuard(H.state) && win.location.href === href) { selfBack = true; navsAtBack = navs; H.back(); }
+      }, 50);
     }
     wasOpen = open;
   });
@@ -46,6 +67,11 @@ export function startBackToClose(win = window) {
       // Our own Back arrives after a moment; something opened meanwhile (the player tapped right after a menu
       // closed) must stay open, with its entry back on top.
       selfBack = false;
+      if (navs !== navsAtBack) {
+        // the app moved to another page while our Back was on its way, and the Back took it away again: go forward
+        H.forward();
+        return;
+      }
       if (anyOpen() && !isGuard(win.history.state)) pushGuard();
       wasOpen = anyOpen();
       return;

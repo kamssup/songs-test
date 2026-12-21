@@ -17,10 +17,13 @@ function fakeWindow() {
     matchMedia: () => ({ matches: false }),
     history: {
       get state() { return entries[i].state; },
-      pushState(st, _t, href) { entries.splice(i + 1); entries.push({ state: st, href }); i += 1; },
+      pushState(st, _t, href) { entries.splice(i + 1); entries.push({ state: st, href: href ?? entries[i].href }); i += 1; },
+      replaceState(st, _t, href) { entries[i] = { state: st, href: href ?? entries[i].href }; },
       back() { if (i > 0) { i -= 1; (listeners.popstate || []).forEach((f) => f()); } },
+      forward() { if (i < entries.length - 1) { i += 1; (listeners.popstate || []).forEach((f) => f()); } },
     },
     addEventListener(t, f) { (listeners[t] ||= []).push(f); },
+    fire(t) { (listeners[t] || []).forEach((f) => f()); },
     get depth() { return entries.length; }, get index() { return i; },
     go(href) { entries.splice(i + 1); entries.push({ state: { key: 'b' }, href }); i += 1; },
   };
@@ -75,6 +78,53 @@ describe('Back closes the top layer', () => {
     expect(store.get().npOpen).toBe(true);
     expect(w.history.state.songsGuard).toBe(true);           // and Back still closes it
     store.set({ npOpen: false });
+    vi.useRealTimers();
+  });
+
+  it('a page change right after a menu closes is not undone (Log out, then the sign-in page)', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const fresh = await import('./backclose');
+    const w = fakeWindow();
+    fresh.startBackToClose(w);
+    store.set({ menu: { items: [] } });
+    store.set({ menu: null });                               // the menu closes as its item is picked...
+    w.history.pushState({ key: 'login' }, '', 'https://x/login');   // ...and the app moves on before 50 ms
+    vi.advanceTimersByTime(100);
+    expect(w.location.href).toBe('https://x/login');
+    vi.useRealTimers();
+  });
+
+  it('a page change made while our own Back is on its way is put back', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const fresh = await import('./backclose');
+    const w = fakeWindow();
+    const queued = [];
+    const syncBack = w.history.back;
+    w.history.back = () => { queued.push(syncBack); };
+    fresh.startBackToClose(w);
+    store.set({ menu: { items: [] } });
+    store.set({ menu: null });
+    vi.advanceTimersByTime(100);                             // our Back is sent
+    w.history.pushState({ key: 'login' }, '', 'https://x/login');   // the app moves on (Log out answered)
+    queued.shift()();                                        // our Back arrives and takes the page away...
+    expect(w.location.href).toBe('https://x/login');         // ...and is undone
+    vi.useRealTimers();
+  });
+
+  it('leaving the page cancels the clean-up (a typed address, a full reload)', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const fresh = await import('./backclose');
+    const w = fakeWindow();
+    fresh.startBackToClose(w);
+    store.set({ menu: { items: [] } });
+    const at = w.index;
+    store.set({ menu: null });
+    w.fire('beforeunload');
+    vi.advanceTimersByTime(100);
+    expect(w.index).toBe(at);                                // no Back was sent
     vi.useRealTimers();
   });
 });

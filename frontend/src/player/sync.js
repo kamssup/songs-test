@@ -81,6 +81,11 @@ function patchState(p) {
 // ---------------------------------------------------------------- state application
 let lastVersion = -1;
 let lastAdvance = { at: 0, prevId: null };
+// Heartbeats and progress reports are numbered within this page load (rs), so the server can drop one that arrives
+// after a newer one (a 5 s report after a 15 s one) instead of moving the position back.
+const reportSession = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+let reportSeq = 0;
+export function stampReport(body) { body.rs = reportSession; body.seq = ++reportSeq; return body; }
 export function applyState(raw, { local = false } = {}) {
   if (!raw) return;
   const s = raw.state || raw;
@@ -761,6 +766,13 @@ function wireEngine() {
 }
 let lastTrackLogged = null;
 
+/** After a song-ended report: whether the server stayed elsewhere instead of moving to the entry the device started. */
+export function advanceRefused(body, response) {
+  const st = response?.state || response;
+  const cur = st?.queue?.[st.queue_index];
+  return !!cur && cur.qid !== body.next_qid;
+}
+
 /** The report that tells the server a song ended and which queue entry the device moved to. */
 export function advanceReport(finished, info) {
   const r = { track_id: finished ? finished.id : info.track.id, position_ms: 0, is_playing: true, ended: true,
@@ -800,7 +812,17 @@ export function reportNow(extra = {}) {
   // Name the queue entry too, so a late report about one play of a song queued twice can't move the other play.
   const cur = ps().state?.queue?.[ps().state?.queue_index];
   if (body.qid == null && cur && cur.track?.id === body.track_id && cur.qid != null) body.qid = cur.qid;
-  post('/api/player/command', body).then((r) => { if (generation === sessionGeneration && r && (r.queue || r.state)) applyState(r); }).catch(() => {});
+  stampReport(body);
+  post('/api/player/command', body).then((r) => {
+    if (generation !== sessionGeneration || !r || !(r.queue || r.state)) return;
+    if (body.ended && body.next_qid != null && advanceRefused(body, r)) {
+      // The server didn't follow this song's end (a pause, seek or skip from another device came first): drop the
+      // "server hasn't caught up yet" guards so the state below puts this device back on the server's song.
+      lastAdvance = { at: 0, prevId: null };
+      eng.advancedAt = 0;
+    }
+    applyState(r);
+  }).catch(() => {});
 }
 
 export function setSleep(kind) {
@@ -847,6 +869,7 @@ function startTimers() {
         if (cur && cur.track?.id === beat.track_id && cur.qid != null) beat.qid = cur.qid;
         const ctl = ps().state?.control_id;
         if (ctl != null) beat.control_id = ctl;
+        stampReport(beat);
       }
       await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
     } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
