@@ -1,8 +1,8 @@
 {
-  "version_code": 13,
-  "version_name": "1.7.3",
+  "version_code": 14,
+  "version_name": "1.7.4",
   "min_version_code": 1,
-  "sha256": "5742c661befc7af8c10cdcd56f9d2ccc9b3cd4ae1d73a39817b2bbcd8da7e2f5",
-  "size": 3097262,
-  "notes": "\u2022 Fixes from a careful check of 1.7.2.\n\u2022 A song with a damaged file on the server plays from a good copy instead of failing.\n\u2022 In a Jam, a short skip forward or back reaches everyone, and Clear queue takes only the songs people added.\n\u2022 Turning the volume down or muting during a crossfade works at once.\n\u2022 Offline, songs you add play next, and turning shuffle off puts the list back in order.\n\u2022 Play on a filtered or sorted list plays the songs you see."
+  "sha256": "51fcf7016bc6d74088be0624c8c953966ff6a4721fc667463de69bfb68245262",
+  "size": 3113642,
+  "notes": "\u2022 Fixes from a careful check of 1.7.3.\n\u2022 Contribute music is gone for listeners. Only admins add songs.\n\u2022 Coming back online keeps the songs you added, the list order, repeat and shuffle.\n\u2022 Removing a downloaded list after switching accounts never removes the other account's songs.\n\u2022 Seek and pause work while a song is still loading, and a late progress report never moves the next song.\n\u2022 In a Jam, added songs play in the order the queue shows.\n\u2022 Play on an artist page or mix that is sorted or searched plays the songs you see, and Play on a big list sends all 500 songs."
 }
