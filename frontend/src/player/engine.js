@@ -88,11 +88,22 @@ export class AudioEngine {
   get other() { return this.els[1 - this.ci]; }
   _set(p) { Object.assign(this.status, p); this.h.onStatus?.(this.status); }
 
-  configure(s) { this.settings = { ...this.settings, ...s }; this._applyVolume(); }
+  configure(s) {
+    const quality = this.settings.quality;
+    this.settings = { ...this.settings, ...s };
+    // the next song was prepared at the old quality: prepare it again at the new one (the playing song carries on)
+    if (s.quality && s.quality !== quality && !this.fading && this.nextTrack) {
+      this.nextLoadToken++;
+      this.nextTrack = null; this.nextReady = false;
+      this._cancelGap();
+      this._clear(this.other);
+    }
+    this._applyVolume();
+  }
   setVolume(v01) { this.vol = Math.max(0, Math.min(1, v01)); this._applyVolume(); }
   _gain(track) { return normGain(track, { enabled: this.settings.normalize }); }
   _applyVolume() {
-    if (this.fading) return;
+    if (this.fading) { this._fadeStep(); return; }   // both songs of a crossfade follow the volume (and mute) at once
     const v = this.vol * this._gain(this.track) * sleepFade(this.sleep);
     this.el.volume = Math.max(0, Math.min(1, v));
   }
@@ -186,7 +197,14 @@ export class AudioEngine {
   seek(ms) {
     if (!this.track) return;
     this._cancelGap(); // a seek back from the last moment of a song must not let the queued jump to the next song fire
-    try { this.el.currentTime = Math.max(0, ms / 1000); } catch { /* ignore */ }
+    const el = this.el;
+    // A seek before the file's length is known replaces the position the song was loaded at: the newest one wins.
+    if (this._metaHandler && this._metaHandler.el === el) {
+      el.removeEventListener('loadedmetadata', this._metaHandler.fn);
+      this._metaHandler = null;
+      if (!(el.readyState >= 1)) this._seekOnMeta(el, Math.max(0, ms / 1000), this.loadToken);
+    }
+    try { el.currentTime = Math.max(0, ms / 1000); } catch { /* ignore */ }
   }
   _setSrc(el, src) {
     this._internalPause = true; // a new address stops the old one: that is not a pause the person made
@@ -211,7 +229,12 @@ export class AudioEngine {
   }
   setRate(r) { this.el.playbackRate = r; }
 
-  setSleep(kind) { this.sleep = makeSleep(kind); this._applyVolume(); return this.sleep; }
+  setSleep(kind) {
+    this.sleep = makeSleep(kind);
+    if (this.sleep && this.sleep.kind === 'end') this._cancelGap();   // the jump to the next song queued at the very end
+    this._applyVolume();
+    return this.sleep;
+  }
 
   // ---- next-track preparation
   async _preload() {
@@ -255,6 +278,7 @@ export class AudioEngine {
           this.gapTimer = null;
           // still playing and still at the end (a pause or seek in between cancels the jump)
           const left = this.getDuration() - this.getPosition();
+          if (this.sleep && this.sleep.kind === 'end') return;   // sleep after this song: it ends, nothing follows
           if (this.nextReady && !this.fading && this.track && !this.el.paused && left < 1000) this._swap(0);
         }, Math.max(0, dur - pos - 30));
       }
@@ -280,10 +304,10 @@ export class AudioEngine {
     this.attempt = 0;
     this.advancedAt = Date.now();
     const target = this.vol * this._gain(info.track) * sleepFade(this.sleep);
-    const oldVol = old.volume;
     if (fadeMs > 0) {
       nx.volume = 0;
-      this.fading = { t0: performance.now(), ms: fadeMs, old, nx, target, oldVol };
+      // the gains, not fixed volumes: each step uses the volume as it is then, so turning it down or muting mid-fade works
+      this.fading = { t0: performance.now(), ms: fadeMs, old, nx, oldGain: this._gain(from), nxGain: this._gain(info.track) };
       this._fadeTimer = setInterval(() => this._fadeStep(), 40);
     } else {
       nx.volume = Math.max(0, Math.min(1, target));
@@ -297,10 +321,11 @@ export class AudioEngine {
   _fadeStep() {
     const f = this.fading;
     if (!f) return;
-    const p = (performance.now() - f.t0) / f.ms;
+    const p = Math.min(1, (performance.now() - f.t0) / f.ms);
     const g = fadeGains(p);
-    f.old.volume = Math.max(0, Math.min(1, f.oldVol * g.out));
-    f.nx.volume = Math.max(0, Math.min(1, f.target * g.in));
+    const v = this.vol * sleepFade(this.sleep);
+    f.old.volume = Math.max(0, Math.min(1, v * f.oldGain * g.out));
+    f.nx.volume = Math.max(0, Math.min(1, v * f.nxGain * g.in));
     if (p >= 1) this._stopFade(true);
   }
   _stopFade(complete = false) {
@@ -309,13 +334,14 @@ export class AudioEngine {
     this.fading = null;
     if (!f) return;
     this._clear(f.old);
-    if (!complete) f.nx.volume = Math.max(0, Math.min(1, f.target));
-    else f.nx.volume = Math.max(0, Math.min(1, f.target));
+    void complete;
+    f.nx.volume = Math.max(0, Math.min(1, this.vol * f.nxGain * sleepFade(this.sleep)));
   }
 
   async _advanceCold(info, from = this.track) {
     this.advancedAt = Date.now();
     await this.load(info.track, { autoplay: true });
+    if (this.track !== info.track) return;   // another song was chosen meanwhile: this move never happened
     this.h.onAdvance?.(info, { auto: true, from, played: this.lastPlayed });
   }
 

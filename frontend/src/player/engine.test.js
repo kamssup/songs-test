@@ -176,4 +176,65 @@ describe('probeSource', () => {
     expect(await probeSource('/api/tracks/1/stream', 4, async () => { throw new Error('offline'); })).toBe('network');
     expect(await probeSource('blob:abc', 4, res(200))).toBe('format');
   });
+
+  it('a seek before the song has loaded wins over the position it was loaded at', async () => {
+    const { eng } = setup();
+    await eng.load(T(1), { position: 60000 });
+    eng.el.readyState = 0;
+    eng.seek(90000);
+    eng.el.duration = 200; eng.el.readyState = 1;
+    eng.el.emit('loadedmetadata');
+    expect(eng.el.currentTime).toBe(90);
+  });
+
+  it('muting during a crossfade silences both songs at once', async () => {
+    const { eng } = setup();
+    eng.setVolume(0.8);
+    await playAt(eng, T(1), 190);
+    eng.other.attrs.src = 'next'; eng.nextTrack = T(2); eng.nextReady = true;
+    eng._swap(500);
+    expect(eng.fading).toBeTruthy();
+    eng.setVolume(0);
+    expect(eng.els[0].volume).toBe(0);
+    expect(eng.els[1].volume).toBe(0);
+    clearInterval(eng._fadeTimer);
+  });
+
+  it('sleep after this song, chosen at the very end, stops the jump already queued', async () => {
+    vi.useFakeTimers();
+    const { eng, h } = setup();
+    await playAt(eng, T(1), 199.7);
+    eng.other.attrs.src = 'next'; eng.nextTrack = T(2); eng.nextReady = true;
+    eng._tick();
+    expect(eng.gapTimer).toBeTruthy();
+    eng.setSleep('end');
+    vi.advanceTimersByTime(2000);
+    expect(h.advances).toEqual([]);
+    expect(eng.track.id).toBe(1);
+  });
+
+  it('a new quality is used from the next song: the one prepared at the old quality is prepared again', async () => {
+    const { eng } = setup();
+    eng.settings.quality = 'high';
+    await playAt(eng, T(1), 150);
+    eng.other.attrs.src = '/stream/2?quality=high'; eng.nextTrack = T(2); eng.nextReady = true;
+    eng.configure({ quality: 'low' });
+    expect(eng.nextReady).toBe(false);
+    expect(eng.other.getAttribute('src')).toBe(null);
+  });
+
+  it('a song chosen while the next one was still loading wins, and the old move is not reported', async () => {
+    const { eng, h } = setup();
+    await playAt(eng, T(1), 150);
+    let finish;
+    const realSrc = eng._src.bind(eng);
+    eng._src = (t) => (t.id === 2 ? new Promise((r) => { finish = () => r('/s/2'); }) : realSrc(t));
+    const cold = eng._advanceCold({ track: T(2), index: 1, qid: 101 }, T(1));
+    await flush();
+    await eng.load(T(3));
+    finish();
+    await cold;
+    expect(eng.track.id).toBe(3);
+    expect(h.advances).toEqual([]);
+  });
 });
