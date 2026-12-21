@@ -1,4 +1,4 @@
-"""Chunked uploads for every signed-in user (/api/uploads*), chunk streaming, and the memory guards
+"""Chunked uploads for admins (/api/uploads*), chunk streaming, and the memory guards
 (transcode lock map, reduced JPEG decode)."""
 import io
 import shutil
@@ -48,76 +48,51 @@ def test_requires_login(client):
     assert client.post("/api/uploads", json={"filename": "a.mp3", "size": 5}).status_code == 401
 
 
-def test_limits(user_client):
-    j = user_client.get("/api/uploads/limits").get_json()
+def test_limits(admin_client):
+    j = admin_client.get("/api/uploads/limits").get_json()
     assert j["max_upload_mb"] > 0 and j["chunk_size"] > 0 and ".mp3" in j["extensions"] and ".exe" not in j["extensions"]
-    assert j["contributions"] is True
+    assert "contributions" not in j
 
 
-@needs_ffmpeg
-def test_contributor_chunked_end_to_end(app, user_client, admin_client, audio):
-    up = send(user_client, audio)
-    assert user_client.get(f"/api/uploads/{up}").get_json()["received"] == len(audio)
-    r = user_client.post(f"/api/contribute/uploads/{up}/complete", json={"title": "Chunky", "artist": "Me", "rights": RIGHTS})
-    assert r.status_code == 201, r.get_data(as_text=True)
-    j = r.get_json()
-    assert user_client.get(f"/api/uploads/{up}").status_code == 404              # consumed
-    app.extensions["gs"].jobs.run_all()
-    job = user_client.get(f"/api/jobs/{j['job_id']}").get_json()
-    assert job["state"] == "done" and job["submission"]["status"] == "pending"
-    pending = admin_client.get("/api/admin/submissions?status=pending").get_json()
-    assert pending["total"] == 1 and pending["items"][0]["track"]["title"] == "Chunky"
-    assert user_client.get(f"/api/tracks/{job['track_id']}").status_code == 404   # still under review
-    assert list((app.extensions["gs"].cfg.data / "uploads").iterdir()) == []
-
-
-@needs_ffmpeg
-def test_contributor_complete_checks(app, user_client, audio):
-    up = send(user_client, audio[: len(audio) // 2] + b"", chunk=1 << 20)
-    # declared size is the half; make a second upload that is NOT complete
-    r = user_client.post("/api/uploads", json={"filename": "b.mp3", "size": len(audio)}).get_json()
-    inc = user_client.post(f"/api/contribute/uploads/{r['upload_id']}/complete", json={"title": "x", "rights": RIGHTS})
-    assert inc.status_code == 409 and inc.get_json()["error"] == "incomplete"
-    no_rights = user_client.post(f"/api/contribute/uploads/{up}/complete", json={"title": "x"})
-    assert no_rights.status_code == 422 and no_rights.get_json()["error"] == "rights_required"
-    assert user_client.get(f"/api/uploads/{up}").status_code == 200              # a refused complete keeps the upload
-
-
-def test_uploads_are_private(user_client, other_client):
-    up = user_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10}).get_json()["upload_id"]
-    assert other_client.get(f"/api/uploads/{up}").status_code == 404
-    assert other_client.put(f"/api/uploads/{up}?offset=0", data=b"x").status_code == 404
-    assert other_client.post(f"/api/contribute/uploads/{up}/complete", json={"rights": RIGHTS}).status_code == 404
-    assert user_client.delete(f"/api/uploads/{up}").status_code == 200
-
-
-def test_validation_and_caps(app, user_client, admin_client, monkeypatch):
-    assert user_client.post("/api/uploads", json={"filename": "evil.exe", "size": 10}).status_code == 415
-    assert user_client.post("/api/uploads", json={"filename": "a.mp3", "size": 0}).status_code == 422
-    monkeypatch.setattr("routes.uploads.MAX_OPEN_USER", 2)
-    for _ in range(2):
-        assert user_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10}).status_code == 201
+def test_listeners_can_no_longer_upload_or_contribute(app, user_client, admin_client):
+    # contributing music was taken off the listener side in 1.7.4, even where an old setting still allows it
+    import core
+    core.set_setting(app.extensions["gs"].db, "allow_contribute", True)
     r = user_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10})
-    assert r.status_code == 429 and r.get_json()["error"] == "too_many_uploads"
-    assert admin_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10}).status_code == 201  # admins not capped
-    admin_client.put("/api/admin/settings", json={"allow_contribute": False})
-    r = user_client.post("/api/uploads", json={"filename": "b.mp3", "size": 10})
-    assert r.status_code == 403 and r.get_json()["error"] == "contributions_closed"
+    assert r.status_code == 403 and r.get_json()["error"] == "forbidden"
+    up = admin_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10}).get_json()["upload_id"]
+    assert user_client.post(f"/api/contribute/uploads/{up}/complete", json={"rights": RIGHTS}).status_code == 404
+    assert user_client.post("/api/contribute", data={}).status_code == 404
+    assert user_client.get("/api/contribute/mine").status_code == 404
+    assert "allow_contribute" not in admin_client.get("/api/admin/settings").get_json()
 
 
-def test_chunk_streaming_limits(app, user_client, monkeypatch):
+def test_uploads_are_private(admin_client, user_client):
+    up = admin_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10}).get_json()["upload_id"]
+    assert user_client.get(f"/api/uploads/{up}").status_code == 404
+    assert user_client.put(f"/api/uploads/{up}?offset=0", data=b"x").status_code == 404
+    assert admin_client.delete(f"/api/uploads/{up}").status_code == 200
+
+
+def test_validation(admin_client):
+    assert admin_client.post("/api/uploads", json={"filename": "evil.exe", "size": 10}).status_code == 415
+    assert admin_client.post("/api/uploads", json={"filename": "a.mp3", "size": 0}).status_code == 422
+    assert admin_client.post("/api/uploads", json={"filename": "a.mp3", "size": 10}).status_code == 201
+
+
+def test_chunk_streaming_limits(app, admin_client, monkeypatch):
     data = b"0123456789" * 100
-    up = user_client.post("/api/uploads", json={"filename": "a.mp3", "size": len(data)}).get_json()["upload_id"]
-    assert user_client.put(f"/api/uploads/{up}?offset=0", data=data[:300]).get_json()["received"] == 300
+    up = admin_client.post("/api/uploads", json={"filename": "a.mp3", "size": len(data)}).get_json()["upload_id"]
+    assert admin_client.put(f"/api/uploads/{up}?offset=0", data=data[:300]).get_json()["received"] == 300
     # past the declared size
-    r = user_client.put(f"/api/uploads/{up}?offset=300", data=data[300:] + b"extra")
+    r = admin_client.put(f"/api/uploads/{up}?offset=300", data=data[300:] + b"extra")
     assert r.status_code == 413
     # oversized chunk with no Content-Length (chunked transfer): rejected while streaming, partial bytes dropped
     monkeypatch.setattr("routes.uploads.MAX_CHUNK", 200)
     monkeypatch.setattr("routes.uploads.COPY_BUF", 64)
     from werkzeug.test import EnvironBuilder
     from werkzeug.test import run_wsgi_app
-    cookie = user_client.get_cookie("gs_session").value
+    cookie = admin_client.get_cookie("gs_session").value
     env = EnvironBuilder(path=f"/api/uploads/{up}", method="PUT", query_string={"offset": 300},
                          input_stream=io.BytesIO(data[300:800]),
                          headers={"X-Request": "GaiaSongs", "Cookie": f"gs_session={cookie}"}).get_environ()
@@ -127,8 +102,8 @@ def test_chunk_streaming_limits(app, user_client, monkeypatch):
     assert status.startswith("413")
     path = app.extensions["gs"].cfg.data / "uploads" / f"{up}.part"
     assert path.stat().st_size == 300
-    assert user_client.get(f"/api/uploads/{up}").get_json()["received"] == 300
-    assert user_client.put(f"/api/uploads/{up}?offset=300", data=data[300:500]).get_json()["received"] == 500
+    assert admin_client.get(f"/api/uploads/{up}").get_json()["received"] == 300
+    assert admin_client.put(f"/api/uploads/{up}?offset=300", data=data[300:500]).get_json()["received"] == 500
     assert path.read_bytes() == data[:500]
 
 

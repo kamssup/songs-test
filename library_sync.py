@@ -28,7 +28,7 @@ _RULES = [
     (re.compile(r"^/api/me(/avatar|/navidrome(/.*)?)?$"), "profile"),
 ]
 # Changes to the catalogue, which every listener sees.
-_CATALOG = re.compile(r"^/api/(admin/(tracks|albums|artists|uploads|genres|lyrics)(/.*)?|v1/tracks(/.*)?|uploads/.*|contribute(/.*)?)$")
+_CATALOG = re.compile(r"^/api/(admin/(tracks|albums|artists|uploads|genres|lyrics)(/.*)?|v1/tracks(/.*)?|uploads/.*)$")
 
 
 def event_for(method: str, path: str) -> tuple[str, dict] | None:
