@@ -715,7 +715,13 @@ private fun QueueItemRow(app: AppUi, q: QueueEntry, at: Int, idx: Int, control: 
                         detectVerticalDragGestures(
                             onDragEnd = {
                                 val steps = (dragY / rowPx).roundToInt()
-                                if (steps != 0) sync.moveInQueue(q.qid, maxOf(idx + 1, at + steps))
+                                // a song moves within its own part (added songs, or the list), so the queue shown and
+                                // the order that plays always agree
+                                val all = app.graph.player.ui.value.state?.queue.orEmpty()
+                                fun part(e: QueueEntry) = if (e.source == "queue") "queue" else if (e.source == "autoplay") "autoplay" else "list"
+                                val mine = all.indices.filter { it > idx && part(all[it]) == part(q) }
+                                val p0 = mine.indexOf(at)
+                                if (steps != 0 && p0 >= 0) sync.moveInQueue(q.qid, mine[(p0 + steps).coerceIn(0, mine.size - 1)])
                                 dragY = 0f
                             },
                             onDragCancel = { dragY = 0f },

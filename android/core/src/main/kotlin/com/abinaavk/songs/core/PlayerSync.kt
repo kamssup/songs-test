@@ -548,14 +548,14 @@ class PlayerSync(
         // (still showing the song that ended) used to arrive late and send the phone back to that song.
         pendingId = to.track.id
         pendingAt = clock()
-        val body = buildJsonObject {
+        val body = withQid(buildJsonObject {
             put("track_id", prev?.id ?: to.track.id)
             put("position_ms", 0)
             put("is_playing", true)
             put("ended", true)
             put("next_qid", qidValue(to.qid))
             put("queue_index", to.index)
-        }
+        })
         val id = ps.deviceId ?: return
         val gen = generation
         scope.launch {
@@ -629,6 +629,16 @@ class PlayerSync(
         scope.launch { runCatching { api.history(track.id, max(0, ms), completed) } }
     }
 
+    /** Names the queue entry a report is about, so a late report about one play of a song queued twice can't move the other. */
+    private fun withQid(body: JsonObject): JsonObject {
+        if (body.containsKey("qid")) return body
+        val s = ps.state ?: return body
+        val cur = s.queue.getOrNull(s.queue_index) ?: return body
+        val tid = body["track_id"]?.let { (it as? JsonPrimitive)?.content?.toLongOrNull() } ?: return body
+        if (cur.track.id != tid || cur.qid.isEmpty()) return body
+        return JsonObject(body + ("qid" to qidValue(cur.qid)))
+    }
+
     private fun reportBody(trackId: Long, pos: Long, playing: Boolean, ended: Boolean = false) = buildJsonObject {
         put("track_id", trackId); put("position_ms", pos); put("is_playing", playing)
         if (ended) put("ended", true)
@@ -643,7 +653,7 @@ class PlayerSync(
             put("position_ms", engine.position()); put("is_playing", engine.playing)
             if (t != null) put("track_id", t.id)
         }
-        val body = JsonObject(base + (extra ?: JsonObject(emptyMap())))
+        val body = withQid(JsonObject(base + (extra ?: JsonObject(emptyMap()))))
         scope.launch {
             runCatching { api.command(id, "report", body) }.getOrNull()?.let { if (gen == generation) applyState(it) }
         }
@@ -991,7 +1001,8 @@ class PlayerSync(
     // ------------------------------------------------------------------ offline (local) playback
     private fun remember(list: List<Track>) { for (t in list) if (t.id != 0L) known[t.id] = t }
     private fun playable(t: Track?): Boolean = t != null && (offline.isDownloaded(t.id) || engine.track?.id == t.id)
-    private fun entry(t: Track) = QueueEntry("local-${clock().toString(36)}-${localSeq++}", t, "local")
+    // source: "context" for the list's songs, "queue" for songs added to the queue (the same words the server uses)
+    private fun entry(t: Track, source: String = "context", o: Int? = null) = QueueEntry("local-${clock().toString(36)}-${localSeq++}", t, source, o)
 
     private fun emptyState(me: String) = PlayerState(active_device_id = me, server_ts = nowServerSec(), volume = 70)
 
@@ -1108,13 +1119,13 @@ class PlayerSync(
                 var i = keep.indexOfFirst { it.index >= picked }
                 val gone = i < 0 || keep[i].index != picked
                 if (i < 0) i = keep.size - 1
+                val order = list.mapIndexed { k, t -> entry(t, "context", k) }
                 if (a.shuffle) {
                     val first = if (a.index != null) i else list.indices.random()
-                    val rest = list.filterIndexed { k, _ -> k != first }.shuffled()
-                    val mixed = listOf(list[first]) + rest
-                    setLocal { it.copy(queue = mixed.map(::entry), queue_index = 0, track = mixed[0], position_ms = 0, is_playing = true, shuffle = true, context = a.context) }
+                    val mixed = listOf(order[first]) + order.filterIndexed { k, _ -> k != first }.shuffled()
+                    setLocal { it.copy(queue = mixed, queue_index = 0, track = mixed[0].track, position_ms = 0, is_playing = true, shuffle = true, shuffle_mode = "on", context = a.context) }
                 } else {
-                    setLocal { it.copy(queue = list.map(::entry), queue_index = i, track = list[i], position_ms = if (gone) 0 else a.positionMs ?: 0, is_playing = true, context = a.context) }
+                    setLocal { it.copy(queue = order, queue_index = i, track = list[i], position_ms = if (gone) 0 else a.positionMs ?: 0, is_playing = true, context = a.context) }
                 }
             }
             "pause" -> setLocal { it.copy(is_playing = false, position_ms = pos()) }
@@ -1131,16 +1142,29 @@ class PlayerSync(
             "shuffle" -> {
                 // offline there are no suggestions, so Smart Shuffle shuffles the downloaded songs
                 val mode = a.mode ?: if (a.value == 1) "on" else "off"
-                if (mode != "off" && !s.shuffle && q.size > 2) {
-                    val tail = q.subList(idx + 1, q.size).shuffled()
-                    setLocal { it.copy(shuffle = true, shuffle_mode = mode, queue = q.subList(0, idx + 1) + tail) }
+                val was = s.shuffleMode != "off"
+                val head = q.take(idx + 1)
+                val tail = q.drop(idx + 1)
+                val added = tail.filter { it.source == "queue" }
+                val rest = tail.filter { it.source != "queue" }
+                if (mode != "off" && !was && q.size > 2) {
+                    // like the server: songs someone added stay next, in their order; the rest is mixed
+                    setLocal { it.copy(shuffle = true, shuffle_mode = mode, queue = head + added + rest.shuffled()) }
+                } else if (mode == "off" && was && q.size > 2) {
+                    // back to the list's own order from the playing song on
+                    val at = q.getOrNull(idx)?.o ?: -1
+                    val after = rest.filter { (it.o ?: 0) > at }.sortedBy { it.o ?: 0 }
+                    val before = rest.filter { (it.o ?: 0) <= at }.sortedBy { it.o ?: 0 }
+                    setLocal { it.copy(shuffle = false, shuffle_mode = "off", queue = head + added + after + before) }
                 } else setLocal { it.copy(shuffle = mode != "off", shuffle_mode = mode) }
             }
             "repeat" -> setLocal { it.copy(repeat = a.repeat ?: "off") }
             "queue_add" -> {
-                val add = a.trackIds.mapNotNull { known[it] }.filter { playable(it) }.map(::entry)
+                val add = a.trackIds.mapNotNull { known[it] }.filter { playable(it) }.map { entry(it, "queue") }
                 if (add.isEmpty()) { say("Only songs saved on this phone can be queued while offline."); return null }
-                val at = if (a.next) idx + 1 else q.size
+                // like the server: after the playing song and songs added earlier, before the rest of the list
+                var at = idx + 1
+                if (!a.next) while (at < q.size && q[at].source == "queue") at++
                 setLocal { it.copy(queue = q.subList(0, at.coerceIn(0, q.size)) + add + q.subList(at.coerceIn(0, q.size), q.size)) }
             }
             "queue_remove" -> {

@@ -283,6 +283,8 @@ data class QueueEntry(
     @Serializable(with = FlexibleStringSerializer::class) val qid: String = "",
     val track: Track = Track(),
     val source: String? = null,
+    /** The song's place in the list it came from (offline queues), so shuffle off can put the list back in order. */
+    val o: Int? = null,
 )
 
 @Serializable
