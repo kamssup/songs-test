@@ -387,7 +387,7 @@ class ExoEngine(
         val entry = mediaItem?.localConfiguration?.tag as? Entry ?: return
         val from = track
         val committed = events?.commit()
-        val to = if (committed != null && committed.qid == entry.qid) committed else Upcoming(entry.track, committed?.index ?: -1, entry.qid ?: "")
+        val to = if (committed != null && committed.qid == entry.qid) committed else Upcoming(entry.track, committed?.index ?: -1, entry.qid ?: "", committed?.fromQid)
         track = entry.track
         advancedAt = System.currentTimeMillis()
         networkRetries = 0

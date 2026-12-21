@@ -180,17 +180,3 @@ class ChunkedUploader(
 
     companion object { const val MAX_TRIES = 6 }
 }
-
-/** Builds the metadata a contribution needs ("I own or may share this"). */
-fun contributionMeta(title: String?, artist: String?, album: String?, licence: String, credit: String?, source: String?): JsonObject =
-    kotlinx.serialization.json.buildJsonObject {
-        if (!title.isNullOrBlank()) put("title", kotlinx.serialization.json.JsonPrimitive(title))
-        if (!artist.isNullOrBlank()) put("artist", kotlinx.serialization.json.JsonPrimitive(artist))
-        if (!album.isNullOrBlank()) put("album", kotlinx.serialization.json.JsonPrimitive(album))
-        put("rights", kotlinx.serialization.json.buildJsonObject {
-            put("confirmed", kotlinx.serialization.json.JsonPrimitive(true))
-            put("licence", kotlinx.serialization.json.JsonPrimitive(licence))
-            if (!credit.isNullOrBlank()) put("credit_text", kotlinx.serialization.json.JsonPrimitive(credit))
-            if (!source.isNullOrBlank()) put("source_url", kotlinx.serialization.json.JsonPrimitive(source))
-        })
-    }

@@ -392,9 +392,12 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     // ------------------------------------------------------------------ player and devices
     suspend fun registerDevice(id: String?, name: String, type: String) = call("POST", "api/devices/register", DeviceRegistration.serializer(),
         buildJsonObject { if (id != null) put("id", id); put("name", name); put("type", type) })
-    suspend fun heartbeat(deviceId: String, positionMs: Long?, playing: Boolean?) = send("POST", "api/devices/${encPath(deviceId)}/heartbeat", buildJsonObject {
+    /** [trackId] and [qid] name the song and queue entry the position is about, so a late heartbeat can't move the next song. */
+    suspend fun heartbeat(deviceId: String, positionMs: Long?, playing: Boolean?, trackId: Long? = null, qid: JsonPrimitive? = null) = send("POST", "api/devices/${encPath(deviceId)}/heartbeat", buildJsonObject {
         if (positionMs != null) put("position_ms", positionMs)
         if (playing != null) put("playing", playing)
+        if (trackId != null) put("track_id", trackId)
+        if (qid != null) put("qid", qid)
     })
     suspend fun renameDevice(deviceId: String, name: String) = send("PATCH", "api/devices/${encPath(deviceId)}", buildJsonObject { put("name", name) })
     suspend fun playerState() = call("GET", "api/player/state", PlayerState.serializer())
@@ -448,10 +451,7 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     }
     suspend fun cancelUpload(base: String, id: String) = send("DELETE", "$base/${encPath(id)}")
     suspend fun finishAdminUpload(id: String) = call("POST", "api/admin/uploads/${encPath(id)}/complete", UploadDone.serializer(), JsonObject(emptyMap()))
-    suspend fun finishContribution(id: String, meta: JsonObject) =
-        call("POST", "api/contribute/uploads/${encPath(id)}/complete", UploadDone.serializer(), meta)
     suspend fun job(id: Long) = call("GET", "api/jobs/$id", Job.serializer())
-    suspend fun mySubmissions() = call("GET", "api/contribute/mine", ListSerializer(Submission.serializer()))
 
     // ------------------------------------------------------------------ app updates
     suspend fun androidRelease(): AndroidRelease? = runCatching { call("GET", "api/app/android", AndroidRelease.serializer()) }

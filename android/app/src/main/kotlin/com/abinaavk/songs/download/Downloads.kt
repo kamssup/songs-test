@@ -106,12 +106,21 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
      */
     fun claimFor(userId: Long, trusted: Boolean = false): Claim {
         val owner = graph.prefs.get(KEY_OWNER)?.toLongOrNull()
-        graph.prefs.put(KEY_OWNER, userId.toString())
         if (owner == userId) return Claim.SAME
         // No owner recorded: downloads from before 1.7. They go to this account only when it is the one that was
         // signed in when the update first started ([trusted]); otherwise nobody can say whose they are.
         // The list in memory may not have loaded yet on a cold start, so ask the stored downloads themselves.
-        if (owner == null && (trusted || storedCount() == 0)) return Claim.SAME
+        // When they can't be read, whose they are stays unknown: this account doesn't take them, nothing starts,
+        // and a later start doesn't count as trusted until a check could read them.
+        val trust = trusted && graph.prefs.get(KEY_UNVERIFIED) == null
+        val stored = if (owner == null && !trust) storedCount() else null
+        if (owner == null && !trust && stored == null) {
+            graph.prefs.put(KEY_UNVERIFIED, "1")
+            return Claim.UNKNOWN
+        }
+        graph.prefs.put(KEY_UNVERIFIED, null)
+        graph.prefs.put(KEY_OWNER, userId.toString())
+        if (owner == null && (trust || stored == 0)) return Claim.SAME
         if (_songs.value.isEmpty()) refresh()
         generation++
         _auto.value = emptySet()
@@ -123,8 +132,9 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
         return if (had) Claim.OTHER_REMOVED else Claim.OTHER
     }
 
-    /** What [claimFor] found: the same account, or another account's downloads (removed, or there were none). */
-    enum class Claim { SAME, OTHER, OTHER_REMOVED }
+    /** What [claimFor] found: the same account, another account's downloads (removed, or there were none), or
+     *  UNKNOWN when the stored downloads couldn't be read yet (ask again later). */
+    enum class Claim { SAME, OTHER, OTHER_REMOVED, UNKNOWN }
 
     /** On sign-out: nothing downloads by itself until someone signs in again. The downloads stay for that account. */
     fun signedOut() {
@@ -220,8 +230,8 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     /** Playable with no connection: downloaded, or played whole lately and still kept. */
     override fun isDownloaded(trackId: Long): Boolean = _songs.value[trackId]?.done == true || trackId in _played.value
 
-    /** How many downloads the phone has stored, read from the downloads store (not the list in memory). */
-    private fun storedCount(): Int = runCatching { manager.downloadIndex.getDownloads().use { it.count } }.getOrDefault(0)
+    /** How many downloads the phone has stored, read from the downloads store (not the list in memory); null when it can't be read. */
+    private fun storedCount(): Int? = runCatching { manager.downloadIndex.getDownloads().use { it.count } }.getOrNull()
 
     fun refresh() {
         val out = HashMap<Long, SavedSong>()
@@ -323,6 +333,7 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
         private const val KEY_AUTO = "downloads.auto"
         private const val KEY_AUTO_PAUSED = "downloads.autoPaused"
         private const val KEY_OWNER = "downloads.owner"
+        private const val KEY_UNVERIFIED = "downloads.ownerUnverified"
         private val PLAYED_RE = Regex("/api/tracks/(\\d+)/stream")
         private fun qualityRank(q: String?) = when (q) { "low" -> 0; "normal" -> 1; "high", null -> 2; "original" -> 3; else -> 1 }
     }

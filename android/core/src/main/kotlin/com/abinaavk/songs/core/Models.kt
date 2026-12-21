@@ -363,7 +363,6 @@ data class UploadLimits(
     val chunk_size: Long = 5L * 1024 * 1024,
     val max_chunk: Long = 16L * 1024 * 1024,
     val extensions: List<String> = listOf(".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus"),
-    val contributions: Boolean = false,
 )
 
 @Serializable
@@ -384,16 +383,6 @@ data class Job(
     val progress: Double? = null,
     val error: String? = null,
     val track_id: Long? = null,
-)
-
-@Serializable
-data class Submission(
-    val id: Long = 0,
-    val title: String? = null,
-    val artist: String? = null,
-    val status: String = "",
-    val note: String? = null,
-    val created_at: Double = 0.0,
 )
 
 @Serializable
