@@ -83,10 +83,31 @@ class Config:
         # Navidrome and Downtify helpers (addons.py): on when serving, off in tests unless asked for
         self.addons = _bool(o.get("ADDONS"), self.background and not bool(o.get("TESTING", False)))
         self.testing = bool(o.get("TESTING", False))
+        # Where the database lives, when not in the data folder: a folder (gaia.db goes in it) or a .db file.
+        # DATABASE_LOC or GSONGS_DATABASE_LOC. Tests only take it from their own settings, never from the shell, so a
+        # test run on a server can't open the real database.
+        loc = o.get("DATABASE_LOC")
+        if loc is None and not self.testing:
+            loc = os.environ.get("GSONGS_DATABASE_LOC") or os.environ.get("DATABASE_LOC")
+        self.database_loc = Path(str(loc)).expanduser().resolve() if loc else None
 
     @property
     def db_path(self) -> Path:
-        return self.data / "gaia.db"
+        old = self.data / "gaia.db"
+        if not self.database_loc:
+            return old
+        loc = self.database_loc
+        new = loc if loc.suffix.lower() in (".db", ".sqlite", ".sqlite3") else loc / "gaia.db"
+        if not new.exists() and old.exists():
+            # DATABASE_LOC is set but the database hasn't been moved there yet: keep using the one in the data folder
+            # rather than starting an empty library. Move it with Songs stopped (see INSTALL.md).
+            _warn_db_not_moved(old, new)
+            return old
+        return new
+
+    @property
+    def db_dir(self) -> Path:
+        return self.db_path.parent
 
     @property
     def google_enabled(self) -> bool:
@@ -95,6 +116,19 @@ class Config:
     def ensure_dirs(self):
         for d in ("library", "covers", "tmp", "uploads", "cache", "backups"):
             (self.data / d).mkdir(parents=True, exist_ok=True)
+        self.db_dir.mkdir(parents=True, exist_ok=True)
+
+
+_db_warned = set()
+
+
+def _warn_db_not_moved(old: Path, new: Path):
+    if (old, new) in _db_warned:
+        return
+    _db_warned.add((old, new))
+    logging.getLogger("songs").warning(
+        "DATABASE_LOC points at %s, but there is no database there yet; still using %s. "
+        "Stop Songs and move gaia.db (with its -wal and -shm files) there to switch.", new, old)
 
 
 # --------------------------------------------------------------------------- errors

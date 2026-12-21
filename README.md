@@ -62,6 +62,7 @@ All settings are environment variables. Put them in `/etc/gaia-songs.env` (syste
 | `GSONGS_HOST` | `127.0.0.1` | Bind address. Keep loopback behind a proxy. |
 | `GSONGS_PORT` | `8004` | Listen port. |
 | `GSONGS_DATA` | `./data` | Database, library, covers, uploads, cache, backups. |
+| `DATABASE_LOC` (or `GSONGS_DATABASE_LOC`) | unset | Keep the database somewhere else: a folder (`gaia.db` goes in it) or a `.db` file. Everything else stays in `GSONGS_DATA`. |
 | `GSONGS_BASE_URL` | empty | Public URL, for example `https://songs.abinaavk.com`. Used in reset links and the Google redirect URI. |
 | `GSONGS_SECURE_COOKIE` | `0` | Set `1` when served over HTTPS. |
 | `GSONGS_TRUST_PROXY` | `0` | Set `1` behind nginx or cloudflared so client IPs (rate limits, audit) come from forwarded headers. |
@@ -175,7 +176,7 @@ Open the site over HTTPS. Where the browser allows it (Chrome and Edge on Androi
 
 ## Backup and restore
 
-All state lives in `GSONGS_DATA`. Backups (stop the server or use SQLite's online backup):
+All state lives in `GSONGS_DATA`, except the database when `DATABASE_LOC` is set (then use that path for `data/gaia.db` below). Backups (stop the server or use SQLite's online backup):
 
 ```bash
 sqlite3 data/gaia.db ".backup 'data/backups/gaia-$(date +%F).db'"
