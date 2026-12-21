@@ -14,6 +14,13 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 
 class UtilTest {
+    @Test fun aRefusedSongEndIsSeen() {
+        val q = listOf(QueueEntry(qid = "1", track = Track(id = 7)), QueueEntry(qid = "2", track = Track(id = 8)))
+        assertEquals(false, SyncMath.advanceRefused(PlayerState(queue = q, queue_index = 1), "2"))
+        assertEquals(true, SyncMath.advanceRefused(PlayerState(queue = q, queue_index = 0), "2"))
+        assertEquals(false, SyncMath.advanceRefused(PlayerState(queue = emptyList(), queue_index = -1), "2"))
+    }
+
     @Test fun playWindowSendsAFullListOf500() {
         assertEquals(0 to 500, SyncMath.playWindow(500, 0))          // all 500 from the first song (was 450)
         assertEquals(0 to 500, SyncMath.playWindow(500, 499))        // the last song: the window reaches back

@@ -176,6 +176,8 @@ def load(gs, uid) -> dict:
         "context": jload(p["context"]), "version": p["version"], "seek_id": p["seek_id"] if "seek_id" in p.keys() else 0,
         "control_id": p["control_id"] if "control_id" in p.keys() else 0,
         "control_at": p["control_at"] if "control_at" in p.keys() else 0.0,
+        "report_sid": p["report_sid"] if "report_sid" in p.keys() else None,
+        "report_seq": p["report_seq"] if "report_seq" in p.keys() else 0,
         "queue": jload(q["items"], []), "next_qid": q["next_qid"],
     }
 
@@ -184,10 +186,12 @@ def save(gs, uid, st):
     d = gs.db
     with d.tx():
         d.x("""UPDATE playback_state SET active_device_id=?, queue_index=?, position_ms=?, server_ts=?, is_playing=?, volume=?,
-               shuffle=?, repeat=?, context=?, version=?, seek_id=?, control_id=?, control_at=? WHERE user_id=?""",
+               shuffle=?, repeat=?, context=?, version=?, seek_id=?, control_id=?, control_at=?,
+               report_sid=?, report_seq=? WHERE user_id=?""",
             (st["active"], st["idx"], int(st["pos"]), st["ts"], int(st["playing"]), st["volume"], shuffle.as_int(shuffle.mode_of(st)),
              st["repeat"], jdump(st["context"]) if st["context"] else None, st["version"], int(st.get("seek_id") or 0),
-             int(st.get("control_id") or 0), float(st.get("control_at") or 0), uid))
+             int(st.get("control_id") or 0), float(st.get("control_at") or 0),
+             st.get("report_sid"), int(st.get("report_seq") or 0), uid))
         d.x("UPDATE queue_state SET items=?, next_qid=? WHERE user_id=?", (jdump(st["queue"]), st["next_qid"], uid))
 
 
@@ -409,7 +413,7 @@ def delete_device(gs, uid, did):
         broadcast_devices(gs, uid, st)
 
 
-def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None, control_id=None) -> dict:
+def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None, control_id=None, rs=None, seq=None) -> dict:
     """The device is online; its position counts only when it is about the song (and queue entry) playing now, so a
     heartbeat sent before a skip and delivered after it can't move the new song to the old one's position. It must
     also come after the last seek, pause or resume (control_id), or it would roll those back."""
@@ -425,8 +429,10 @@ def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None, con
         cur = current_item(st)
         stale = ((track_id is not None and (not cur or cur["track_id"] != track_id))
                  or (qid is not None and cur is not None and cur.get("qid") != qid)
-                 or _before_control(st, control_id, t))
+                 or _before_control(st, control_id, t)
+                 or _older_report(st, rs, seq))
         if st["active"] == did and (pos is not None or playing is not None) and not stale:
+            _note_report(st, rs, seq)
             changed = _apply_report(gs, st, t, pos, playing)
             save(gs, uid, st)
             if changed:
@@ -579,6 +585,19 @@ def _before_control(st, control_id, t) -> bool:
     return cur > 0 and t - float(st.get("control_at") or 0) < LEGACY_CONTROL_GRACE
 
 
+def _older_report(st, rs, seq) -> bool:
+    """A progress report older than one already taken from this report session (a page load or app start): within one
+    seek or pause, control_id can't order two heartbeats, this does. A new session starts its own numbering."""
+    if not rs or seq is None:
+        return False
+    return str(rs) == (st.get("report_sid") or "") and int(seq) <= int(st.get("report_seq") or 0)
+
+
+def _note_report(st, rs, seq):
+    if rs and seq is not None:
+        st["report_sid"], st["report_seq"] = str(rs)[:64], int(seq)
+
+
 def _goto(st, idx, t, play=True):
     _sought(st)
     st["idx"] = idx
@@ -595,6 +614,7 @@ def _advance(st, t, natural=False, gs=None, first_qid=None):
     n = len(st["queue"])
     if n == 0:
         st["playing"] = False
+        _controlled(st, t)
         return
     if natural and st["repeat"] == "one":
         _goto(st, st["idx"], t, True)
@@ -614,6 +634,9 @@ def _advance(st, t, natural=False, gs=None, first_qid=None):
     else:   # end of queue
         st["pos"], st["ts"], st["playing"] = 0, t, False
         st["idx"] = 0 if natural else st["idx"]
+        # stopped on purpose: a heartbeat from before the end (same song, same entry in a one-song queue) must not
+        # start it again at its old position
+        _controlled(st, t)
 
 
 # --------------------------------------------------------------------------- commands
@@ -965,6 +988,30 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         return
 
 
+def _follow_completion(gs, st, a, t):
+    """The playing song ended on the device: move on as it did. Moving to another entry that keeps playing doesn't raise
+    control_id (late reports about the old entry are already told apart by their qid), so two short songs ending one
+    after the other are both followed; staying on the same entry (Repeat One) or stopping at the end raises it."""
+    before = current_item(st)
+    before_qid, before_ctl = (before or {}).get("qid"), int(st.get("control_id") or 0)
+    # The device names the queue entry it moved on to (it may have preloaded it already); follow it when it is in
+    # the queue, so server and device agree on what is playing. Without one, take the natural next track.
+    nq = core.to_int(a.get("next_qid"))
+    at = next((i for i, it in enumerate(st["queue"]) if it["qid"] == nq), None) if nq is not None else None
+    if at is not None and at > st["idx"]:
+        _goto(st, at, t, True)
+    elif at is not None and not (st["repeat"] == "one" and at == st["idx"]):
+        # back to the start: a new round (Repeat all), shuffled again when shuffle is on, starting with that entry
+        _advance(st, t, natural=True, gs=gs, first_qid=nq)
+    elif at is not None:
+        _goto(st, at, t, True)
+    else:
+        _advance(st, t, natural=True, gs=gs)
+    after = current_item(st)
+    if st["playing"] and after is not None and after.get("qid") != before_qid:
+        st["control_id"] = before_ctl
+
+
 def _cmd_report(gs, st, uid, sender, a, t) -> bool:
     """Device progress/ended report. Only the active device is authoritative."""
     if st["active"] != sender:
@@ -976,21 +1023,19 @@ def _cmd_report(gs, st, uid, sender, a, t) -> bool:
     qid = core.to_int(a.get("qid"))
     if qid is not None and cur and cur.get("qid") != qid:
         return False    # about another play of the same song (a song queued twice): stale too
+    ctl = core.to_int(a.get("control_id"))
+    if a.get("ended") and ctl is not None and _before_control(st, ctl, t):
+        # The song ended before a seek, pause or skip the device hadn't heard of yet (from another device, or one it
+        # sent itself): that command wins, the queue stays put, and the device follows the state it gets back. An app
+        # that sends no control_id keeps the old rule: its song ending always moves on.
+        return False
     if a.get("ended"):
-        # The device names the queue entry it moved on to (it may have preloaded it already); follow it when it is in
-        # the queue, so server and device agree on what is playing. Without one, take the natural next track.
-        nq = core.to_int(a.get("next_qid"))
-        at = next((i for i, it in enumerate(st["queue"]) if it["qid"] == nq), None) if nq is not None else None
-        if at is not None and at > st["idx"]:
-            _goto(st, at, t, True)
-        elif at is not None and not (st["repeat"] == "one" and at == st["idx"]):
-            # back to the start: a new round (Repeat all), shuffled again when shuffle is on, starting with that entry
-            _advance(st, t, natural=True, gs=gs, first_qid=nq)
-        elif at is not None:
-            _goto(st, at, t, True)
-        else:
-            _advance(st, t, natural=True, gs=gs)
+        _follow_completion(gs, st, a, t)
         return True
-    if _before_control(st, core.to_int(a.get("control_id")), t):
+    if _before_control(st, ctl, t):
         return False    # made before the last seek, pause or resume
+    rs, seq = a.get("rs"), core.to_int(a.get("seq"))
+    if _older_report(st, rs, seq):
+        return False    # older than a report already taken from this device
+    _note_report(st, rs, seq)
     return _apply_report(gs, st, t, core.to_int(a.get("position_ms")), a.get("is_playing") if "is_playing" in a else None) and True

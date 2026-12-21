@@ -56,6 +56,12 @@ object SyncMath {
         return lo to hi
     }
 
+    /** After a song-ended report: whether the server stayed elsewhere instead of moving to the entry [movedTo]. */
+    fun advanceRefused(s: PlayerState, movedTo: String): Boolean {
+        val cur = s.queue.getOrNull(s.queue_index) ?: return false
+        return cur.qid != movedTo
+    }
+
     /** Next index in play order (shuffle reorders the queue itself, so no shuffle bag is needed here). */
     fun peekNextIndex(length: Int, index: Int, repeat: String): Int? {
         if (length <= 0) return null

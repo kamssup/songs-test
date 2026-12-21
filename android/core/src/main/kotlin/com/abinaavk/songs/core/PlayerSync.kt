@@ -145,6 +145,10 @@ class PlayerSync(
     private var sleepJob: Job? = null
     private var leaving = false
     private var lastAdvanceAt = 0L
+    /** Heartbeats and progress reports are numbered within this app start ([reportSession]), so the server can drop one
+     *  that arrives after a newer one instead of moving the position back. */
+    private val reportSession = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+    private val reportSeq = java.util.concurrent.atomic.AtomicLong(0)
     private var lastAdvancePrevId: Long? = null
     private var lastTrackLogged: Track? = null
     private var skips = 0
@@ -412,7 +416,8 @@ class PlayerSync(
                             val t = engine.track
                             val cur = ps.state?.let { s -> s.queue.getOrNull(s.queue_index) }
                             val qid = cur?.takeIf { t != null && it.track.id == t.id && it.qid.isNotEmpty() }?.let { qidValue(it.qid) }
-                            api.heartbeat(id, engine.position(), engine.playing, t?.id, qid, ps.state?.control_id)
+                            api.heartbeat(id, engine.position(), engine.playing, t?.id, qid, ps.state?.control_id,
+                                          reportSession, reportSeq.incrementAndGet())
                         } else api.heartbeat(id, null, null)
                     } catch (e: ApiException) {
                         when {
@@ -571,7 +576,19 @@ class PlayerSync(
             // the server must hear that the song moved on; try again on a dropped connection
             for (attempt in 0 until 4) {
                 val r = runCatching { api.command(id, "report", body) }
-                if (r.isSuccess) { r.getOrNull()?.let { if (gen == generation) applyState(it) }; return@launch }
+                if (r.isSuccess) {
+                    r.getOrNull()?.let { st ->
+                        if (gen != generation) return@let
+                        if (SyncMath.advanceRefused(st, to.qid)) {
+                            // The server didn't follow this song's end (a pause, seek or skip from another device came
+                            // first): drop the "server hasn't caught up yet" guards so this phone goes back to its song.
+                            pendingId = null
+                            lastAdvanceAt = 0L
+                        }
+                        applyState(st)
+                    }
+                    return@launch
+                }
                 val e = r.exceptionOrNull()
                 if (e is ApiException && !e.isNetwork) return@launch
                 delay(1500L * (attempt + 1))
@@ -642,7 +659,8 @@ class PlayerSync(
     private fun withQid(body0: JsonObject): JsonObject {
         // the last seek, pause or resume this phone has seen: the server ignores a report made before a newer one
         val ctl = ps.state?.control_id
-        val body = if (ctl != null && !body0.containsKey("control_id")) JsonObject(body0 + ("control_id" to JsonPrimitive(ctl))) else body0
+        val stamped = JsonObject(body0 + mapOf("rs" to JsonPrimitive(reportSession), "seq" to JsonPrimitive(reportSeq.incrementAndGet())))
+        val body = if (ctl != null && !stamped.containsKey("control_id")) JsonObject(stamped + ("control_id" to JsonPrimitive(ctl))) else stamped
         if (body.containsKey("qid")) return body
         val s = ps.state ?: return body
         val cur = s.queue.getOrNull(s.queue_index) ?: return body

@@ -116,3 +116,40 @@ test.describe('a song queued twice in a row', () => {
     await expect.poll(async () => (await audioState(page))?.src || '', { timeout: 10000 }).toMatch(new RegExp(`/${b}(\\D|$)`));
   });
 });
+
+test.describe('a song end that reaches the server late', () => {
+  test.beforeEach(async ({ context, freshUser }) => { await trackAudio(context); void freshUser; });
+
+  test('Pause from another device wins over the browser\'s older song-end report', async ({ page }) => {
+    await playRow(page, 0);
+    const first = await serverState(page);
+    expect(first.queue.length).toBeGreaterThan(1);
+    const remote = (await (await page.request.post('/api/devices/register', { headers: HDR, data: { name: 'Remote', type: 'phone' } })).json()).device_id;
+
+    // Hold only the browser's song-end report.
+    let held = null;
+    await page.route('**/api/player/command', async (route) => {
+      const body = route.request().postDataJSON();
+      if (body?.cmd === 'report' && body.ended && !held) { held = route; return; }
+      await route.continue();
+    });
+    await expect.poll(() => page.evaluate(() => (window.__audios || []).some((e) => e.src && !e.muted && e.duration > 3)), { timeout: 10000 }).toBe(true);
+    await page.evaluate(() => {
+      const el = (window.__audios || []).find((e) => e.src && !e.muted && !e.paused);
+      el.currentTime = Math.max(0, el.duration - 1.2);
+    });
+    await expect.poll(() => !!held, { timeout: 10000 }).toBe(true);
+
+    // The other device pauses, and the server says so, before the old report arrives.
+    const r = await page.request.post('/api/player/command', { headers: HDR, data: { device_id: remote, cmd: 'pause' } });
+    expect(r.ok(), await r.text()).toBeTruthy();
+    expect((await serverState(page)).is_playing).toBe(false);
+    await held.continue();
+
+    await page.waitForTimeout(1600);
+    const st = await serverState(page);
+    expect(st.is_playing).toBe(false);
+    expect(st.queue_index).toBe(first.queue_index);
+    await expect.poll(async () => (await audible(page)).filter((a) => !a.paused).length, { timeout: 5000 }).toBe(0);
+  });
+});

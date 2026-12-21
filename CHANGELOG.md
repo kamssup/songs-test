@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 21, 1.7.6 audit; Songs for Android 1.7.7)
+- **A song that ended no longer overrides a newer Pause or Seek.** A song-ended report made before a pause or seek (from another device, or from this one) still moved the queue on and switched playback back on, and the browser played the next song. The server now checks the report's `control_id` first: an older one is refused and the queue stays put. The website and the app see that the server didn't follow them and go back to its song, paused or at its position. A song ending and moving on to another playing entry no longer raises `control_id`, so two short songs ending one after the other are both followed; the same report sent again after a dropped answer still moves the queue once. Apps that send no `control_id` keep the old rule.
+- **A finished queue stays stopped.** Stopping at the end of the queue (the last song ending, or Next on it) now raises `control_id`, so a heartbeat from before the end can't start the song again at its old position.
+- **Progress never moves backwards.** Heartbeats and progress reports are numbered within each page load or app start (`rs`, `seq`, migration 014); one older than a report already taken is ignored, so a 5 s report delivered after a 15 s one no longer sets the position back. Seeks are commands and still move it back.
+- The limits for older apps are documented in docs/API_CONTRACT.md: before 1.7.6 (no `control_id`) a late report is held off only for 3 s; before 1.7.7 (no `rs`/`seq`) progress is taken in arrival order.
+- **Log out and moving to another page right after closing a menu or dialog** no longer land back on the old page. Closing a layer with a button takes its Back entry off 50 ms later; a page change in that moment (Log out going to the sign-in page, opening Library after picking a playlist) was undone or cut short by that Back. A page change or the page unloading now cancels it, and one made while that Back is on its way is put back.
+
 ### Added (Dec 21, database location)
 - **`DATABASE_LOC` keeps the database outside the data folder** (a folder, where `gaia.db` goes, or a `.db` file; `GSONGS_DATABASE_LOC` works too). The library, covers, uploads and caches stay in `GSONGS_DATA`. Until a database exists there, Songs keeps using `data/gaia.db` and logs a warning instead of starting an empty library. Tests never read it from the environment, so a test run on a server can't open the real database.
 
