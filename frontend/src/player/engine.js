@@ -111,6 +111,12 @@ export class AudioEngine {
   getPosition() { return this.track ? Math.round(this.el.currentTime * 1000) : 0; }
   getDuration() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d * 1000 : (this.track?.duration_ms || 0); }
   get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
+  /** Whether the song is meant to be playing: while its address is still being found the element is paused either
+   *  way, so the remembered request (play or pause) decides; once loaded, the element itself does. */
+  get intendsPlay() {
+    if (this.track && this._pending && this._pending.token === this.loadToken) return !!this._pending.play;
+    return this.playing;
+  }
 
   async _src(track) {
     try { const off = await getOfflineBlobUrl(track.id); if (off) return off; } catch { /* ignore */ }
@@ -372,12 +378,15 @@ export class AudioEngine {
     this.h.onEnded?.(finished, {});
     const peek = this.provider?.peek?.();
     if (peek && peek.track && peek.track.id === finished.id) {
-      // repeat one
-      this.provider.commit();
+      // The same song again: Repeat One, or a second queue entry of the same song (A, A). Either way the file on this
+      // element plays again from the start, but the report must name the entries commit moved between, not the
+      // earlier peek: with two entries the peek's qid is the second one, and the server would stay on the first.
+      const info = this.provider.commit() || peek;
       const played = this.meter.begin(finished);
       el.currentTime = 0;
       this.play();
-      this.h.onAdvance?.(peek, { auto: true, repeat: true, from: finished, played });
+      const repeat = info.fromQid != null ? info.fromQid === info.qid : true;
+      this.h.onAdvance?.(info, { auto: true, repeat, from: finished, played });
       return;
     }
     const info = this.provider?.commit?.();

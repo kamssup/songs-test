@@ -130,8 +130,10 @@ function reconcile(old, s) {
     eng.load(s.track, { position: s.is_playing ? expected : s.position_ms || 0, autoplay: !!s.is_playing });
     return;
   }
-  if (s.is_playing && !eng.playing) eng.play();
-  else if (!s.is_playing && eng.playing) eng.pause();
+  // The intent, not the element: a song still being found is paused on the element but set to start, and a Pause
+  // then must still reach the engine or the song starts once found while the controls show Play.
+  if (s.is_playing && !eng.intendsPlay) eng.play();
+  else if (!s.is_playing && eng.intendsPlay) eng.pause();
   const local = eng.getPosition();
   const want = s.is_playing ? expected : (s.position_ms || 0);
   if (shouldSeek(old, s, local, want, ps().buffering)) eng.seek(want);

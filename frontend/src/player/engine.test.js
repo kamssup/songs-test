@@ -265,3 +265,58 @@ describe('probeSource', () => {
     expect(eng.el.plays).toBe(0);
   });
 });
+
+describe('pending loads and repeated songs', () => {
+  it('while the song is still being found, the remembered play or pause is the intent', async () => {
+    const { eng } = setup();
+    let found;
+    eng._src = () => new Promise((r) => { found = () => r('/s/1'); });
+    const loading = eng.load(T(1), { autoplay: true });
+    await flush();
+    expect(eng.playing).toBe(false);       // the element is paused while the address is found
+    expect(eng.intendsPlay).toBe(true);    // but the song is meant to start
+    eng.pause();
+    expect(eng.intendsPlay).toBe(false);
+    eng.play();
+    expect(eng.intendsPlay).toBe(true);
+    eng.pause();
+    found();
+    await loading;
+    expect(eng.el.paused).toBe(true);
+    expect(eng.el.plays).toBe(0);
+    expect(eng.intendsPlay).toBe(false);
+  });
+
+  it('a song queued twice in a row reports the entry that ended, not the next one', async () => {
+    const { eng } = setup();
+    const A = T(1), B = T(2);
+    // queue A(qid 1), A(qid 2), B(qid 3), playing index 0
+    const q = [{ track: A, qid: 1 }, { track: A, qid: 2 }, { track: B, qid: 3 }];
+    let idx = 0;
+    eng.provider = {
+      peek: () => (q[idx + 1] ? { track: q[idx + 1].track, index: idx + 1, qid: q[idx + 1].qid } : null),
+      commit: () => { if (!q[idx + 1]) return null; const fromQid = q[idx].qid; idx += 1; return { track: q[idx].track, index: idx, qid: q[idx].qid, fromQid }; },
+    };
+    const seen = [];
+    eng.h.onAdvance = (info, o) => seen.push({ index: info.index, qid: info.qid, fromQid: info.fromQid, repeat: o.repeat });
+    await playAt(eng, A, 199);
+    eng.el.finish();
+    expect(seen).toEqual([{ index: 1, qid: 2, fromQid: 1, repeat: false }]);
+    expect(idx).toBe(1);
+    expect(eng.el.paused).toBe(false);     // the same file plays again from the start
+  });
+
+  it('Repeat One still reports a repeat of the same entry', async () => {
+    const { eng } = setup();
+    const A = T(1);
+    eng.provider = {
+      peek: () => ({ track: A, index: 0, qid: 5 }),
+      commit: () => ({ track: A, index: 0, qid: 5, fromQid: 5 }),
+    };
+    const seen = [];
+    eng.h.onAdvance = (info, o) => seen.push({ qid: info.qid, fromQid: info.fromQid, repeat: o.repeat });
+    await playAt(eng, A, 199);
+    eng.el.finish();
+    expect(seen).toEqual([{ qid: 5, fromQid: 5, repeat: true }]);
+  });
+});
