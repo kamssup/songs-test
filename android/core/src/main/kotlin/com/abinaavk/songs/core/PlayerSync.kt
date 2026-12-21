@@ -766,9 +766,9 @@ class PlayerSync(
         return d?.volume ?: s.volume
     }
 
-    /** The shuffle button: Off, then Shuffle, then Smart Shuffle, then Off again. Returns the new mode. */
+    /** The shuffle switch: on, then off. (A player left in Smart Shuffle by an older app counts as on.) Returns the new mode. */
     fun cycleShuffle(): String {
-        val mode = when (ps.state?.shuffleMode ?: "off") { "off" -> "on"; "on" -> "smart"; else -> "off" }
+        val mode = if ((ps.state?.shuffleMode ?: "off") == "off") "on" else "off"
         if (!ps.local) patchState { it.copy(shuffle = mode != "off", shuffle_mode = mode) }
         scope.launch { cmd("shuffle", buildJsonObject { put("mode", mode); put("value", mode != "off") }) }
         return mode

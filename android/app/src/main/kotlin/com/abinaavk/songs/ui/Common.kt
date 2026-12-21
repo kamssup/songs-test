@@ -511,9 +511,11 @@ fun PlayShuffle(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = 
     Row(modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         extra?.invoke()
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = onShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = e.text, modifier = Modifier.size(28.dp)) }
-        Spacer(Modifier.width(8.dp))
-        PlayButton(onPlay)
+        val app = LocalApp.current
+        val shuffleOn = rememberShuffleOn(app)
+        ShuffleSwitch(shuffleOn, { toggleShuffle(app) }, size = 44.dp)
+        Spacer(Modifier.width(12.dp))
+        PlayButton({ if (shuffleOn) onShuffle() else onPlay() }, description = if (shuffleOn) "Play in shuffle" else "Play")
     }
 }
 

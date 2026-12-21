@@ -247,24 +247,8 @@ fun NowPlaying(app: AppUi) {
             SeekBar(app, t, enabled = control)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // Off, Shuffle, Smart Shuffle: the same three on every device and in a Jam
-                val mode = s.shuffleMode
-                Box(
-                    Modifier.weight(1f).height(56.dp).clip(CircleShape)
-                        .clickable(enabled = control, role = Role.Button) {
-                            val next = sync.cycleShuffle()
-                            app.graph.toast(when (next) { "on" -> "Shuffle on"; "smart" -> "Smart Shuffle on: songs that fit are mixed in"; else -> "Shuffle off" })
-                        }
-                        .semantics { contentDescription = when (mode) { "on" -> "Shuffle on"; "smart" -> "Smart Shuffle on"; else -> "Shuffle off" } + ". Change shuffle" }
-                        .testTag("shuffle"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val tint = (if (mode == "off") White else e.teal).let { if (control) it else it.copy(alpha = 0.35f) }
-                    Icon(Icons.Rounded.Shuffle, null, tint = tint, modifier = Modifier.size(26.dp))
-                    if (mode == "smart") Icon(Icons.Rounded.AutoAwesome, null, tint = tint,
-                        modifier = Modifier.size(12.dp).align(Alignment.Center).offset(x = 12.dp, y = (-11).dp))
-                    if (mode != "off") Box(Modifier.align(Alignment.Center).offset(y = 17.dp).size(4.dp).clip(CircleShape).background(tint))
-                }
+                // Shuffle is on or off, and the switch shows which: a lit green circle when on, a grey outline when off
+                ShuffleSwitch(s.shuffleMode != "off", { toggleShuffle(app) }, Modifier.weight(1f).testTag("shuffle"), enabled = control, size = 46.dp, offColor = White)
                 ControlButton(Icons.Rounded.Replay10, "Back 10 seconds", onClick = { sync.seekBy(-10_000) }, enabled = control, iconSize = 30.dp,
                     modifier = Modifier.testTag("back-10"))
                 ControlButton(Icons.Rounded.SkipPrevious, "Previous", onClick = { sync.prev() }, enabled = control, iconSize = 40.dp)
@@ -674,12 +658,12 @@ private fun QueueSheet(app: AppUi, onClose: () -> Unit) {
                 item(key = "now") { TrackRow(cur, onClick = { sync.togglePlay() }, trailing = {}) }
             }
             if (added.isNotEmpty()) {
-                item(key = "h-added") { QueueHeading("Next in queue", if (control) "Clear queue" else null) { sync.clearQueue(addedOnly = true) } }
+                item(key = "h-added") { QueueHeading("Next in queue", if (control) "Clear queue" else null) { askFirst("Clear the queue?", "The ${if (added.size == 1) "song" else "${added.size} songs"} you added to the queue will be removed. The song playing now keeps playing.", "Clear queue") { sync.clearQueue(addedOnly = true) } } }
                 items(added, key = { it.value.qid }) { (at, q) -> QueueItemRow(app, q, at, idx, control) }
             }
             if (fromList.isNotEmpty()) {
                 item(key = "h-list") {
-                    QueueHeading(s.context?.title?.let { "Next from: $it" } ?: "Next up", if (control && added.isEmpty()) "Clear" else null) { sync.clearQueue() }
+                    QueueHeading(s.context?.title?.let { "Next from: $it" } ?: "Next up", if (control && added.isEmpty()) "Clear" else null) { askFirst("Clear what plays next?", "The songs after this one will be removed from what plays next. The song playing now keeps playing.", "Clear") { sync.clearQueue() } }
                 }
                 items(fromList, key = { it.value.qid }) { (at, q) -> QueueItemRow(app, q, at, idx, control) }
             }

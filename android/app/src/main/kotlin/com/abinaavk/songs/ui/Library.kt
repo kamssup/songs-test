@@ -536,9 +536,12 @@ fun CollectionHeader(
                 Icon(Icons.Rounded.Download, "Download all", tint = e.muted, modifier = Modifier.size(26.dp))
             } else if (tracks.isNotEmpty() && autoKey != null) IconButton(onClick = {
                 if (autoOn) {
-                    app.graph.downloads.setAuto(autoKey, false)
-                    app.graph.downloads.remove(tracks.map { it.id })
-                    app.graph.toast("Downloads removed. Auto-download is off.")
+                    val n = tracks.count { savedState.value[it.id]?.done == true }
+                    askFirst("Remove downloads of $title?", "${if (n == 1) "The downloaded song" else "The $n downloaded songs"} of $title will be removed from this phone and won't play offline, and new songs stop downloading by themselves. $title itself is not changed.", "Remove downloads") {
+                        app.graph.downloads.setAuto(autoKey, false)
+                        app.graph.downloads.remove(tracks.map { it.id })
+                        app.graph.toast("Downloads removed. Auto-download is off.")
+                    }
                 } else {
                     app.graph.downloads.setAuto(autoKey, true, tracks)
                     app.graph.toast("Downloading. Songs you add later download by themselves.")
@@ -547,7 +550,10 @@ fun CollectionHeader(
                 Icon(if (autoOn) Icons.Rounded.DownloadForOffline else Icons.Rounded.Download, if (autoOn) "Turn off auto-download" else "Download and keep in sync",
                     tint = if (autoOn) e.accent else e.muted, modifier = Modifier.size(26.dp))
             } else if (tracks.isNotEmpty()) IconButton(onClick = {
-                if (allSaved) app.graph.downloads.remove(tracks.map { it.id }) else app.graph.downloads.download(tracks)
+                if (allSaved) askFirst("Remove downloads of $title?", "${if (tracks.size == 1) "The downloaded song" else "The ${tracks.size} downloaded songs"} of $title will be removed from this phone and won't play offline. $title itself is not changed.", "Remove downloads") {
+                    app.graph.downloads.remove(tracks.map { it.id })
+                    app.graph.toast("Downloads removed")
+                } else app.graph.downloads.download(tracks)
             }) {
                 Icon(if (allSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download, if (allSaved) "Remove downloads" else "Download all",
                     tint = if (allSaved) e.accent else e.muted, modifier = Modifier.size(26.dp))
@@ -574,9 +580,11 @@ fun CollectionHeader(
             }
             Spacer(Modifier.weight(1f))
             if (canPlay) {
-                IconButton(onClick = onShuffle) { Icon(Icons.Rounded.Shuffle, "Shuffle", tint = e.text, modifier = Modifier.size(28.dp)) }
-                Spacer(Modifier.width(8.dp))
-                PlayButton(onPlay, size = 52.dp)
+                // Shuffle is a switch: Play starts at a random song while it is on, in order while it is off.
+                val shuffleOn = rememberShuffleOn(app)
+                ShuffleSwitch(shuffleOn, { toggleShuffle(app) }, Modifier.testTag("shuffle-switch"), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                PlayButton({ if (shuffleOn) onShuffle() else onPlay() }, size = 52.dp, description = if (shuffleOn) "Play in shuffle" else "Play")
             }
         }
         if (tools?.finding == true) FindField(tools.find, { tools.find = it }, findHint, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("list-find"))
@@ -877,11 +885,13 @@ fun PlaylistScreen(id: Long) {
                 }
                 if (!p.description.isNullOrBlank()) Text(p.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted, modifier = Modifier.padding(horizontal = 16.dp))
                 if (tools.selecting) ListSelectBar(app, tools, shown, ::keyOf, extra = if (canEdit) listOf("Remove" to { chosen: List<Track> ->
-                    app.graph.scope.launch {
-                        try {
-                            for (t in chosen) t.entry_id?.let { app.graph.api.removeFromPlaylist(id, it) }
-                            app.graph.toast("Removed ${Fmt.count(chosen.size, "song")}"); app.graph.libraryChanged()
-                        } catch (e: ApiException) { app.graph.toast(e.message); app.graph.libraryChanged() }
+                    askFirst("Remove ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be taken out of \"${p.name}\".") {
+                        app.graph.scope.launch {
+                            try {
+                                for (t in chosen) t.entry_id?.let { app.graph.api.removeFromPlaylist(id, it) }
+                                app.graph.toast("Removed ${Fmt.count(chosen.size, "song")}"); app.graph.libraryChanged()
+                            } catch (e: ApiException) { app.graph.toast(e.message); app.graph.libraryChanged() }
+                        }
                     }
                 }) else emptyList())
                 NoMatch(tools, shown)
@@ -889,8 +899,10 @@ fun PlaylistScreen(id: Long) {
             if (tracks.isEmpty()) item { EmptyState(Icons.Rounded.LibraryMusic, "This playlist is empty", "Add songs from any song's menu.") }
             itemsIndexed(shown, key = { i, t -> "e${t.entry_id ?: i}" }) { i, t ->
                 val extras = if (canEdit && t.entry_id != null) listOf(MenuExtra("Remove from this playlist", Icons.Rounded.RemoveCircleOutline) {
-                    app.graph.scope.launch {
-                        try { app.graph.api.removeFromPlaylist(id, t.entry_id!!); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) }
+                    askFirst("Remove from this playlist?", "\"${t.title}\" will be taken out of this playlist.") {
+                        app.graph.scope.launch {
+                            try { app.graph.api.removeFromPlaylist(id, t.entry_id!!); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) }
+                        }
                     }
                 }) else emptyList()
                 ListRow(tools, t, keyOf(t, i), { if (plain) playSorted(app, ctx, shown, tracks, tools.sort, i) else app.sync?.playTracks(shown, i) }, menuExtras = extras)
@@ -954,8 +966,10 @@ fun LikedScreen() {
                     { m -> LikedCover(coverIds, m) }, kicker = "Playlist", tint = e.mustard, coverId = coverIds.firstOrNull(),
                     autoKey = "liked", tools = tools, defaultSortLabel = "Recently added", findHint = "Find in Liked Songs")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, _ -> "l${t.id}" }, extra = listOf("Unlike" to { chosen: List<Track> ->
-                    for (t in chosen) app.like(t, false)
-                    app.graph.toast("Removed ${Fmt.count(chosen.size, "song")} from Liked Songs")
+                    askFirst("Unlike ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be removed from Liked Songs.", "Unlike") {
+                        for (t in chosen) app.like(t, false)
+                        app.graph.toast("Removed ${Fmt.count(chosen.size, "song")} from Liked Songs")
+                    }
                 }))
                 NoMatch(tools, shown)
             }
