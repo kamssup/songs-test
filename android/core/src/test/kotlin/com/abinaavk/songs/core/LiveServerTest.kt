@@ -348,14 +348,21 @@ class LiveServerTest {
         val before = s0.control_id
         assertNotNull(before)
         val qid = JsonPrimitive(s0.queue[s0.queue_index].qid.toLong())
-        val s1 = a.command(dev, "seek", buildJsonObject { put("position_ms", JsonPrimitive(60_000)) })!!
+        // the server keeps positions within the song, and the test songs are short: work in parts of its length
+        val dur = t[0].duration_ms
+        assertTrue(dur >= 6_000, "test song too short: $dur ms")
+        val seekTo = dur * 6 / 10
+        val later = dur * 8 / 10
+        val s1 = a.command(dev, "seek", buildJsonObject { put("position_ms", JsonPrimitive(seekTo)) })!!
         assertTrue(s1.control_id!! > before!!)
-        // the heartbeat recorded at 5 s, before the seek, arrives after it
-        a.heartbeat(dev, 5_000, true, t[0].id, qid, before)
-        assertTrue(a.playerState().position_ms >= 60_000)
+        // the heartbeat recorded at 1 s, before the seek, arrives after it
+        a.heartbeat(dev, 1_000, true, t[0].id, qid, before)
+        val kept = a.playerState().position_ms
+        assertTrue(kept >= seekTo, "rolled back to $kept ms, seek was $seekTo ms")
         // one made after it counts
-        a.heartbeat(dev, 70_000, true, t[0].id, qid, s1.control_id)
-        assertTrue(a.playerState().position_ms >= 70_000)
+        a.heartbeat(dev, later, true, t[0].id, qid, s1.control_id)
+        val moved = a.playerState().position_ms
+        assertTrue(moved >= later, "at $moved ms, reported $later ms")
         a.command(dev, "pause")
     }
 
