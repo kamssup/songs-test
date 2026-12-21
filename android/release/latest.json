@@ -1,8 +1,8 @@
 {
-  "version_code": 16,
-  "version_name": "1.7.6",
+  "version_code": 17,
+  "version_name": "1.7.7",
   "min_version_code": 1,
-  "sha256": "792fd4ede6e5565d2d8da10e9df3ddc357e7400ffd494dfe73fb839e8ceabac2",
+  "sha256": "8c7c18860031ce2eea3dfe8cb4892dcec4324de5fcea6d57089905330a30cf61",
   "size": 3113646,
-  "notes": "\u2022 A progress update that arrives late never undoes a newer seek, pause or resume.\n\u2022 Coming back online twice in a row still lets Shuffle off put the list back in its own order.\n\u2022 A long queue that repeats the same songs keeps the song you picked and the songs you added when it is shortened.\n\u2022 Pause while a song is still loading keeps it paused, and a song queued twice in a row moves on correctly.\n\u2022 Play on a list of 500 songs in the app sends all 500, like the website."
+  "notes": "\u2022 Pause or seek from another device always wins over a song that just ended: the next song no longer starts by itself.\n\u2022 A finished queue stays stopped, and a late progress update never moves a song backwards.\n\u2022 Log out and opening Library right after closing a menu or dialog always reach the new page."
 }
