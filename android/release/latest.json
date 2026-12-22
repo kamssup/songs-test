@@ -1,8 +1,8 @@
 {
-  "version_code": 17,
-  "version_name": "1.7.7",
+  "version_code": 18,
+  "version_name": "1.7.8",
   "min_version_code": 1,
-  "sha256": "8c7c18860031ce2eea3dfe8cb4892dcec4324de5fcea6d57089905330a30cf61",
+  "sha256": "57f766ee0cbb1d98c993c443eb192b1f68f921e38eaa482bc78182f94a5575e4",
   "size": 3113646,
-  "notes": "\u2022 Pause or seek from another device always wins over a song that just ended: the next song no longer starts by itself.\n\u2022 A finished queue stays stopped, and a late progress update never moves a song backwards.\n\u2022 Log out and opening Library right after closing a menu or dialog always reach the new page."
+  "notes": "\u2022 Repeat One in the app repeats the song again instead of moving on.\n\u2022 After Next in the app, the following song plays next instead of the same song again."
 }
