@@ -228,8 +228,16 @@ class LiveServerTest {
         onMain { sync.toggleShuffle(); sync.cycleRepeat() }
         waitFor("shuffle + repeat") { runBlocking { a.playerState() }.let { it.shuffle && it.repeat == "all" } }
 
+        // Repeat One queues the playing song again in the player at once: the server's answer, already matching this
+        // phone's state, can't do it, so the player would otherwise move on to the song it had queued before.
+        val calls = onMain { engine.upcomingCalls }
+        onMain { sync.cycleRepeat() }
+        assertTrue(onMain { engine.upcomingCalls } > calls, "the player's next song is redone when repeat changes")
+        assertEquals(onMain { engine.track?.id }, onMain { sync.peek()?.track?.id })
+        waitFor("repeat one") { runBlocking { a.playerState() }.repeat == "one" }
+
         // The end of the queue with repeat off reports the end (and autoplay may add songs).
-        onMain { sync.cycleRepeat(); sync.cycleRepeat() }
+        onMain { sync.cycleRepeat() }
         waitFor("repeat off") { runBlocking { a.playerState() }.repeat == "off" }
         onMain { sync.stop() }
         assertNull(onMain { engine.track })

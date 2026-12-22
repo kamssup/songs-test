@@ -820,6 +820,9 @@ class PlayerSync(
         val cur = ps.state?.repeat ?: "off"
         val v = when (cur) { "off" -> "all"; "all" -> "one"; else -> "off" }
         patchState { it.copy(repeat = v) }
+        // The song queued after this one in the player depends on repeat (Repeat One queues this song again). The
+        // server's answer won't redo it: by then this phone's state already shows the new mode, so nothing differs.
+        engine.upcomingChanged()
         scope.launch { cmd("repeat", buildJsonObject { put("value", v) }) }
     }
 
