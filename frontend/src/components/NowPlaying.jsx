@@ -57,7 +57,8 @@ export default function NowPlaying() {
   const src = (s.queue || [])[s.queue_index]?.source;
   const from = src === 'autoplay' ? (s.context?.title ? `Songs like ${s.context.title}` : 'Songs like what you played')
     : src === 'queue' ? 'Your queue' : (s.context?.title || t.album?.title || 'Your queue');
-  const fromLabel = src === 'autoplay' ? 'Autoplay' : 'Playing from';
+  // the app's wording: "Playing from your library" over "All songs"
+  const fromLabel = src === 'autoplay' ? 'Autoplay' : s.context?.type === 'library' ? 'Playing from your library' : 'Playing from';
   const stage = (
     <>
       <div className="np-top" {...(phone ? headSwipe : {})}>
@@ -83,11 +84,12 @@ export default function NowPlaying() {
         <Transport big />
         <div className="np-extra">
           <ConnectButton><Cap>Devices</Cap></ConnectButton>
+          <span className="np-extra-gap" />
           {phone && <button className="icon-btn" aria-label="Show lyrics" onClick={() => lyrRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Icon name="lyrics" /><Cap>Lyrics</Cap></button>}
-          <SleepButton><Cap>Sleep</Cap></SleepButton>
+          {!phone && <SleepButton><Cap>Sleep</Cap></SleepButton>}
           <JamButton><Cap>Jam</Cap></JamButton>
           <button className={`icon-btn ${rp === 'queue' ? 'on' : ''}`} aria-label="Queue" aria-pressed={rp === 'queue'} onClick={openQueue}><Icon name="queue" /><Cap>Queue</Cap></button>
-          <div className="np-vol"><VolumeControl /></div>
+          {!phone && <div className="np-vol"><VolumeControl /></div>}
         </div>
       </div>
     </>

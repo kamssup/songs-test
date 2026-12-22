@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../lib/store';
-import { settingsStore, authStore, updateSettings, applyTheme, ACCENTS, setUi, toast, toastError } from '../lib/stores';
+import { settingsStore, authStore, updateSettings, applyTheme, setUi, toast, toastError } from '../lib/stores';
 import { api } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { dateOnly } from '../lib/fmt';
@@ -237,7 +237,6 @@ export default function Settings() {
   const s = useStore(settingsStore);
   const transcodes = useStore(authStore, (a) => a.config?.transcoding !== false);
   const set = (patch, theme) => { updateSettings(patch); if (theme) applyTheme(); };
-  const custom = /^#[0-9a-f]{6}$/i.test(s.accent) ? s.accent : '#2dd4bf';
   return (
     <div className="page settings-page">
       <h1 className="h-page">Settings</h1>
@@ -246,23 +245,6 @@ export default function Settings() {
       <AppSection />
 
       <Section id="appearance" title="Appearance">
-        <Segmented label="Theme" value={s.theme} testid="settings-theme" onChange={(v) => set({ theme: v }, true)}
-          options={[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']]} />
-        <div className="set-row" role="group" aria-label="Accent colour" data-testid="settings-accent">
-          <span className="set-label"><span>Accent colour</span></span>
-          <div className="row wrap" style={{ gap: 8 }}>
-            {ACCENTS.map(([name, hex]) => (
-              <button key={hex} type="button" className={`swatch ${s.accent.toLowerCase() === hex ? 'on' : ''}`} style={{ background: hex }}
-                aria-label={name} aria-pressed={s.accent.toLowerCase() === hex} title={name} onClick={() => set({ accent: hex }, true)}>
-                {s.accent.toLowerCase() === hex && <Icon name="check" size={16} style={{ color: '#000' }} />}
-              </button>
-            ))}
-            <label className="swatch-custom">
-              <span className="sr-only">Custom accent colour</span>
-              <input type="color" value={custom} onChange={(e) => set({ accent: e.target.value }, true)} data-testid="settings-accent-custom" />
-            </label>
-          </div>
-        </div>
         <Segmented label="Density" value={s.density} testid="settings-density" onChange={(v) => set({ density: v }, true)}
           options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} />
       </Section>

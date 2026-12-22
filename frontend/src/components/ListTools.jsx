@@ -4,6 +4,7 @@ import { openMenu, artistNames } from './ContextMenu';
 import { sortTracks } from './TrackTable';
 import { togglePlay, playerStore, shuffleMode, cycleShuffle } from '../player/sync';
 import { useStore } from '../lib/store';
+import { go } from '../lib/nav';
 
 /** Find, sort and select for a page of songs, the same on every playlist, album and Liked Songs page. */
 export function useListTools(defaultSort = 'default') {
@@ -87,7 +88,8 @@ export function ListFind({ tools, hint = 'Find in this list' }) {
   );
 }
 
-/** A slim bar that takes the page's title (and a play button) once the header scrolls out of sight. */
+/** A slim bar that takes the page's title once the header scrolls out of sight: with a play button on wide screens,
+ *  and on phones the app's "← Title" bar (back arrow and title on the cover's colour). */
 export function StickyTitle({ title, onPlay, playing, watch }) {
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -99,6 +101,7 @@ export function StickyTitle({ title, onPlay, playing, watch }) {
   }, [watch]);
   return (
     <div className={`coll-bar ${shown ? 'on' : ''}`} aria-hidden={!shown} data-testid="coll-bar">
+      <button className="icon-btn coll-back" tabIndex={shown ? 0 : -1} aria-label="Go back" onClick={() => (window.history.state?.idx > 0 ? window.history.back() : go('/'))} data-testid="coll-back"><Icon name="back" /></button>
       {onPlay && <button className="list-play small" tabIndex={shown ? 0 : -1} onClick={playing ? togglePlay : onPlay} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={18} /></button>}
       <span className="ell">{title}</span>
     </div>

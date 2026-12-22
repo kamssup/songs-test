@@ -198,7 +198,7 @@ fun NowPlaying(app: AppUi) {
     })
     val base = rememberCoverColor(t?.cover_id, parseColor(t?.color) ?: hashColor((t?.album?.id ?: t?.id ?: 0).toString()))
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player)).background(rememberDots(Color.White.copy(alpha = 0.05f)))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(base, Color.Black, 0.05f), 0.5f to lerp(base, DarkEcho.player, 0.55f), 1f to DarkEcho.player))
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .clickable(enabled = false) {}.testTag("now-playing"),
     ) {
@@ -261,12 +261,13 @@ fun NowPlaying(app: AppUi) {
                 ControlButton(Icons.Rounded.SkipPrevious, "Previous", onClick = { sync.prev() }, enabled = control, iconSize = 40.dp)
                 Box(Modifier.weight(1.7f), contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.widthIn(max = 68.dp).fillMaxWidth().aspectRatio(1f).shadow(16.dp, CircleShape, ambientColor = base, spotColor = base)
-                            .clip(CircleShape).background(White).clickable { sync.togglePlay() },
+                        Modifier.widthIn(max = 68.dp).fillMaxWidth().aspectRatio(1f).shadow(10.dp, CircleShape)
+                            // the amber play button, the same as on every other screen
+                            .clip(CircleShape).background(e.mustard).clickable { sync.togglePlay() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (ui.buffering && ui.isActive && s.is_playing) CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xFF121212), strokeWidth = 3.dp)
-                        else Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = Color(0xFF121212), modifier = Modifier.size(38.dp))
+                        if (ui.buffering && ui.isActive && s.is_playing) CircularProgressIndicator(Modifier.size(28.dp), color = e.mustardInk, strokeWidth = 3.dp)
+                        else Icon(if (s.is_playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.is_playing) "Pause" else "Play", tint = e.mustardInk, modifier = Modifier.size(38.dp))
                     }
                 }
                 ControlButton(Icons.Rounded.SkipNext, "Next", onClick = { sync.next() }, enabled = control, iconSize = 40.dp)
@@ -446,7 +447,8 @@ private fun WaveformBar(bars: List<Int>, value: Float, onChange: (Float) -> Unit
     val reduce = LocalReduceMotion.current
     val grow = remember(bars) { Animatable(if (reduce) 1f else 0f) }
     LaunchedEffect(bars) { if (!reduce) grow.animateTo(1f, tween(450)) }
-    val playedColors = listOf(lerp(e.mustard, White, 0.35f), lerp(e.accent, White, 0.2f))
+    // played bars are white, the rest dim, like the progress line everywhere else (no tint)
+    val playedColors = listOf(White, White)
     val rest = White.copy(alpha = if (enabled) 0.28f else 0.18f)
     val head = White
     Canvas(

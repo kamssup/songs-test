@@ -72,10 +72,12 @@ test('admin sections navigate correctly and the table scrolls within its own con
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('malformed playlist paths show an error without crashing the app', async ({ page }) => {
+test('malformed playlist paths show an error without crashing the app', async ({ page }, ti) => {
   await page.goto('/playlist/%25');
   await expect(page.getByRole('heading', { name: 'That did not work' })).toBeVisible();
-  await expect(page.getByTestId('account-menu')).toBeVisible();
+  // a way on: phones show only the back button above a song list (like the app) and the tab bar below
+  if (ti.project.name === 'phone') { await expect(page.getByTestId('nav-back')).toBeVisible(); await expect(page.getByTestId('tabbar')).toBeVisible(); }
+  else await expect(page.getByTestId('account-menu')).toBeVisible();
 });
 
 test('short listening history shows accurate wrapped totals', async ({ page, context, playwright, baseURL }, ti) => {

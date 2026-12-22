@@ -2,17 +2,16 @@
 
 package com.abinaavk.songs.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -22,9 +21,10 @@ import androidx.compose.ui.unit.sp
 import com.abinaavk.songs.R
 
 /**
- * The Songs palette, "Afterglow": a deep indigo night (dark) or a lavender-white day (light), with an ultraviolet
- * brand colour (the [mustard] slot, kept for the play button, switches and selected chips), a coral pop for hearts
- * and the song playing ([accent]) and mint for downloads ([teal]). Pages also take colour from the cover art.
+ * The Songs palette: two colours only. A neutral graphite for every surface and line (greys, no tint), and one warm
+ * amber [Accent] for everything that is "on": the play button, selected pills, switches, hearts, the song playing and
+ * downloads. Dark only. Pages and the player still take their colour from the cover art.
+ * ([mustard] and [teal] are older names kept so call sites read the same; they are the accent too.)
  */
 @Immutable
 data class Echo(
@@ -49,29 +49,29 @@ data class Echo(
     val ok: Color,
     val dark: Boolean,
 ) {
-    /** The brand gradient: ultraviolet into coral, for the play button and selected chips. */
-    val brand: Brush get() = Brush.linearGradient(listOf(mustard, accent))
+    /** The accent as a brush, for places that took the old gradient. */
+    val brand: Brush get() = SolidColor(mustard)
 }
 
+/** The one accent colour, and the ink that reads on it. */
+val Accent = Color(0xFFF2B544)
+val AccentInk = Color(0xFF17130A)
+
 val DarkEcho = Echo(
-    bg = Color(0xFF100E1F), panel = Color(0xFF18152B), elev = Color(0xFF221E3A), elev2 = Color(0xFF2E2950),
-    text = Color(0xFFF7F5FF), muted = Color(0xFFABA5C8), line = Color(0x1FF7F5FF), accent = Color(0xFFFF5E7E),
-    mustard = Color(0xFF8B6CFF), mustardInk = Color(0xFFFFFFFF), teal = Color(0xFF2BD9A8),
-    player = Color(0xFF0B0918), playerInk = Color(0xFFF7F5FF), playerMuted = Color(0xFFC9C3E6), playerTrack = Color(0x4DF7F5FF),
-    onFeat = Color(0xFFFFFFFF), kicker = Color(0xFFFFD66B), danger = Color(0xFFFF7A85), ok = Color(0xFF4ADE9F), dark = true,
+    bg = Color(0xFF0E0E10), panel = Color(0xFF17171A), elev = Color(0xFF212125), elev2 = Color(0xFF2C2C31),
+    text = Color(0xFFF4F4F5), muted = Color(0xFFA1A1A8), line = Color(0x1FFFFFFF), accent = Accent,
+    mustard = Accent, mustardInk = AccentInk, teal = Accent,
+    player = Color(0xFF0B0B0C), playerInk = Color(0xFFF4F4F5), playerMuted = Color(0xFFB4B4BB), playerTrack = Color(0x40FFFFFF),
+    onFeat = Color(0xFFFFFFFF), kicker = Accent, danger = Color(0xFFFF6B6B), ok = Accent, dark = true,
 )
 
-val LightEcho = DarkEcho.copy(
-    bg = Color(0xFFF6F4FF), panel = Color(0xFFFFFFFF), elev = Color(0xFFEDE9FC), elev2 = Color(0xFFDFD9F7),
-    text = Color(0xFF17142B), muted = Color(0xFF5E5878), line = Color(0x1A17142B), accent = Color(0xFFF0386B),
-    mustard = Color(0xFF6A4CF5), teal = Color(0xFF0FA37F),
-    player = Color(0xFF17142B), danger = Color(0xFFC62839), ok = Color(0xFF13804F), dark = false,
-)
+/** There is no light theme any more; kept as a name so older code still compiles. */
+val LightEcho = DarkEcho
 
 val LocalEcho = staticCompositionLocalOf { DarkEcho }
 
-/** Liked songs: a red heart everywhere, the same as the website. */
-val LikeRed = Color(0xFFFF3B4F)
+/** Liked songs: the heart is the accent, the same as the website. */
+val LikeRed = Accent
 
 private fun fraunces(w: Int) = Font(R.font.fraunces, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 private fun workSans(w: Int) = Font(R.font.worksans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
@@ -99,15 +99,11 @@ private val TYPOGRAPHY by lazy { typography() }
 
 @Composable
 fun SongsTheme(theme: String, content: @Composable () -> Unit) {
-    val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-    val e = if (dark) DarkEcho else LightEcho
-    val scheme = if (dark) darkColorScheme(
-        primary = e.mustard, onPrimary = Color.White, secondary = e.accent, onSecondary = Color.White, tertiary = e.teal,
-        background = e.bg, onBackground = e.text, surface = e.panel, onSurface = e.text, surfaceVariant = e.elev, onSurfaceVariant = e.muted,
-        surfaceContainer = e.panel, surfaceContainerHigh = e.elev, surfaceContainerHighest = e.elev2, surfaceContainerLow = e.panel,
-        outline = e.line, outlineVariant = e.line, error = e.danger,
-    ) else lightColorScheme(
-        primary = e.mustard, onPrimary = Color.White, secondary = e.accent, onSecondary = Color.White, tertiary = e.teal,
+    // Dark only (the theme setting is gone; [theme] is ignored).
+    val dark = true
+    val e = DarkEcho
+    val scheme = darkColorScheme(
+        primary = e.mustard, onPrimary = e.mustardInk, secondary = e.accent, onSecondary = e.mustardInk, tertiary = e.teal,
         background = e.bg, onBackground = e.text, surface = e.panel, onSurface = e.text, surfaceVariant = e.elev, onSurfaceVariant = e.muted,
         surfaceContainer = e.panel, surfaceContainerHigh = e.elev, surfaceContainerHighest = e.elev2, surfaceContainerLow = e.panel,
         outline = e.line, outlineVariant = e.line, error = e.danger,
@@ -142,8 +138,8 @@ fun android.app.Activity.lightSystemBars(light: Boolean) {
 
 /** A stable colour for a cover with no art, like the website's hashColor. */
 fun hashColor(key: String): Color {
-    // Bright, distinct hues, so songs without covers still look lively and different from each other.
-    val palette = listOf(0xFF7C5CFF, 0xFFFF5E7E, 0xFFFF9F1C, 0xFF14C79A, 0xFF3D8BFF, 0xFFD946EF, 0xFFFF6B3D, 0xFF6BCB3A, 0xFF00B8D9, 0xFFE8456B)
+    // Graphite shades only: songs without covers stay apart from each other without adding colours.
+    val palette = listOf(0xFF3A3A40, 0xFF44444B, 0xFF34343A, 0xFF4C4C53, 0xFF3F3F46, 0xFF48484F)
     return Color(palette[(key.hashCode() and 0x7fffffff) % palette.size])
 }
 
@@ -168,10 +164,6 @@ fun rememberDots(color: Color): androidx.compose.ui.graphics.Brush {
     }
 }
 
-/** The dot pattern in the theme's colour: light dots on the dark theme, dark dots on the light one. */
+/** The old dot pattern is gone (plain surfaces read cleaner); kept as a no-op brush for its callers. */
 @androidx.compose.runtime.Composable
-fun themeDots(): androidx.compose.ui.graphics.Brush {
-    val e = LocalEcho.current
-    return rememberDots(if (e.dark) Color.White.copy(alpha = 0.05f) else Color(0xFF17142B).copy(alpha = 0.06f))
-}
-
+fun themeDots(): androidx.compose.ui.graphics.Brush = SolidColor(Color.Transparent)

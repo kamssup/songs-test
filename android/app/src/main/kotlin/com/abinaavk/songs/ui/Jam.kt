@@ -123,8 +123,8 @@ fun JamSheet(app: AppUi) {
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("jam-sheet")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(e.brand), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Groups, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(e.mustard), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Groups, null, tint = e.mustardInk, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -256,7 +256,7 @@ private fun InJam(app: AppUi, jam: JamInfo, busy: Boolean, act: (suspend (Player
             Spacer(Modifier.width(12.dp))
             Switch(
                 jam.everyoneControls, { v -> act { s -> s.setJamControl(v) } }, enabled = !busy,
-                colors = SwitchDefaults.colors(checkedTrackColor = e.mustard, checkedThumbColor = e.mustardInk),
+                colors = SwitchDefaults.colors(checkedTrackColor = e.text, checkedThumbColor = e.bg),
                 modifier = Modifier.testTag("jam-control"),
             )
         }

@@ -41,7 +41,7 @@ function Browse() {
       <Async state={g} skeleton={<SkeletonRows n={4} />} empty={(d) => (asList(d).length ? null : <Empty icon="search" title="Search your library">Find songs, artists, albums and playlists.</Empty>)}>
         {(d) => (
           <div className="genre-grid">
-            {asList(d).map((x) => <Link key={x.name} className="genre-tile" style={{ background: x.color }} to={`/genre/${encodeURIComponent(x.name)}`}>{x.name}</Link>)}
+            {asList(d).map((x) => <Link key={x.name} className="genre-tile" style={{ background: x.color }} to={`/genre/${encodeURIComponent(x.name)}`}>{x.name}<span className="gt-ic" aria-hidden="true"><Icon name="album" size={30} /></span></Link>)}
           </div>
         )}
       </Async>

@@ -8,7 +8,7 @@ import { playContext, playTracks, playerStore, togglePlay } from '../player/sync
 import { openMenu, trackMenuItems } from './ContextMenu';
 import { go } from '../lib/nav';
 import { dur } from '../lib/fmt';
-import { useLiked } from '../lib/likes';
+import { useLiked, toggleLike } from '../lib/likes';
 import { StickyTitle } from './ListTools';
 
 const nm = (x) => (x == null ? '' : typeof x === 'string' ? x : x.name || x.title || '');
@@ -24,11 +24,11 @@ export function itemInfo(kind, it) {
   switch (kind) {
     case 'albums': return { to: `/album/${it.id}`, title: it.title, sub: [nm(it.album_artist) || nm(it.artist), it.year].filter(Boolean).join(' · '), cover: it.cover_id, color: it.color, play: () => playContext('album', it.id, 0, it.title) };
     case 'artists': return { to: `/artist/${it.id}`, title: it.name, sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'}` : 'Artist', cover: it.image_id ?? it.cover_id, color: it.color, round: true, play: () => playContext('artist', it.id, 0, it.name) };
-    case 'playlists': if (it.type === 'downloads') return { to: '/downloads', title: it.name || 'Downloaded', sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'} on this device` : 'On this device', color: '#14c79a', icon: 'download' };
-      if (it.type === 'library') return { to: '/songs', title: it.name || 'All songs', sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'}` : 'Every song here', covers: it.cover_ids, cover: it.cover_ids?.[0], color: '#14c79a', icon: (it.cover_ids || []).length ? undefined : 'radio', play: () => playContext('library', 'all', 0, 'All songs') };
-      if (it.type === 'likes' || it.id === 'liked') return { to: '/liked', title: it.name || 'Liked Songs', sub: it.track_count != null ? `${it.track_count} songs` : 'Playlist', cover: it.cover_id, color: '#7c5cff', icon: 'heart-fill', play: () => playContext('likes', 'liked', 0, 'Liked Songs') };
+    case 'playlists': if (it.type === 'downloads') return { to: '/downloads', title: it.name || 'Downloaded', sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'} on this device` : 'On this device', icon: 'download' };
+      if (it.type === 'library') return { to: '/songs', title: it.name || 'All songs', sub: it.track_count != null ? `${it.track_count} ${it.track_count === 1 ? 'song' : 'songs'}` : 'Every song on Songs', covers: it.cover_ids, cover: it.cover_ids?.[0], icon: (it.cover_ids || []).length ? undefined : 'radio', play: () => playContext('library', 'all', 0, 'All songs') };
+      if (it.type === 'likes' || it.id === 'liked') return { to: '/liked', title: it.name || 'Liked Songs', sub: it.track_count != null ? `${it.track_count} songs` : 'Playlist', cover: it.cover_id, icon: 'heart-fill', play: () => playContext('likes', 'liked', 0, 'Liked Songs') };
       return { to: `/playlist/${it.id}`, title: it.name || it.title, sub: it.collaborative ? `Collaborative · ${it.mine === false && it.owner_name ? it.owner_name : 'you'}` : it.description || (it.track_count != null ? `${it.track_count} songs` : 'Playlist'), cover: it.cover_id, covers: it.cover_ids || it.covers, color: it.color, play: () => playContext('playlist', it.id, 0, it.name || it.title) };
-    case 'mixes': return { to: `/playlist/${it.id}`, title: it.title || it.name, sub: it.subtitle || it.description || 'Made for you', cover: it.cover_id, covers: it.cover_ids || it.covers, color: it.color, play: () => playContext(it.type || 'playlist', it.id, 0, it.title || it.name) };
+    case 'mixes': return { to: `/playlist/${it.id}`, title: it.title || it.name, sub: it.subtitle || it.description || 'Made for you', cover: it.cover_id ?? it.cover_ids?.[0], covers: it.cover_ids || it.covers, color: it.color, play: () => playContext(it.type || 'playlist', it.id, 0, it.title || it.name) };
     case 'genres': return { to: `/genre/${encodeURIComponent(it.name)}`, title: it.name, sub: it.count != null ? `${it.count} songs` : '', cover: null, color: it.color };
     default: return { to: it.album ? `/album/${it.album.id}` : '#', title: it.title, sub: nm(it.artist), cover: it.cover_id, color: it.color, track: it, play: () => playTracks([it], 0) };
   }
@@ -41,7 +41,7 @@ export function MediaCard({ kind, item }) {
   return (
     <div className={`cardx ${f.round ? 'is-round' : ''}`} onContextMenu={onMenu} data-testid="media-card">
       <div className="cardx-art">
-        {f.icon ? <div className="cover" style={{ background: `linear-gradient(135deg, ${f.color}, #ff5e7e)`, color: '#ffffff' }}><Icon name={f.icon} size="42%" /></div>
+        {f.icon ? <div className="cover icon-tile"><Icon name={f.icon} size="42%" /></div>
           : f.covers && f.covers.length >= 4 ? <Mosaic ids={f.covers} /> : <Cover id={f.cover} color={f.color} round={f.round} icon={kind === 'playlists' ? 'playlist' : 'album'} label={f.title} />}
         {f.play && <button className="fab" aria-label={`Play ${f.title}`} onClick={(e) => { e.preventDefault(); f.play(); }}><Icon name="play" size={18} /></button>}
       </div>
@@ -61,7 +61,7 @@ export function MediaRow({ kind, item }) {
     <li className="media-row" data-testid="media-row">
       <Link to={f.to} className="media-row-link">
         <span className={`media-row-art ${f.round ? 'is-round' : ''}`}>
-          {f.icon ? <span className="cover" style={{ background: `linear-gradient(135deg, ${f.color}, #ff5e7e)`, color: '#ffffff', display: 'grid', placeItems: 'center' }}><Icon name={f.icon} size="46%" /></span>
+          {f.icon ? <span className="cover icon-tile"><Icon name={f.icon} size="46%" /></span>
             : f.covers && f.covers.length >= 4 ? <Mosaic ids={f.covers} /> : <Cover id={f.cover} color={f.color} size={96} round={f.round} icon={kind === 'playlists' ? 'playlist' : 'album'} label={f.title} />}
         </span>
         <span className="media-row-text"><span className="ell">{f.title}</span><span className="muted ell">{f.sub}</span></span>
@@ -77,7 +77,7 @@ export function SongRow({ track, list, index }) {
   const liked = useLiked(track);
   const artists = (track.artists?.length ? track.artists : [track.artist]).filter((a) => a && a.id != null && a.name);
   return (
-    <li className={`ep song ${cur ? 'on' : ''}`} onContextMenu={(e) => openMenu(e, trackMenuItems(track), { title: track.title })} data-testid="song-row">
+    <li className={`ep song ${cur ? 'on' : ''}`} onClick={(e) => { if (e.target.closest('button, a') || !window.matchMedia?.('(max-width: 759px)').matches) return; if (cur) togglePlay(); else playTracks(list, index); }} onContextMenu={(e) => openMenu(e, trackMenuItems(track), { title: track.title })} data-testid="song-row">
       <button className="pb" aria-label={cur && playing ? `Pause ${track.title}` : `Play ${track.title}`} onClick={() => (cur ? togglePlay() : playTracks(list, index))}>
         <Icon name={cur && playing ? 'pause' : 'play'} size={15} />
       </button>
@@ -89,6 +89,9 @@ export function SongRow({ track, list, index }) {
       {cur && <Equalizer playing={playing} />}
       {liked && <Icon name="heart-fill" size={14} className="liked-dot" title="Liked" />}
       <span className="ep-dur">{dur(track.duration_ms)}</span>
+      {/* phones: the app's heart button (the play button and length are hidden there; tapping the row plays) */}
+      <button className={`icon-btn sm ep-like ${liked ? 'on' : ''}`} aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`} aria-pressed={liked}
+        onClick={(e) => { e.stopPropagation(); toggleLike(track); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={20} /></button>
       <button className="icon-btn sm" aria-label={`More options for ${track.title}`} aria-haspopup="menu" onClick={(e) => openMenu(e, trackMenuItems(track), { anchor: true, alignRight: true, title: track.title })}><Icon name="more" size={18} /></button>
     </li>
   );
