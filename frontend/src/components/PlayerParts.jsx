@@ -130,13 +130,13 @@ export function LikeButton({ track, className = '' }) {
   return <button className={`icon-btn ${liked ? 'on' : ''} ${className}`} aria-label={liked ? 'Remove from Liked Songs' : 'Save to Liked Songs'} aria-pressed={liked} onClick={() => toggleLike(track)} data-testid="like-current"><Icon name={liked ? 'heart-fill' : 'heart'} /></button>;
 }
 
-export function ConnectButton({ children }) {
+export function ConnectButton({ children, testId = 'connect-btn' }) {
   const open = useStore(uiStore, (s) => s.deviceMenu);
   const s = useStore(playerStore, (x) => x.state);
   const me = useStore(playerStore, (x) => x.deviceId);
   const remote = s && s.active_device_id && s.active_device_id !== me;
   return (
-    <button className={`icon-btn ${remote ? 'on' : ''}`} aria-label="Devices: connect to a device" aria-haspopup="dialog" aria-expanded={open} data-testid="connect-btn" onClick={(e) => { e.stopPropagation(); setUi({ deviceMenu: !open }); }}>
+    <button className={`icon-btn ${remote ? 'on' : ''}`} aria-label="Devices: connect to a device" aria-haspopup="dialog" aria-expanded={open} data-testid={testId} onClick={(e) => { e.stopPropagation(); setUi({ deviceMenu: !open }); }}>
       <Icon name="devices" />{children}
     </button>
   );

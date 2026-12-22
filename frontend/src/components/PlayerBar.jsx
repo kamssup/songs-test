@@ -13,7 +13,7 @@ import { SeekBar, Transport, VolumeControl, LikeButton, ConnectButton, ArtistLin
 
 const names = (t) => (t.artists?.length ? t.artists : [t.artist]).map((a) => a?.name).filter(Boolean).join(', ');
 
-/** Phones: one compact row (cover, title, like, play) with a thin progress line. Swipe to change track, up to open. */
+/** Phones: one compact row (cover, title, devices, like, play), tinted with the cover's colour, with a thin progress line. Swipe to change track, up to open. */
 function Mini({ s }) {
   const t = s.track;
   const pos = usePosition(500);
@@ -25,6 +25,7 @@ function Mini({ s }) {
         <Cover id={t.cover_id} color={t.color} size={96} label={t.album?.title || t.title} />
         <span className="ntxt"><b className="ell">{t.title}</b><small className="ell">{names(t)}</small><span className="sr-only"> Open now playing</span></span>
       </button>
+      <ConnectButton testId="mini-connect" />
       <LikeButton track={t} />
       <button className="mini-play" aria-label={s.is_playing ? 'Pause' : 'Play'} onClick={togglePlay}><Icon name={s.is_playing ? 'pause' : 'play'} size={28} /></button>
       <div className="mini-bar" aria-hidden="true"><i style={{ width: pct(pos, t.duration_ms) }} /></div>

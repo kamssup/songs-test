@@ -2,6 +2,7 @@
 
 package com.abinaavk.songs.ui
 
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.derivedStateOf
 
@@ -183,6 +184,8 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
     var focusSearch by mutableStateOf(false)
     /** A sheet to open over the full player: lyrics, queue, devices or sleep. */
     var playerSheet by mutableStateOf<String?>(null)
+    /** The device picker opened from the mini player (the full player has its own). */
+    var devicesOpen by mutableStateOf(false)
     /** The Jam sheet (listen together), opened from the player, the profile menu or an invite link. */
     var jamOpen by mutableStateOf(false)
     /** The song whose details ("View credits") are showing. */
@@ -373,6 +376,7 @@ private fun MainScaffold(activity: MainActivity) {
                 bottomBar = {
                     Column(Modifier.background(Brush.verticalGradient(0f to e.bg.copy(alpha = 0f), 0.18f to e.bg.copy(alpha = 0.94f), 1f to e.bg)).navigationBarsPadding()) {
                         MiniPlayer(app)
+                        if (app.devicesOpen && !app.playerOpen) DevicesSheet(app, onClose = { app.devicesOpen = false })
                         BottomTabs(app)
                     }
                 },
@@ -658,9 +662,11 @@ private fun MiniPlayer(app: AppUi) {
     // the player's large cover loads while the mini player shows, so opening the player shows it at once
     val mctx = LocalContext.current
     LaunchedEffect(t.cover_id) { prefetchCovers(mctx, listOf(t.cover_id), 800) }
-    // A calm panel with a hint of the song's colour, so it sits well on any page's own colour.
+    // Dark theme: a deep shade of the cover's colour, so the song is recognisable at a glance and white text stays
+    // readable. Light theme: a soft wash of it fading into a pale panel, under dark text.
     val panel = if (e.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F4)
-    val bg = Brush.horizontalGradient(listOf(lerp(panel, base, if (e.dark) 0.22f else 0.14f), panel))
+    val bg = if (e.dark) SolidColor(lerp(Color.Black, base, 0.42f))
+        else Brush.horizontalGradient(listOf(lerp(panel, base, 0.18f), panel))
     Column(
         Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().shadow(8.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp)).background(bg)
@@ -688,6 +694,10 @@ private fun MiniPlayer(app: AppUi) {
                     val line = artistLine(t)
                     if (line.isNotEmpty()) Text(line, color = e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            // where it plays: the same picker as the full player's, without opening the player
+            IconButton(onClick = { app.devicesOpen = true }, modifier = Modifier.testTag("mini-devices")) {
+                Icon(Icons.Rounded.Devices, "Devices", tint = if (other) e.teal else e.text, modifier = Modifier.size(22.dp))
             }
             val liked = app.liked(t)
             IconButton(onClick = { app.like(t, !liked) }) {

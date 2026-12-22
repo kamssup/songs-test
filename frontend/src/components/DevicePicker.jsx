@@ -17,7 +17,7 @@ export default function DevicePicker() {
   useEffect(() => setName(myName), [myName, open]);
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('[data-testid=connect-btn]')) setUi({ deviceMenu: false }); };
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('[data-testid=connect-btn], [data-testid=mini-connect]')) setUi({ deviceMenu: false }); };
     const onKey = (e) => { if (e.key === 'Escape') setUi({ deviceMenu: false }); };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);

@@ -19,9 +19,19 @@ export function Avatar({ user, size = 36 }) {
 
 export const NAV = [['/', 'Home', 'home', true], ['/library', 'Library', 'library'], ['/downloads', 'Downloads', 'download']];
 
+/** Whether the page is showing its dark theme: the setting, or the device's when it follows the device. */
+function showingDark(theme) {
+  if (theme === 'dark' || theme === 'light') return theme === 'dark';
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+}
+
 export function accountItems(user, theme) {
+  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const android = detectPlatform().android && authStore.get().config?.android;
+  const dark = showingDark(theme);
   const items = [
-    { label: 'Account', icon: 'user', onClick: () => go('/account') },
+    // no "Account" row of its own: the profile at the top of the menu opens it (as in the app's drawer)
+    ...(user ? [] : [{ label: 'Account', icon: 'user', onClick: () => go('/account') }]),
     { label: 'Settings', icon: 'settings', onClick: () => go('/settings') },
     { label: 'Your stats', icon: 'chart', onClick: () => go('/stats') },
     ...((authStore.get().config?.wrapped_years || []).length ? [{ label: 'Wrapped', icon: 'sparkle', onClick: () => go('/wrapped') }] : []),
@@ -29,13 +39,22 @@ export function accountItems(user, theme) {
   ];
   if (user && user.role === 'admin') items.push({ label: 'Admin', icon: 'shield', onClick: () => go('/admin') });
   items.push({ hr: true },
-    { label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: 'moon', onClick: () => updateSettings({ theme: theme === 'dark' ? 'light' : 'dark' }) },
-    { label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) },
-    ...(installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
+    // what's on screen decides the wording: "Switch to dark theme" showed while the page was already dark
+    { label: dark ? 'Switch to light theme' : 'Switch to dark theme', icon: 'moon', onClick: () => updateSettings({ theme: dark ? 'light' : 'dark' }) },
+    // no keyboard on a phone: the shortcuts would only be noise there
+    ...(touch ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) }]),
+    // on Android with the app available, the APK is the one way to install (two download rows looked the same)
+    ...(!android && installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
     ...(authStore.get().config.android ? [{ label: 'Android app (APK)', icon: 'download', onClick: () => { downloadApk(); } }] : []),
     { hr: true },
     { label: 'Log out', icon: 'logout', onClick: async () => { await logout(); go('/login'); } });
   return items;
+}
+
+/** The top of the account menu: the picture and name, opening the account page (like the app's drawer). */
+export function accountProfile(user) {
+  if (!user) return null;
+  return { node: <Avatar user={user} size={44} />, name: user.display_name || user.email, sub: 'View profile', onClick: () => go('/account') };
 }
 
 /** Download progress for collections, shown in the header so it is visible on every page. */
@@ -67,7 +86,11 @@ function ApkPill() {
 
 function InstallButton() {
   const st = useStore(installStore);
+  const app = useAndroidApp();
   if (st.installed || !st.canPrompt) return null;
+  // On Android with the app available, the APK pill is the one way in: two download icons side by side (their
+  // labels are hidden on phones) looked like the same button twice.
+  if (app && detectPlatform().android) return null;
   return (
     <button className="dl-pill install-pill" onClick={() => startInstall()} aria-label="Install Songs as an app" data-testid="install-btn">
       <Icon name="download" size={16} /><span>Install</span>
@@ -142,7 +165,7 @@ export default function Header() {
           <DownloadPill />
           <InstallButton />
           <ApkPill />
-          <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user, theme), { anchor: true, alignRight: true })} data-testid="account-menu">
+          <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user, theme), { anchor: true, alignRight: true, profile: accountProfile(user) })} data-testid="account-menu">
             {user ? <Avatar user={user} /> : <Icon name="user" />}
           </button>
         </div>

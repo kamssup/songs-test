@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed (Dec 22, Songs 1.7.10: ideas from Spotify's app, on the app and the website)
+- **The mini player takes the song's colour.** In dark theme it is a deep shade of the cover's colour (it was a faint wash fading to grey), so the song is recognisable at a glance; light theme keeps a soft wash under dark text. App and website.
+- **Devices button on the mini player**, opening the same device picker as the full player, without opening the player. App and website (phones).
+- **Named Sort, Find and Select buttons** on every song list, under the download, shuffle and play row (they were three unlabelled icons). Sort shows the order's name once another is picked, and each lights up while on. App and website.
+- **Download mark in Your Library**: playlists (and Liked Songs) that download their songs by themselves show a small download icon before their details. App.
+- **Website top bar on phones**: on song-list pages the profile picture stays in the right corner (it slid next to the back button once the logo was hidden), and the bright pink APK and Install pills became one quiet round button: on Android with the app available, only the APK is offered, in the bar and in the account menu.
+- **Website account menu** starts with your picture, name and "View profile" (in place of an "Account" row), says "Switch to light theme" when the page is dark (it went by the setting, so "match device" on a dark device offered dark), and leaves out Keyboard shortcuts on touch screens.
+- App: the Devices sheet says "No other devices are online" when it lists devices that are signed in but not connected ("signed in" contradicted the list).
+
 ### Fixed (Dec 22, Songs for Android 1.7.9: walkthrough of every screen on a phone)
 - **Light theme: the status bar is readable.** The clock, battery and signal icons followed the phone's dark mode instead of the app's theme, so with the phone dark and Songs set to Light they were white on a light screen. They now follow the app's theme, and turn white while the full player (dark in both themes) is open.
 - **Fields open with the keyboard ready:** Find in a list, Rename playlist (the old name selected, so typing replaces it), New playlist from a song's Add to playlist, Edit name, and Name this phone. Before, each needed a second tap on the field.

@@ -1,9 +1,9 @@
 {
-  "version": "1.7.9",
+  "version": "1.7.10",
   "date": "2026-12-22",
   "whats_new": [
-    "In Light theme the clock and battery at the top of the screen are readable again.",
-    "Find, Rename, New playlist, Edit name and Name this phone open with the keyboard ready.",
-    "After Add to queue, Add to playlist or Download on picked songs, the picks clear, so they aren't added twice."
+    "The mini player takes on the colour of the song's cover, and has a Devices button to pick where music plays.",
+    "Song lists have named Sort, Find and Select buttons; Sort shows the order you picked.",
+    "Playlists that download by themselves show a small download mark in Your Library."
   ]
 }

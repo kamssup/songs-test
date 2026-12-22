@@ -742,7 +742,7 @@ private fun QueueItemRow(app: AppUi, q: QueueEntry, at: Int, idx: Int, control: 
 }
 
 @Composable
-private fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
+internal fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
     val e = LocalEcho.current
     val ui by app.graph.player.ui.collectAsState()
     val sync = app.sync ?: return
@@ -780,7 +780,9 @@ private fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
             Icon(Icons.Rounded.PhoneAndroid, null, tint = if (playingHere) e.mustard else e.text, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(8.dp))
-        if (others.isEmpty()) Text("No other devices are signed in to Songs right now. Open Songs on a computer or another phone to play there.",
+        // "signed in" read wrong above a list of devices that are signed in but not connected: say online instead
+        if (others.isEmpty()) Text(if (offline.isEmpty()) "No other devices are signed in to Songs right now. Open Songs on a computer or another phone to play there."
+            else "No other devices are online right now. Open Songs on one of them to play there.",
             color = e.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         else {
             Text("Other devices", color = e.muted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
