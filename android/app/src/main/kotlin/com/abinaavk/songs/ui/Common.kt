@@ -25,6 +25,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -163,6 +164,17 @@ fun <T> LoadBox(loader: Loader<T>, modifier: Modifier = Modifier, content: @Comp
 
 @Composable
 fun ErrorState(message: String, offline: Boolean, retry: () -> Unit, modifier: Modifier = Modifier) {
+    if (offline) {
+        // no connection and nothing kept on the phone for this page: a calm message in the middle of the screen
+        val h = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+        Box(modifier.fillMaxWidth().heightIn(min = (h * 0.62f).dp), contentAlignment = Alignment.Center) {
+            EmptyState(Icons.Rounded.CloudOff, "You're offline",
+                "Songs you download or play lately still play, and playlists and lyrics you've opened are kept on this phone. This page comes back with the connection.") {
+                OutlinedButton(onClick = retry) { Text("Try again", color = LocalEcho.current.text) }
+            }
+        }
+        return
+    }
     EmptyState(
         icon = if (offline) Icons.Rounded.CloudOff else Icons.Rounded.WarningAmber,
         title = if (offline) "You're offline" else "Something went wrong",
@@ -309,6 +321,18 @@ fun rememberCoverColor(coverId: Long?, fallback: Color): Color {
     return animated
 }
 
+/** The colour of the song playing, or of the last one played: playlist pages fade from it. */
+@Composable
+fun rememberNowColor(): Color {
+    val graph = LocalContext.current.graph
+    val s by graph.nowSong.collectAsState()
+    return rememberCoverColor(s?.coverId, parseColor(s?.color) ?: hashColor(s?.key ?: "songs"))
+}
+
+/** The song playing's colour lifted for text on the dark background (the playing row's title, the lyrics line). */
+@Composable
+fun rememberNowInk(): Color = androidx.compose.ui.graphics.lerp(rememberNowColor(), Color.White, 0.3f)
+
 /** Lifts a dull cover colour so tinted pages look rich and bright, but keeps white text readable on it. */
 private fun vivid(argb: Int): Int {
     if (argb == 0) return 0
@@ -391,7 +415,7 @@ fun TrackRow(
     ) {
         if (number != null) {
             Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
-                if (current) Icon(Icons.Rounded.GraphicEq, null, tint = e.accent, modifier = Modifier.size(18.dp))
+                if (current) Icon(Icons.Rounded.GraphicEq, null, tint = rememberNowInk(), modifier = Modifier.size(18.dp))
                 else Text("$number", color = e.muted, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.width(6.dp))
@@ -409,7 +433,7 @@ fun TrackRow(
             Text(
                 track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 16.sp),
-                color = if (current) e.accent else e.text,
+                color = if (current) rememberNowInk() else e.text,
             )
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                 if (s?.done == true) { Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = e.text, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)) }

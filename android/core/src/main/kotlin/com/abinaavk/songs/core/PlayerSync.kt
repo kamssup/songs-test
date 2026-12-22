@@ -69,11 +69,15 @@ interface EngineEvents {
     fun onBuffering(buffering: Boolean)
     /** The audio is heard (true) or not (paused, loading, ended). Used to count time listened. */
     fun onAudible(audible: Boolean) {}
+    /** The connection is too weak for the song right now: the engine keeps trying (true), or the song is playing again. */
+    fun onWeak(weak: Boolean) {}
 }
 
 /** Tells the sync which songs are saved on this phone (for playing while offline). */
 fun interface OfflineIndex {
     fun isDownloaded(trackId: Long): Boolean
+    /** Whether songs can still stream although the server doesn't answer commands (a weak connection, not none). */
+    fun canStream(): Boolean = false
 }
 
 data class SyncUi(
@@ -86,6 +90,8 @@ data class SyncUi(
     val local: Boolean = false,
     val ready: Boolean = false,
     val buffering: Boolean = false,
+    /** The connection is too weak for the song right now; it carries on as soon as it loads. */
+    val weak: Boolean = false,
     val skewMs: Long = 0,
     val sleep: SleepTimer? = null,
     /** The Jam (listen together) this person is in, or null. */
@@ -645,6 +651,12 @@ class PlayerSync(
 
     override fun onBuffering(buffering: Boolean) = set { it.copy(buffering = buffering) }
 
+    override fun onWeak(weak: Boolean) {
+        if (weak == ps.weak) return
+        set { it.copy(weak = weak) }
+        if (weak) say("Weak connection. The song carries on as soon as it loads.")
+    }
+
     override fun onAudible(audible: Boolean) { this.audible = audible; meterTick() }
 
     // ------------------------------------------------------------------ history and reports
@@ -1034,7 +1046,8 @@ class PlayerSync(
 
     // ------------------------------------------------------------------ offline (local) playback
     private fun remember(list: List<Track>) { for (t in list) if (t.id != 0L) known[t.id] = t }
-    private fun playable(t: Track?): Boolean = t != null && (offline.isDownloaded(t.id) || engine.track?.id == t.id)
+    // offline: saved songs only; with a weak connection (the server doesn't answer, songs still stream) every song
+    private fun playable(t: Track?): Boolean = t != null && (offline.isDownloaded(t.id) || engine.track?.id == t.id || offline.canStream())
     // source: "context" for the list's songs, "queue" for songs added to the queue (the same words the server uses)
     private fun entry(t: Track, source: String = "context", o: Int? = null) = QueueEntry("local-${clock().toString(36)}-${localSeq++}", t, source, o)
 
@@ -1056,7 +1069,8 @@ class PlayerSync(
         val dev = Device(me, ps.deviceName.ifBlank { defaultDeviceName }, deviceType, true, st.volume, true)
         // Offline, this phone plays on its own: it isn't in step with a Jam until it's back (then the Jam is read again).
         set { it.copy(local = true, deviceId = me, state = st.copy(devices = listOf(dev)), devices = listOf(dev), connected = false, ready = true, jam = null) }
-        say("You're offline. Songs saved on this phone keep playing.")
+        say(if (offline.canStream()) "Weak connection. Music keeps playing on this phone and syncs when the connection is better."
+            else "You're offline. Songs saved on this phone keep playing.")
         if (timers == null) startTimers()
         scheduleLeaveLocal()
     }

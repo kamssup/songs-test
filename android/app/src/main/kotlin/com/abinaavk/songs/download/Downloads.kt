@@ -53,9 +53,15 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     private val db = StandaloneDatabaseProvider(app)
     val cache = SimpleCache(File(app.filesDir, "downloads"), NoOpCacheEvictor(), db)
 
-    /** Songs streamed lately, kept on the phone up to 1 GB (the oldest go first), so a song played again starts at
-     *  once with no data and plays with no connection. Downloads stay in [cache], which is never trimmed. */
-    val streamCache = SimpleCache(File(app.filesDir, "played"), LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024), db)
+    /** Songs streamed lately, and the next songs in the queue saved ahead ([com.abinaavk.songs.playback.PlayerHolder]),
+     *  kept on the phone up to 2 GB (the oldest go first, never more than a quarter of the free space), so a song
+     *  played again starts at once with no data and plays with no connection. Downloads stay in [cache], never trimmed. */
+    val streamCache = SimpleCache(File(app.filesDir, "played"), LeastRecentlyUsedCacheEvictor(playedLimit()), db)
+
+    private fun playedLimit(): Long {
+        val free = runCatching { app.filesDir.usableSpace }.getOrDefault(0L)
+        return minOf(2048L * 1024 * 1024, maxOf(512L * 1024 * 1024, free / 4))
+    }
 
     init {
         // 1.6 kept played songs in the cache folder, which Android may empty; they now live with the app's files.
@@ -229,6 +235,15 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
 
     /** Playable with no connection: downloaded, or played whole lately and still kept. */
     override fun isDownloaded(trackId: Long): Boolean = _songs.value[trackId]?.done == true || trackId in _played.value
+
+    /** The phone has a working internet connection (Android checked it), and offline mode is off: songs can stream even
+     *  when the Songs server is slow to answer the player's commands. */
+    override fun canStream(): Boolean {
+        if (graph.settings.current.offlineMode) return false
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     /** How many downloads the phone has stored, read from the downloads store (not the list in memory); null when it can't be read. */
     private fun storedCount(): Int? = runCatching { manager.downloadIndex.getDownloads().use { it.count } }.getOrNull()

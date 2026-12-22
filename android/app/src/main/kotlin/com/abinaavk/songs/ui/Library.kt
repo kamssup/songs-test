@@ -1,5 +1,9 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +69,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -189,7 +197,7 @@ private fun PlaylistsTab(grid: Boolean) {
     var sort by rememberUiPref("lib.sort", "recent")
     val all = l.value.orEmpty()
     val shown = remember(all, filter, sort) {
-        all.filter { p -> when (filter) { "mine" -> p.mine; "collab" -> p.collaborative; else -> true } }
+        all.filter { p -> when (filter) { "mine" -> p.mine; "collab" -> p.collaborative; "saved" -> p.saved; else -> true } }
             .let { ps -> when (sort) { "name" -> ps.sortedBy { it.name.lowercase() }; "creator" -> ps.sortedWith(compareBy({ !it.mine }, { it.owner_name.orEmpty().lowercase() }, { it.name.lowercase() })); else -> ps.sortedByDescending { it.updated_at } } }
     }
     val entries = buildList {
@@ -199,13 +207,14 @@ private fun PlaylistsTab(grid: Boolean) {
             add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, modifier = it, corner = 8.dp) })
         }
         for (p in shown) add(LibEntry("p${p.id}", p.name,
-            listOfNotNull(if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
-            { app.go("playlist/${p.id}") }, autoKey = "playlist:${p.id}") { Cover(p.cover_id, "pl${p.id}", it, size = 300, corner = 8.dp, label = p.name) })
+            listOfNotNull(when { p.local -> "Playlist · waiting to sync"; p.featured -> "Songs pick"; p.is_smart -> "Smart playlist"; p.collaborative -> "Collaborative"; else -> "Playlist" },
+                p.owner_name?.takeIf { !p.mine && !p.featured }, Fmt.count(p.track_count, "song")).joinToString(" • "),
+            { app.go("playlist/${p.id}") }, autoKey = if (p.id > 0) "playlist:${p.id}" else null) { Cover(p.cover_id, "pl${p.id}", it, size = 300, corner = 8.dp, label = p.name) })
     }
     val header: @Composable () -> Unit = {
         Column {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = if (grid) 6.dp else 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((k, label) in listOf("all" to "All", "mine" to "By you", "collab" to "Collaborative")) Pill(label, filter == k) { filter = k }
+                for ((k, label) in listOf("all" to "All", "mine" to "By you", "saved" to "Saved", "collab" to "Collaborative")) Pill(label, filter == k) { filter = k }
             }
             Row(Modifier.padding(horizontal = if (grid) 0.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 var open by remember { mutableStateOf(false) }
@@ -222,7 +231,7 @@ private fun PlaylistsTab(grid: Boolean) {
                 }
             }
             (l.state as? Load.Err)?.let { err -> ErrorState(err.message, err.offline, l.reload) }
-            if (filter != "all" && shown.isEmpty() && l.value != null) Text(if (filter == "mine") "You haven't made a playlist yet." else "No collaborative playlists yet. Open one of yours and tap the people button to invite friends.",
+            if (filter != "all" && shown.isEmpty() && l.value != null) Text(when (filter) { "mine" -> "You haven't made a playlist yet."; "saved" -> "Playlists you add from Home (Songs picks and other people's public playlists) show here."; else -> "No collaborative playlists yet. Open one of yours and tap the people button to invite friends." },
                 color = e.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
         }
     }
@@ -257,7 +266,8 @@ fun NewPlaylistDialog(onDone: () -> Unit) {
             TextButton(onClick = {
                 val n = name.text.trim().ifBlank { "My playlist" }; onDone()
                 app.graph.scope.launch {
-                    try { val p = app.graph.api.createPlaylist(n); app.graph.libraryChanged(); app.go("playlist/${p.id}") }
+                    // offline first: made on the phone at once and on the server when there is a connection
+                    try { val id = app.graph.edits.createPlaylist(n); app.go("playlist/$id") }
                     catch (e: ApiException) { app.graph.toast(e.message) }
                 }
             }) { Text("Create") }
@@ -314,29 +324,75 @@ fun AllSongsList(header: (@Composable () -> Unit)?, state: LazyListState = remem
     }
 }
 
-/** Offline: every song the phone last saw, A to Z, with the ones not downloaded grayed out (they can't play). */
+/** The songs the phone knows with no connection: the last full list of songs (kept by [com.abinaavk.songs.OfflineCopy]),
+ *  plus anything downloaded, A to Z, and the ones that play offline (downloaded or kept from playing lately). */
+@Composable
+private fun rememberOfflineSongs(): Pair<List<Track>, List<Track>> {
+    val app = LocalApp.current
+    val saved by app.graph.downloads.songs.collectAsState()
+    val played by app.graph.downloads.played.collectAsState()
+    val cached = remember { SongListCache.load(app.graph.app) }
+    return remember(saved, played, cached) {
+        val downloaded = saved.values.filter { it.done }.map { it.track }
+        val ids = cached.mapTo(HashSet()) { it.id }
+        val all = (cached + downloaded.filter { it.id !in ids }).sortedBy { it.title.lowercase() }
+        all to all.filter { saved[it.id]?.done == true || it.id in played }
+    }
+}
+
+/** Offline: every song the phone last saw, A to Z, with the ones that can't play without a connection grayed out. */
 @Composable
 fun OfflineSongs() {
     val app = LocalApp.current
     val e = LocalEcho.current
-    val saved by app.graph.downloads.songs.collectAsState()
-    val downloaded = saved.values.filter { it.done }.map { it.track }
-    val cached = remember { SongListCache.load(app.graph.app) }
-    val all = (cached + downloaded.filter { d -> cached.none { it.id == d.id } }).sortedBy { it.title.lowercase() }
-    val playable = all.filter { saved[it.id]?.done == true }
+    val (all, playable) = rememberOfflineSongs()
+    if (playable.isEmpty() && all.isEmpty()) { OfflineCentered(); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Text(
                 when {
-                    playable.isEmpty() -> "You're offline. Songs you download play without a connection."
-                    all.size > playable.size -> "You're offline. ${Fmt.count(playable.size, "downloaded song")} can play; the grayed-out ones need a connection."
-                    else -> "You're offline. These ${Fmt.count(playable.size, "downloaded song")} play without a connection."
+                    playable.isEmpty() -> "You're offline. Songs you download or play play without a connection."
+                    all.size > playable.size -> "You're offline. ${Fmt.count(playable.size, "song")} on this phone can play; the grayed-out ones need a connection."
+                    else -> "You're offline. These ${Fmt.count(playable.size, "song")} play without a connection."
                 },
                 style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
         itemsIndexed(all, key = { _, t -> t.id }) { _, t ->
             TrackRow(t, onClick = { app.sync?.playTracks(playable, maxOf(0, playable.indexOfFirst { it.id == t.id })) })
+        }
+    }
+}
+
+/** All songs with no connection: the same page as online (cover, back, play and shuffle), with the songs the phone knows. */
+@Composable
+private fun OfflineAllSongs() {
+    val app = LocalApp.current
+    val e = LocalEcho.current
+    val (all, playable) = rememberOfflineSongs()
+    val coverIds = remember(all.size) { mosaicOf(playable.ifEmpty { all }.take(40)) }
+    CollectionPage("All songs", coverId = coverIds.firstOrNull(), tint = e.elev2, followSong = true) {
+        item {
+            CollectionHeader("All songs", "${Fmt.count(playable.size, "song")} play offline" + if (all.size > playable.size) " · ${Fmt.count(all.size, "song")} in all" else "",
+                playable, { app.sync?.playTracks(playable, 0) }, { app.sync?.shuffleTracks(playable) },
+                { m -> MosaicCover(coverIds, "all", m, corner = 12.dp, label = "All songs") }, kicker = "Library · offline", tint = e.elev2,
+                coverId = coverIds.firstOrNull(), followSong = true, canPlay = playable.isNotEmpty())
+        }
+        if (all.isEmpty()) item { OfflineCentered() }
+        itemsIndexed(all, key = { _, t -> t.id }) { _, t ->
+            TrackRow(t, onClick = { app.sync?.playTracks(playable, maxOf(0, playable.indexOfFirst { it.id == t.id })) })
+        }
+    }
+}
+
+/** No connection and nothing on the phone for this page: one calm message in the middle of the screen. */
+@Composable
+fun OfflineCentered() {
+    val app = LocalApp.current
+    Box(Modifier.fillMaxWidth().fillMaxHeight().defaultMinSize(minHeight = 420.dp), contentAlignment = Alignment.Center) {
+        EmptyState(Icons.Rounded.CloudOff, "You're offline",
+            "Songs you download or play lately still play, and playlists and lyrics are kept on this phone. The rest comes back with the connection.") {
+            OutlinedButton(onClick = { app.go("downloads") }) { Text("Open Downloads", color = LocalEcho.current.text) }
         }
     }
 }
@@ -459,11 +515,13 @@ fun CollectionPage(
     coverId: Long? = null,
     tint: Color? = null,
     state: LazyListState = rememberLazyListState(),
+    /** Playlist pages take the colour of the song playing (or the last one played) instead of their cover's. */
+    followSong: Boolean = false,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val app = LocalApp.current
     val e = LocalEcho.current
-    val base = rememberCoverColor(coverId, tint ?: hashColor(title))
+    val base = if (followSong) rememberNowColor() else rememberCoverColor(coverId, tint ?: hashColor(title))
     val density = LocalDensity.current
     val fadeAt = with(density) { 240.dp.toPx() }
     val shown by remember { derivedStateOf { if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / fadeAt).coerceIn(0f, 1f) } }
@@ -513,6 +571,11 @@ fun CollectionHeader(
     canPlay: Boolean = tracks.isNotEmpty(),
     /** More things to do with the page, in its ⋮ menu. */
     menu: List<MenuExtra> = emptyList(),
+    /** Playlist pages: the colour of the song playing (or the last one played). */
+    followSong: Boolean = false,
+    /** Someone else's playlist: whether it is in Your Library (null: no add button), and the button's action. */
+    saved: Boolean? = null,
+    onSave: () -> Unit = {},
 ) {
     val app = LocalApp.current
     val e = LocalEcho.current
@@ -520,7 +583,7 @@ fun CollectionHeader(
     val autoSet by app.graph.downloads.auto.collectAsState()
     val autoOn = autoKey != null && autoKey in autoSet
     val allSaved by remember(tracks) { derivedStateOf { tracks.isNotEmpty() && tracks.all { savedState.value[it.id]?.done == true } } }
-    val base = rememberCoverColor(coverId, tint ?: hashColor(title))
+    val base = if (followSong) rememberNowColor() else rememberCoverColor(coverId, tint ?: hashColor(title))
     // The page takes the cover's colour: a wash from the very top (under the status bar) that fades into the background.
     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to lerp(base, e.bg, if (e.dark) 0.25f else 0.45f), 0.8f to lerp(base, e.bg, 0.85f), 1f to e.bg))) {
         Spacer(Modifier.statusBarsPadding().height(52.dp))
@@ -536,6 +599,10 @@ fun CollectionHeader(
         }
         // Download and ⋮ on the left, shuffle and play on the right; under them, named buttons for sort, find and select.
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (saved != null) IconButton(onClick = onSave, modifier = Modifier.testTag("save-playlist")) {
+                Icon(if (saved) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline,
+                    if (saved) "Remove from Your Library" else "Add to Your Library", tint = if (saved) e.text else e.muted, modifier = Modifier.size(28.dp))
+            }
             if (onDownload != null) IconButton(onClick = onDownload, modifier = Modifier.testTag("download-all")) {
                 Icon(Icons.Rounded.Download, "Download all", tint = e.muted, modifier = Modifier.size(26.dp))
             } else if (tracks.isNotEmpty() && autoKey != null) IconButton(onClick = {
@@ -727,9 +794,7 @@ private fun OrderEditor(app: AppUi, playlistId: Long, tracks: List<Track>, onDon
         val before = list.getOrNull(i + 1)?.entry_id
         val after = if (before == null) list.getOrNull(i - 1)?.entry_id else null
         if (before == null && after == null) return
-        app.graph.scope.launch {
-            try { app.graph.api.movePlaylistEntry(playlistId, entry, before, after) } catch (ex: ApiException) { app.graph.toast(ex.message) }
-        }
+        app.graph.edits.move(playlistId, entry, before, after)
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -885,31 +950,53 @@ fun PlaylistScreen(id: Long) {
     LoadBox(l) { d ->
         val p = d.playlist
         val tracks = d.tracks
+        // a playlist made offline opens on its phone id; once the server has made it, this is the real id
+        val pid = if (p.id != 0L) p.id else id
+        val local = pid < 0
         PrefetchCovers(tracks)
         val shown = remember(tracks, tools.sort, tools.query) { tools.apply(tracks) }
-        val plain = tools.sort == "default" && tools.query.isEmpty()
-        val ctx = PlayContext("playlist", id.toString(), p.name)
+        val plain = tools.sort == "default" && tools.query.isEmpty() && !local
+        val ctx = PlayContext("playlist", pid.toString(), p.name)
         // the owner, or someone who joined this collaborative playlist
         val canEdit = p.can_edit_songs ?: (p.mine && !p.is_smart)
+        // someone else's public playlist or a Songs pick: add it to Your Library, or take it out again
+        val canSave = !p.mine && !p.member && !local
         fun keyOf(t: com.abinaavk.songs.core.Track, i: Int) = t.entry_id ?: "i$i"
-        if (ordering) { OrderEditor(app, id, tracks) { ordering = false; app.graph.libraryChanged() }; return@LoadBox }
+        if (ordering) { OrderEditor(app, pid, tracks) { ordering = false; app.graph.libraryChanged() }; return@LoadBox }
         val menu = buildList {
+            if (canSave) add(MenuExtra(if (p.saved) "Remove from Your Library" else "Add to Your Library", if (p.saved) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline) {
+                app.graph.edits.setSaved(p, !p.saved); app.graph.toast(if (p.saved) "Removed from Your Library" else "Added to Your Library")
+            })
             if (canEdit && tracks.size > 1) add(MenuExtra("Change the order", Icons.Rounded.SwapVert) { tools.sort = "default"; tools.endFind(); ordering = true })
-            if ((p.mine && !p.is_smart) || p.member) add(MenuExtra(if (p.collaborative) "Invite people" else "Make collaborative", Icons.Rounded.Groups) { inviting = true })
+            if (((p.mine && !p.is_smart) || p.member) && !local) add(MenuExtra(if (p.collaborative) "Invite people" else "Make collaborative", Icons.Rounded.Groups) { inviting = true })
             if (p.mine) {
+                add(MenuExtra(if (p.public) "Make private" else "Make public", if (p.public) Icons.Rounded.Lock else Icons.Rounded.Public) {
+                    app.graph.edits.setPublic(pid, !p.public)
+                    app.graph.toast(if (p.public) "Private: only you can see it" else "Public: anyone on Songs can find and add it")
+                })
                 add(MenuExtra("Rename", Icons.Rounded.Edit) { renaming = true })
                 add(MenuExtra("Delete playlist", Icons.Rounded.Delete) { deleting = true })
             }
             if (p.member) add(MenuExtra("Leave playlist", Icons.AutoMirrored.Rounded.Logout) { leaving = true })
         }
-        CollectionPage(p.name, coverId = p.cover_id ?: tracks.firstOrNull { it.cover_id != null }?.cover_id) {
+        CollectionPage(p.name, followSong = true) {
             item {
                 CollectionHeader(p.name, summary(tracks, p.owner_name?.takeIf { !p.mine }), tracks,
-                    { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
-                    { MosaicCover(mosaicOf(tracks, p.cover_id), "pl$id", it, corner = 12.dp, label = p.name) },
-                    kicker = if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative playlist" else "Playlist",
-                    coverId = p.cover_id ?: tracks.firstOrNull { it.cover_id != null }?.cover_id,
-                    autoKey = "playlist:$id", tools = tools, defaultSortLabel = "Custom order", findHint = "Find in playlist", menu = menu)
+                    { if (local) app.sync?.playTracks(shown, 0) else playShown(app, tools, ctx, tracks, shown) },
+                    { if (local) app.sync?.shuffleTracks(shown) else shuffleShown(app, tools, ctx, tracks, shown) },
+                    { MosaicCover(mosaicOf(tracks, p.cover_id), "pl$pid", it, corner = 12.dp, label = p.name) },
+                    kicker = when {
+                        local -> "Playlist · on this phone until it syncs"
+                        p.featured -> "Songs pick"
+                        p.is_smart -> "Smart playlist"
+                        p.collaborative -> "Collaborative playlist"
+                        p.mine && p.public -> "Public playlist"
+                        else -> "Playlist"
+                    },
+                    followSong = true,
+                    saved = if (canSave) p.saved else null,
+                    onSave = { app.graph.edits.setSaved(p, !p.saved); app.graph.toast(if (p.saved) "Removed from Your Library" else "Added to Your Library") },
+                    autoKey = if (local) null else "playlist:$pid", tools = tools, defaultSortLabel = "Custom order", findHint = "Find in playlist", menu = menu)
                 if (p.collaborative && p.members.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     // who's in it: a row of their pictures
                     for ((k, m) in p.members.take(6).withIndex()) {
@@ -922,12 +1009,8 @@ fun PlaylistScreen(id: Long) {
                 if (!p.description.isNullOrBlank()) Text(p.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted, modifier = Modifier.padding(horizontal = 16.dp))
                 if (tools.selecting) ListSelectBar(app, tools, shown, ::keyOf, extra = if (canEdit) listOf("Remove" to { chosen: List<Track> ->
                     askFirst("Remove ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be taken out of \"${p.name}\".") {
-                        app.graph.scope.launch {
-                            try {
-                                for (t in chosen) t.entry_id?.let { app.graph.api.removeFromPlaylist(id, it) }
-                                app.graph.toast("Removed ${Fmt.count(chosen.size, "song")}"); app.graph.libraryChanged()
-                            } catch (e: ApiException) { app.graph.toast(e.message); app.graph.libraryChanged() }
-                        }
+                        app.graph.edits.removeEntries(pid, chosen.mapNotNull { it.entry_id })
+                        app.graph.toast("Removed ${Fmt.count(chosen.size, "song")}")
                     }
                 }) else emptyList())
                 NoMatch(tools, shown)
@@ -936,9 +1019,7 @@ fun PlaylistScreen(id: Long) {
             itemsIndexed(shown, key = { i, t -> "e${t.entry_id ?: i}" }) { i, t ->
                 val extras = if (canEdit && t.entry_id != null) listOf(MenuExtra("Remove from this playlist", Icons.Rounded.RemoveCircleOutline) {
                     askFirst("Remove from this playlist?", "\"${t.title}\" will be taken out of this playlist.") {
-                        app.graph.scope.launch {
-                            try { app.graph.api.removeFromPlaylist(id, t.entry_id!!); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) }
-                        }
+                        app.graph.edits.removeEntry(pid, t.entry_id!!)
                     }
                 }) else emptyList()
                 ListRow(tools, t, keyOf(t, i), { if (plain) playSorted(app, ctx, shown, tracks, tools.sort, i) else app.sync?.playTracks(shown, i) }, menuExtras = extras)
@@ -951,7 +1032,7 @@ fun PlaylistScreen(id: Long) {
             text = { Text("It leaves your library and you can't add songs to it any more, unless you're invited again.") },
             confirmButton = { TextButton(onClick = {
                 leaving = false
-                app.graph.scope.launch { try { app.graph.api.leavePlaylist(id); app.graph.libraryChanged(); app.back() } catch (e: ApiException) { app.graph.toast(e.message) } }
+                app.graph.scope.launch { try { app.graph.api.leavePlaylist(pid); app.graph.libraryChanged(); app.back() } catch (e: ApiException) { app.graph.toast(e.message) } }
             }) { Text("Leave") } },
             dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
         )
@@ -968,7 +1049,7 @@ fun PlaylistScreen(id: Long) {
                     modifier = Modifier.focusRequester(focus)) },
                 confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = {
                     renaming = false
-                    app.graph.scope.launch { try { app.graph.api.renamePlaylist(id, name.trim(), null); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) } }
+                    app.graph.edits.rename(pid, name.trim())
                 }) { Text("Save") } },
                 dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
             )
@@ -979,9 +1060,9 @@ fun PlaylistScreen(id: Long) {
             text = { Text("The playlist is deleted for good. The songs stay in the library.") },
             confirmButton = { TextButton(onClick = {
                 deleting = false
-                app.graph.scope.launch {
-                    try { app.graph.api.deletePlaylist(id); app.graph.libraryChanged(); app.back() } catch (e: ApiException) { app.graph.toast(e.message) }
-                }
+                app.graph.edits.delete(pid)
+                app.graph.toast("Playlist deleted")
+                app.back()
             }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
         )
@@ -1001,10 +1082,10 @@ fun LikedScreen() {
         val shown = remember(tracks, tools.sort, tools.query) { tools.apply(tracks) }
         val ctx = PlayContext("likes", "liked", "Liked Songs")
         val coverIds = remember(tracks) { mosaicOf(tracks) }
-        CollectionPage("Liked Songs", coverId = coverIds.firstOrNull(), tint = e.elev2) {
+        CollectionPage("Liked Songs", coverId = coverIds.firstOrNull(), tint = e.elev2, followSong = true) {
             item {
                 CollectionHeader("Liked Songs", summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
-                    { m -> LikedCover(coverIds, m) }, kicker = "Playlist", tint = e.elev2, coverId = coverIds.firstOrNull(),
+                    { m -> LikedCover(coverIds, m) }, kicker = "Playlist", tint = e.elev2, coverId = coverIds.firstOrNull(), followSong = true,
                     autoKey = "liked", tools = tools, defaultSortLabel = "Recently added", findHint = "Find in Liked Songs")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, _ -> "l${t.id}" }, extra = listOf("Unlike" to { chosen: List<Track> ->
                     askFirst("Unlike ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be removed from Liked Songs.", "Unlike") {
@@ -1047,7 +1128,7 @@ fun AllSongsScreen() {
     val app = LocalApp.current
     val e = LocalEcho.current
     val online by app.graph.online.collectAsState()
-    if (!online) { OfflineSongs(); return }
+    if (!online) { OfflineAllSongs(); return }
     val tools = rememberListTools("all")
     val version by app.graph.libraryVersion.collectAsState()
     // Finding asks the server, a moment after typing stops.
@@ -1069,12 +1150,12 @@ fun AllSongsScreen() {
     val ctx = PlayContext("library", "all", "All songs")
     var confirmDownload by remember { mutableStateOf(false) }
     val coverIds = remember(paged.items.size > 0) { mosaicOf(paged.items.take(40)) }
-    CollectionPage("All songs", coverId = coverIds.firstOrNull(), tint = e.elev2, state = state) {
+    CollectionPage("All songs", coverId = coverIds.firstOrNull(), tint = e.elev2, state = state, followSong = true) {
         item {
             CollectionHeader("All songs", if (paged.total >= 0) Fmt.count(paged.total, "song") else "Every song in the library", paged.items,
                 { if (plain) app.sync?.playContext(ctx, 0) else app.sync?.playTracks(paged.items, 0) },
                 { if (plain) app.sync?.shuffleContext(ctx) else app.sync?.playTracks(paged.items.shuffled(), 0) },
-                { m -> MosaicCover(coverIds, "all", m, corner = 12.dp, label = "All songs") }, kicker = "Library", tint = e.elev2, coverId = coverIds.firstOrNull(),
+                { m -> MosaicCover(coverIds, "all", m, corner = 12.dp, label = "All songs") }, kicker = "Library", tint = e.elev2, coverId = coverIds.firstOrNull(), followSong = true,
                 tools = tools, canPlay = paged.items.isNotEmpty() || tools.query.isNotEmpty(), findHint = "Find in all songs",
                 sortOptions = listOf("default" to "Title", "reverse" to "Title, Z to A", "artist" to "Artist", "album" to "Album", "added" to "Recently added", "duration" to "Length"),
                 onDownload = { confirmDownload = true })

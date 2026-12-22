@@ -1,9 +1,10 @@
 {
-  "version": "1.7.12",
+  "version": "1.7.13",
   "date": "2026-12-22",
   "whats_new": [
-    "A calmer look in two colours: dark graphite and one amber accent; white marks what's selected. Pages and the player still take their colour from the song's cover.",
-    "Dark only, including the screen you see while the app opens (it was dark blue).",
-    "On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, the full player, and the \"← title\" bar on playlists."
+    "Works offline first: likes, new playlists, renames and songs added or removed are kept on your phone and sync when you're back online. Playlists, All songs and lyrics open with no connection.",
+    "A weak connection no longer stops the music: the song waits and carries on, in a lighter quality, and the next songs in the queue are saved ahead on Wi-Fi.",
+    "Songs picks: Top Hits, Fresh Finds, Chill Vibes and more, made from the library. Add any public playlist or pick to Your Library, and make your own playlists public or private.",
+    "Black and white with a red heart. Only the song has a colour: the song playing and the playlist pages take the colour of its cover."
   ]
 }

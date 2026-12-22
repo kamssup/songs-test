@@ -135,7 +135,12 @@ class AppGraph(val app: SongsApp) {
      */
     val likes = mutableStateMapOf<Long, Boolean>()
 
+    /** Likes and playlist changes, offline first (kept on the phone until the server has them). */
+    val edits = LibraryEdits(this)
+
     val downloads = Downloads(app, this)
+    /** The phone's copy of the library (playlists, all songs, lyrics), kept whole for offline. */
+    val offlineCopy = OfflineCopy(this)
     val player = PlayerHolder(app, this)
 
     /** The song playing and whether it is playing. Changes far less often than [PlayerHolder.ui], so song rows watch this. */
@@ -144,6 +149,13 @@ class AppGraph(val app: SongsApp) {
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, PlayingNow(null, false))
     val updater = Updater(app, this)
+
+    /** The song playing, or the last one played (kept across restarts): its cover colour paints the playing row and
+     *  the playlist pages. The song is the only colour in the app. */
+    data class NowSong(val coverId: Long?, val color: String?, val key: String)
+    val nowSong = MutableStateFlow(prefs.get(KEY_NOW_SONG)?.split('|')?.takeIf { it.size == 3 }?.let {
+        NowSong(it[0].toLongOrNull(), it[1].ifBlank { null }, it[2])
+    })
 
     /** The waveform seek bar's bars for each song. */
     val waveforms = Waveforms(app.cacheDir.resolve("waveforms")) { api }
@@ -156,7 +168,9 @@ class AppGraph(val app: SongsApp) {
     private fun cacheDir(uid: Long) = java.io.File(app.filesDir, "api-cache/$uid")
 
     private fun attachCache() {
-        api.cache = _user.value?.let { FileResponseCache(cacheDir(it.id)) }
+        // a bigger copy than before (playlists, every playlist's songs, lyrics), so the app works well offline
+        api.cache = _user.value?.let { FileResponseCache(cacheDir(it.id), maxBytes = 150L * 1024 * 1024) }
+        edits.attach(_user.value?.id)
     }
 
     init {
@@ -172,6 +186,8 @@ class AppGraph(val app: SongsApp) {
                 if (_user.value != null) {
                     refreshConfig()
                     updater.checkSoon()
+                    edits.syncSoon(1_000)
+                    offlineCopy.soon(15_000)
                     // Changes made on the website while the app was in the background.
                     if (backgroundedAt > 0 && System.currentTimeMillis() - backgroundedAt > 30_000) {
                         libraryChangedSoon()
@@ -182,7 +198,14 @@ class AppGraph(val app: SongsApp) {
             override fun onStop(owner: LifecycleOwner) { backgroundedAt = System.currentTimeMillis() }
         })
         watchSharedSettings()
-        if (_user.value != null) player.start()
+        scope.launch {
+            player.ui.map { it.state?.track }.distinctUntilChanged { a, b -> a?.id == b?.id }.collect { t ->
+                if (t == null) return@collect
+                val n = NowSong(t.cover_id, t.color, (t.album?.id ?: t.id).toString())
+                if (n != nowSong.value) { nowSong.value = n; prefs.put(KEY_NOW_SONG, "${n.coverId ?: ""}|${n.color ?: ""}|${n.key}") }
+            }
+        }
+        if (_user.value != null) { player.start(); offlineCopy.soon(12_000) }
     }
 
     /** Sets the server. Returns false when the address can't be a server address. */
@@ -232,6 +255,7 @@ class AppGraph(val app: SongsApp) {
         onClaim(downloads.claimFor(user.id), user.id)
         _user.value = user
         player.start()
+        offlineCopy.soon(15_000)
         refreshConfig()
         updater.checkSoon()
     }
@@ -384,6 +408,8 @@ class AppGraph(val app: SongsApp) {
                     scope.launch {
                         _network.value = true
                         player.sync?.onNetworkAvailable()
+                        edits.syncSoon(1_500)
+                        offlineCopy.soon(20_000)
                     }
                 }
                 override fun onLost(network: Network) {
@@ -399,6 +425,7 @@ class AppGraph(val app: SongsApp) {
         const val KEY_USER = "account.user"
         const val KEY_RECENT = "search.recent"
         const val KEY_RECENT_DIRTY = "search.recent.dirty"
+        const val KEY_NOW_SONG = "now.song"
         private val PLACEHOLDER = "https://songs.invalid/".toHttpUrl()
     }
 }
