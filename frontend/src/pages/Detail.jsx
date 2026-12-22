@@ -330,7 +330,7 @@ function LikedCover() {
 export function Liked() {
   // the page takes the colour of its newest song's cover, as in the app (the accent when there are none)
   const first = useApi('/api/likes?limit=12');
-  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color={first.data?.items?.[0]?.color || '#f2b544'} context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
+  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color={first.data?.items?.[0]?.color || '#3a3a40'} context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
     cover={<LikedCover />}
     emptyTitle="Songs you like will appear here" emptyText="Save songs by tapping the heart." />;
 }

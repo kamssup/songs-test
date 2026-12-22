@@ -89,7 +89,7 @@ export function SongsPage() {
   }, [tools.selecting, key, order, q]);
   return (
     <>
-      <PageHeader kind="Library" title="All songs" color={count.data?.items?.[0]?.color || '#f2b544'} onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
+      <PageHeader kind="Library" title="All songs" color={count.data?.items?.[0]?.color || '#3a3a40'} onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
         meta={<span data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${plural(n, 'song')}. New uploads join on their own.`}</span>}
         cover={<Mosaic size={160} ids={covers} label="All songs" />} />
       <div className="page">
@@ -141,9 +141,10 @@ function Grid({ state, kind, keys, empty, view, sort }) {
 function Playlists({ view, sort, filter }) {
   const state = useApi('/api/playlists');
   const downloaded = useDownloads().list.length;
+  // the same order as the app: Liked Songs, All songs, Downloaded
   const fixed = [
-    { id: 'all', type: 'library', name: 'All songs' },
     { id: 'liked', type: 'likes', name: 'Liked Songs' },
+    { id: 'all', type: 'library', name: 'All songs' },
     { id: 'downloads', type: 'downloads', name: 'Downloaded', track_count: downloaded },
   ];
   let mine = sortItems(asList(state.data, 'playlists'), sort, 'playlists');

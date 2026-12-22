@@ -171,7 +171,7 @@ private fun SwitchRow(icon: ImageVector?, title: String, hint: String?, checked:
 @Composable
 private fun SongsSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val e = LocalEcho.current
-    Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = e.mustard, checkedThumbColor = e.mustardInk))
+    Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = e.text, checkedThumbColor = e.bg))
 }
 
 @Composable
@@ -185,7 +185,7 @@ private fun RadioRow(title: String, hint: String?, selected: Boolean, onClick: (
             Text(title, style = MaterialTheme.typography.bodyLarge, color = e.text)
             if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = e.muted)
         }
-        RadioButton(selected, onClick = onClick, colors = RadioButtonDefaults.colors(selectedColor = e.mustard))
+        RadioButton(selected, onClick = onClick, colors = RadioButtonDefaults.colors(selectedColor = e.text))
     }
 }
 
@@ -204,14 +204,14 @@ fun Avatar(name: String, size: Int, modifier: Modifier = Modifier, avatarId: Lon
 private fun QuickToggle(icon: ImageVector, title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val e = LocalEcho.current
     Column(
-        modifier.pressable(onClick).clip(RoundedCornerShape(12.dp)).background(if (on) e.mustard.copy(alpha = 0.22f) else e.elev)
+        modifier.pressable(onClick).clip(RoundedCornerShape(12.dp)).background(if (on) e.text.copy(alpha = 0.16f) else e.elev)
             .padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = if (on) e.mustard else e.text, modifier = Modifier.size(24.dp))
+        Icon(icon, null, tint = e.text, modifier = Modifier.size(24.dp))
         Spacer(Modifier.height(6.dp))
         Text(title, style = MaterialTheme.typography.labelMedium, color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (on) "On" else "Off", style = MaterialTheme.typography.labelSmall, color = if (on) e.mustard else e.muted)
+        Text(if (on) "On" else "Off", style = MaterialTheme.typography.labelSmall, color = if (on) e.text else e.muted)
     }
 }
 
@@ -345,7 +345,7 @@ private fun PlaybackSettings() {
         Row(Modifier.padding(start = 62.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("0 s", style = MaterialTheme.typography.bodySmall, color = e.muted)
             Slider(fade, { fade = it }, valueRange = 0f..12f, steps = 11, onValueChangeFinished = { graph.settings.setFadeSeconds(fade.toInt()) },
-                colors = SliderDefaults.colors(thumbColor = e.mustard, activeTrackColor = e.mustard), modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                colors = SliderDefaults.colors(thumbColor = e.text, activeTrackColor = e.text), modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             Text("12 s", style = MaterialTheme.typography.bodySmall, color = e.muted)
         }
         SwitchRow(Icons.Rounded.Speed, "Skip silence", "Skips quiet gaps inside and between songs", s.skipSilence) { graph.settings.setSkipSilence(it) }
@@ -447,7 +447,7 @@ private fun DataSettings() {
         }
         SettingRow(Icons.Rounded.Image, "Space for saved covers", "Up to ${Fmt.bytes(coverMb.toLong() * 1024 * 1024)}. Takes effect next time Songs opens.")
         Slider(coverMb, { coverMb = it }, valueRange = 50f..2000f, onValueChangeFinished = { graph.settings.setCoverCacheMb(coverMb.toInt()) },
-            colors = SliderDefaults.colors(thumbColor = e.mustard, activeTrackColor = e.mustard), modifier = Modifier.padding(start = 62.dp, end = 20.dp))
+            colors = SliderDefaults.colors(thumbColor = e.text, activeTrackColor = e.text), modifier = Modifier.padding(start = 62.dp, end = 20.dp))
         SettingRow(Icons.Rounded.Image, "Clear saved covers", "Frees space. Covers load again when needed, and downloads stay.") {
             OutlinedButton(onClick = {
                 scope.launch {
@@ -644,7 +644,7 @@ fun AccountScreen() {
                 val label = (ss.device_name ?: "Device") + if (ss.current) " (this phone)" else ""
                 val seen = if (ss.last_seen > 0) "Last used " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date((ss.last_seen * 1000).toLong())) else null
                 if (ss.current) SettingRow(Icons.Rounded.PhoneAndroid, label, seen)
-                else SettingRow(Icons.Rounded.Devices, label, seen) { TextButton(onClick = { ending = ss }) { Text("Sign out", color = e.accent) } }
+                else SettingRow(Icons.Rounded.Devices, label, seen) { TextButton(onClick = { ending = ss }) { Text("Sign out", color = e.text) } }
             }
             is Load.Err -> SettingRow(Icons.Rounded.Info, "Couldn't load", st.message)
             Load.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))

@@ -256,7 +256,7 @@ private fun InJam(app: AppUi, jam: JamInfo, busy: Boolean, act: (suspend (Player
             Spacer(Modifier.width(12.dp))
             Switch(
                 jam.everyoneControls, { v -> act { s -> s.setJamControl(v) } }, enabled = !busy,
-                colors = SwitchDefaults.colors(checkedTrackColor = e.mustard, checkedThumbColor = e.mustardInk),
+                colors = SwitchDefaults.colors(checkedTrackColor = e.text, checkedThumbColor = e.bg),
                 modifier = Modifier.testTag("jam-control"),
             )
         }

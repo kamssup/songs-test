@@ -638,7 +638,7 @@ private fun BottomTabs(app: AppUi) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The selected tab sits on a soft ultraviolet pill.
-                val pill by animateColorAsState(if (on) e.mustard.copy(alpha = if (e.dark) 0.28f else 0.16f) else Color.Transparent, tween(180), label = "tab")
+                val pill by animateColorAsState(if (on) e.text.copy(alpha = 0.16f) else Color.Transparent, tween(180), label = "tab")
                 Box(Modifier.size(width = 58.dp, height = 30.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
                     Icon(if (on) t.on else t.off, null, tint = if (on) e.text else e.muted, modifier = Modifier.size(24.dp))
                 }
@@ -775,7 +775,7 @@ private fun TrackMenuSheet(app: AppUi) {
             SheetItem("View song credits", Icons.Rounded.Info) { close { app.creditsTrack = t } }
             HorizontalDivider(color = e.line, modifier = Modifier.padding(vertical = 4.dp))
             when {
-                s?.done == true -> SheetItem("Remove download", Icons.Rounded.DownloadDone, tint = e.accent) { close { askFirst("Remove this download?", "\"${t.title}\" will be removed from this phone and won't play offline.", "Remove download") { app.graph.downloads.remove(listOf(t.id)) } } }
+                s?.done == true -> SheetItem("Remove download", Icons.Rounded.DownloadDone, tint = e.text) { close { askFirst("Remove this download?", "\"${t.title}\" will be removed from this phone and won't play offline.", "Remove download") { app.graph.downloads.remove(listOf(t.id)) } } }
                 s?.pending == true -> SheetItem("Cancel download", Icons.Rounded.Downloading) { close { app.graph.downloads.remove(listOf(t.id)) } }
                 else -> SheetItem("Download", Icons.Rounded.Download) { close { app.graph.downloads.download(listOf(t)) } }
             }

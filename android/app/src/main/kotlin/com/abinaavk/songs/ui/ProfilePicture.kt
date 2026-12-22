@@ -188,7 +188,7 @@ private fun CropDialog(uri: Uri, busy: Boolean, onCancel: () -> Unit, onSave: (B
                     }
                     Spacer(Modifier.height(12.dp))
                     Slider(zoom, { zoom = it; off = clamp(off, it) }, valueRange = 1f..4f,
-                        colors = SliderDefaults.colors(thumbColor = e.mustard, activeTrackColor = e.mustard), modifier = Modifier.padding(horizontal = 8.dp))
+                        colors = SliderDefaults.colors(thumbColor = e.text, activeTrackColor = e.text), modifier = Modifier.padding(horizontal = 8.dp))
                 }
             }
         },
