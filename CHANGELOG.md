@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 22, every listener's stats in Admin)
+- **Admin > Users shows each listener's plays and listening time** for the week, month, year or all time, and the Plays, Listening and Last seen columns sort. On a phone the numbers also show under each name.
+- **Click a user to see their full stats** (Admin > Users > a user, `/admin/users/:id`): the same total, minutes per day, top genres, top artists and top tracks they see on their own Stats page, including songs that aren't published. The range carries over between the list and the user. New endpoint `GET /api/admin/users/<id>/stats?range=` (same shape as `/api/stats`, plus `user`); `GET /api/admin/users` takes `range` and returns `range_plays` and `range_ms`.
+
 ### Fixed (Dec 21, 1.7.6 audit; Songs for Android 1.7.7)
 - **A song that ended no longer overrides a newer Pause or Seek.** A song-ended report made before a pause or seek (from another device, or from this one) still moved the queue on and switched playback back on, and the browser played the next song. The server now checks the report's `control_id` first: an older one is refused and the queue stays put. The website and the app see that the server didn't follow them and go back to its song, paused or at its position. A song ending and moving on to another playing entry no longer raises `control_id`, so two short songs ending one after the other are both followed; the same report sent again after a dropped answer still moves the queue once. Apps that send no `control_id` keep the old rule.
 - **A finished queue stays stopped.** Stopping at the end of the queue (the last song ending, or Next on it) now raises `control_id`, so a heartbeat from before the end can't start the song again at its old position.

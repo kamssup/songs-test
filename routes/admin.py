@@ -13,7 +13,7 @@ import dedupe
 import workers
 from auth import admin_required
 from core import ApiError, body, cfg, clean_str, db, gs, jdump, jload, now, sha256_hex, to_int
-from routes import common, uploads
+from routes import common, me, uploads
 from routes.library import build_track_query
 
 bp = Blueprint("admin", __name__)
@@ -815,12 +815,23 @@ def _user_out(r):
     return {"id": r["id"], "email": r["email"], "display_name": r["display_name"], "avatar_id": r["avatar_id"], "role": r["role"], "disabled": bool(r["disabled"]),
             "google_linked": bool(r["google_sub"]), "has_password": bool(r["password_hash"]), "created_at": r["created_at"],
             "approved": bool(r["approved"]),
-            "last_seen": r["last_seen"], "play_count": r["plays"], "upload_count": r["uploads"]}
+            "last_seen": r["last_seen"], "play_count": r["plays"], "upload_count": r["uploads"],
+            "range_plays": r["range_plays"], "range_ms": r["range_ms"]}
 
 
 USER_SQL = ("SELECT u.*, (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id=u.id) last_seen, "
             "(SELECT COUNT(*) FROM play_history p WHERE p.user_id=u.id) plays, "
-            "(SELECT COUNT(*) FROM tracks t WHERE t.owner_id=u.id) uploads FROM users u")
+            "(SELECT COUNT(*) FROM tracks t WHERE t.owner_id=u.id) uploads, "
+            "(SELECT COUNT(*) FROM play_history p WHERE p.user_id=u.id AND p.ts>=?) range_plays, "
+            "(SELECT COALESCE(SUM(p.ms_played),0) FROM play_history p WHERE p.user_id=u.id AND p.ts>=?) range_ms FROM users u")
+
+
+def _since():
+    """Start of the ?range= window (week|month|year|all; default all) used for the users list's play totals."""
+    rng = request.args.get("range", "all")
+    if rng not in RANGES and rng != "all":
+        _bad("range must be week|month|year|all.")
+    return 0 if rng == "all" else now() - RANGES[rng] * 86400
 
 
 @bp.get("/api/admin/users")
@@ -833,12 +844,23 @@ def users_list():
     if q:
         where, params = "(u.email LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\')", [_like(q)] * 2
     total = d.one(f"SELECT COUNT(*) c FROM users u WHERE {where}", params)["c"]
-    rows = d.q(f"{USER_SQL} WHERE {where} ORDER BY u.id LIMIT ? OFFSET ?", [*params, limit, offset])
+    since = _since()
+    rows = d.q(f"{USER_SQL} WHERE {where} ORDER BY u.id LIMIT ? OFFSET ?", [since, since, *params, limit, offset])
     return jsonify(total=total, items=[_user_out(r) for r in rows])
 
 
-def _user(d, uid_):
-    return _need(d.one(f"{USER_SQL} WHERE u.id=?", (uid_,)), "User")
+def _user(d, uid_, since=0):
+    return _need(d.one(f"{USER_SQL} WHERE u.id=?", (since, since, uid_)), "User")
+
+
+@bp.get("/api/admin/users/<int:uid_>/stats")
+@admin_required
+def user_stats(uid_):
+    """Any user's listening stats (same shape as /api/stats) plus who they are, for Admin > Users > a user."""
+    d = db()
+    u = _user(d, uid_)
+    out = me.stats_payload(d, uid_, request.args.get("range", "month"), core.visible_sql(True), viewer=_uid())
+    return jsonify(user=_user_out(u), **out)
 
 
 @bp.patch("/api/admin/users/<int:uid_>")

@@ -16,6 +16,7 @@ import Jobs from './Jobs';
 import AddSongs from './AddSongs';
 import Navidrome from './Navidrome';
 import Recheck from './Recheck';
+import UserStats from './UserStats';
 
 const NAV = [
   ['dashboard', 'Dashboard'], ['upload', 'Upload'], ['add-songs', 'Add songs'], ['tracks', 'Tracks'], ['recheck', 'Recheck songs'], ['albums', 'Albums'], ['artists', 'Artists'],
@@ -26,7 +27,7 @@ const NAV = [
 export default function AdminRoutes() {
   const nav = useNavigate();
   const { pathname } = useLocation();
-  const section = NAV.find(([p]) => pathname === `/admin/${p}`)?.[0] || 'dashboard';
+  const section = NAV.find(([p]) => pathname === `/admin/${p}` || pathname.startsWith(`/admin/${p}/`))?.[0] || 'dashboard';
   return (
     <div className="page" data-testid="admin-root">
       <h1 className="h-page">Admin</h1>
@@ -50,6 +51,7 @@ export default function AdminRoutes() {
         <Route path="artists" element={<Artists />} />
         <Route path="submissions" element={<Submissions />} />
         <Route path="users" element={<Users />} />
+        <Route path="users/:id" element={<UserStats />} />
         <Route path="tokens" element={<Tokens />} />
         <Route path="settings" element={<Settings />} />
         <Route path="navidrome" element={<Navidrome />} />

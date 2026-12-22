@@ -1,11 +1,30 @@
 import { Avatar } from '../../shell/Header';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Async, Empty, SkeletonRows } from '../../components/States';
-import { del, patch, post } from '../../lib/api';
+import { del, patch, post, qs } from '../../lib/api';
+import Icon from '../../components/Icon';
+import Tabs from '../../components/Tabs';
+import { RANGES } from '../Stats';
+import { RANGE_IDS } from './UserStats';
 import { useApi } from '../../lib/hooks';
-import { ago } from '../../lib/fmt';
+import { ago, durLong, plural } from '../../lib/fmt';
 import { toast, toastError } from '../../lib/stores';
 import { PageTitle, Field, StatusBadge, toList } from './common';
+
+const SORTS = { plays: (u) => u.range_plays || 0, ms: (u) => u.range_ms || 0, seen: (u) => u.last_seen || 0 };
+
+// A column header that sorts the table (most first; click again for least first).
+function SortTh({ id, sort, setSort, children, right }) {
+  const on = sort.key === id;
+  return (
+    <th aria-sort={on ? (sort.desc ? 'descending' : 'ascending') : undefined} style={right ? { textAlign: 'right' } : undefined}>
+      <button type="button" className="adm-sort" onClick={() => setSort(on ? { key: id, desc: !sort.desc } : { key: id, desc: true })}>
+        {children}{on && <Icon name={sort.desc ? 'chevdown' : 'chevup'} size={12} />}
+      </button>
+    </th>
+  );
+}
 
 const abs = (s) => (s && s.startsWith('/') ? `${window.location.origin}${s}` : s);
 
@@ -26,7 +45,10 @@ function Secret({ title, value, link, onClose }) {
 }
 
 export default function Users() {
-  const users = useApi('/api/admin/users');
+  const [params, setParams] = useSearchParams();
+  const range = RANGE_IDS.includes(params.get('range')) ? params.get('range') : 'month';
+  const [sort, setSort] = useState({ key: null, desc: true });
+  const users = useApi(`/api/admin/users${qs({ range, limit: 500 })}`);
   const invites = useApi('/api/admin/invites');
   const [secret, setSecret] = useState(null);
   const [inv, setInv] = useState({ email: '', role: 'user', note: '' });
@@ -67,7 +89,11 @@ export default function Users() {
         {(d) => {
           const all = toList(d, 'users');
           const waiting = all.filter((u) => u.approved === false);
-          const items = all.filter((u) => u.approved !== false);
+          let items = all.filter((u) => u.approved !== false);
+          if (sort.key) {
+            const f = SORTS[sort.key];
+            items = [...items].sort((a, b) => (sort.desc ? f(b) - f(a) : f(a) - f(b)) || a.id - b.id);
+          }
           if (!all.length) return <Empty icon="user" title="No users" />;
           return (
             <>
@@ -84,21 +110,39 @@ export default function Users() {
                 ))}
               </div>
             )}
+            <div className="row wrap adm-users-tools">
+              <span className="muted small">Plays and listening time for</span>
+              <Tabs tabs={RANGES} value={range} onChange={(r) => setParams({ range: r }, { replace: true })} label="Stats time range" />
+            </div>
             <div className="table-wrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
               <table className="table" data-testid="users-table">
-                <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last seen</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr>
+                  <th>User</th><th>Role</th><th>Status</th>
+                  <SortTh id="plays" sort={sort} setSort={setSort} right>Plays</SortTh>
+                  <SortTh id="ms" sort={sort} setSort={setSort} right>Listening</SortTh>
+                  <SortTh id="seen" sort={sort} setSort={setSort}>Last seen</SortTh>
+                  <th><span className="sr-only">Actions</span></th>
+                </tr></thead>
                 <tbody>
                   {items.map((u) => {
                     const disabled = !!(u.disabled || u.is_disabled || u.active === false);
                     return (
                       <tr key={u.id}>
-                        <td><span className="row" style={{ gap: 10, alignItems: 'center' }}><Avatar user={u} size={32} /><span style={{ minWidth: 0 }}><strong>{u.display_name || u.email}</strong><div className="muted">{u.email}</div></span></span></td>
+                        <td>
+                          <Link className="row adm-user-link" to={`/admin/users/${u.id}${qs({ range })}`} data-testid={`user-stats-${u.id}`}>
+                            <Avatar user={u} size={32} />
+                            <span style={{ minWidth: 0, flex: 1 }}><strong>{u.display_name || u.email}</strong><div className="muted">{u.email}</div><div className="muted small adm-user-mini" aria-hidden="true">{plural(u.range_plays || 0, 'play')}{u.range_ms ? ` · ${durLong(u.range_ms)}` : ''}</div><span className="sr-only"> (listening stats)</span></span>
+                            <Icon name="forward" size={16} className="muted" />
+                          </Link>
+                        </td>
                         <td>
                           <select className="select" aria-label={`Role for ${u.email}`} value={u.role || 'user'} onChange={(e) => upd(u, { role: e.target.value })} style={{ width: 110 }}>
                             <option value="user">user</option><option value="admin">admin</option>
                           </select>
                         </td>
                         <td><StatusBadge status={disabled ? 'disabled' : 'active'} /></td>
+                        <td className="num">{(u.range_plays || 0).toLocaleString()}</td>
+                        <td className="num">{u.range_ms ? durLong(u.range_ms) : '–'}</td>
                         <td>{ago(u.last_seen || u.last_login || u.last_login_at)}</td>
                         <td><div className="adm-actions">
                           <button className="btn btn-sm" onClick={() => upd(u, { disabled: !disabled })}>{disabled ? 'Enable' : 'Disable'}</button>

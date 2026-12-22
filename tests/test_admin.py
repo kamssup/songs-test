@@ -37,7 +37,7 @@ def rights(confirmed=True):
 # ------------------------------------------------------------------ access control
 ADMIN_GETS = ["/api/admin/dashboard", "/api/admin/tracks", "/api/admin/jobs", "/api/admin/albums", "/api/admin/artists",
               "/api/admin/users", "/api/admin/invites", "/api/admin/tokens", "/api/admin/settings", "/api/admin/audit",
-              "/api/admin/activity", "/api/admin/stats", "/api/admin/submissions"]
+              "/api/admin/activity", "/api/admin/stats", "/api/admin/submissions", "/api/admin/users/1/stats"]
 
 
 @pytest.mark.parametrize("url", ADMIN_GETS)
@@ -499,3 +499,36 @@ def test_approve_requires_rights_and_reject(admin_client, user_client, user_id, 
     sid2, _ = seed_submission(app, rights_confirmed=False)
     r = admin_client.post(f"/api/admin/submissions/{sid2}/approve", json={"rights": rights()})
     assert r.status_code == 200 and r.get_json()["track"]["status"] == "published"
+
+
+def test_per_user_stats(admin_client, user_client, admin_id, user_id, app, db):
+    """Admin > Users shows every user's plays and listening time for a range, and each user's full stats."""
+    tid = seed_track(app, "Hit", genres=["Pop"])
+    draft = seed_track(app, "Unreleased", status="draft")
+    t = core.now()
+    for uid, track, ms, ts in [(user_id, tid, 60000, t - 3600), (user_id, tid, 30000, t - 40 * 86400),
+                               (user_id, draft, 5000, t - 60), (admin_id, tid, 1000, t - 60)]:
+        db.x("INSERT INTO play_history(user_id,track_id,ms_played,ts) VALUES (?,?,?,?)", (uid, track, ms, ts))
+    db.x("INSERT INTO likes(user_id,track_id,ts) VALUES (?,?,?)", (user_id, tid, t))
+
+    def row(rng):
+        items = admin_client.get(f"/api/admin/users?range={rng}").get_json()["items"]
+        return next(u for u in items if u["id"] == user_id)
+    assert (row("all")["range_plays"], row("all")["range_ms"]) == (3, 95000)
+    assert (row("month")["range_plays"], row("month")["range_ms"]) == (2, 65000)
+    assert row("month")["play_count"] == 3
+    assert admin_client.get("/api/admin/users?range=decade").status_code == 422
+
+    s = admin_client.get(f"/api/admin/users/{user_id}/stats?range=month").get_json()
+    assert s["user"]["email"] == "user@example.com"
+    assert (s["plays"], s["total_ms"], s["unique_tracks"]) == (2, 65000, 2)   # admins see drafts too
+    assert s["top_tracks"][0]["title"] == "Hit" and s["top_tracks"][0]["plays"] == 1
+    assert s["top_tracks"][0]["liked"] is False          # hearts are the admin's, not the listener's
+    assert s["top_genres"][0]["name"] == "Pop"
+    assert admin_client.get(f"/api/admin/users/{user_id}/stats?range=all").get_json()["plays"] == 3
+    assert admin_client.get(f"/api/admin/users/{user_id}/stats?range=x").status_code == 422
+    assert admin_client.get("/api/admin/users/9999/stats").status_code == 404
+    assert user_client.get(f"/api/admin/users/{admin_id}/stats").status_code == 403
+    # the listener's own page still works and is unchanged in shape
+    own = user_client.get("/api/stats?range=month").get_json()
+    assert own["plays"] == 1 and own["top_tracks"][0]["liked"] is True and "user" not in own
