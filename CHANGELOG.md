@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed (Dec 23, the Android app comes from the Gaia Store)
+- **Get it on Gaia Store (website).** The website no longer hands out the APK: the top bar's Get app pill, the profile menu, the install dialog and Settings > App all say "Get it on Gaia Store". On Android it opens Songs in the Gaia Store app; without that app the store's page says so and offers Gaia Store. A browser that opens the old APK address goes to the store page; only the app's own updater downloads the APK from this server. `POST /api/app/android/link` is gone (410).
+
 ### Changed (Dec 22, Songs 1.7.13: offline first, weak connections, playlists to discover, black and white)
 - **Offline first (app).** Likes, new playlists, renames, public/private, songs added, removed or moved, deleting playlists and adding playlists to Your Library are kept on the phone (`core/Outbox.kt`, one list per account) and show at once: every library read passes the waiting changes over the server's (or the saved) answer. They are sent in order as soon as there is a connection; one the server refuses is dropped with its message. A playlist made offline has a negative id until the server makes it, then screens follow the real one. Settings > Data saving and offline shows the changes waiting, with Sync now.
 - **The phone keeps the whole library for offline (app).** A little after start and when the connection is back: Home, every playlist and its songs, Liked Songs, the full song list and the lyrics of songs on the phone and liked songs (`OfflineCopy`). The saved copy grew from 40 MB to 150 MB. All songs offline is a proper page (back, cover, play and shuffle) listing every song, with songs played lately counted as playable. The offline message sits in the middle of the screen.

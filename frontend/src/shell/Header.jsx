@@ -8,7 +8,7 @@ import { go, primarySection } from '../lib/nav';
 import { coverUrl } from '../lib/api';
 import { useDownloadJobs } from '../lib/offline';
 import { installStore, installMode, detectPlatform } from '../lib/install';
-import { startInstall, APK_URL, useAndroidApp, downloadApk } from './InstallDialog';
+import { startInstall, useAndroidApp, storeLink, openStore } from './InstallDialog';
 
 export function Avatar({ user, size = 36 }) {
   const [bad, setBad] = useState(false);
@@ -36,7 +36,7 @@ export function accountItems(user) {
     ...(touch ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) }]),
     // on Android with the app available, the APK is the one way to install (two download rows looked the same)
     ...(!android && installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
-    ...(authStore.get().config.android ? [{ label: 'Android app (APK)', icon: 'download', onClick: () => { downloadApk(); } }] : []),
+    ...(authStore.get().config.android ? [{ label: 'Get the Android app', icon: 'download', onClick: () => { openStore(); } }] : []),
     { hr: true },
     { label: 'Log out', icon: 'logout', onClick: async () => { await logout(); go('/login'); } });
   return items;
@@ -63,14 +63,14 @@ function DownloadPill() {
   );
 }
 
-/** One tap to install, shown where the browser says the app can be installed (not once it is). */
+/** One tap to the Android app in the Gaia Store, on Android phones (not inside the installed web app). */
 function ApkPill() {
   const app = useAndroidApp();
   const st = useStore(installStore);
   if (!app || st.installed || !detectPlatform().android) return null;
   return (
-    <a className="dl-pill install-pill" href={APK_URL} onClick={downloadApk} aria-label="Download the Songs Android app" data-testid="apk-pill">
-      <Icon name="download" size={16} /><span>APK</span>
+    <a className="dl-pill install-pill" href={storeLink(app)} aria-label="Get the Songs Android app on Gaia Store" data-testid="apk-pill">
+      <Icon name="download" size={16} /><span>Get app</span>
     </a>
   );
 }

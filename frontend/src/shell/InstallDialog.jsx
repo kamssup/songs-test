@@ -4,36 +4,52 @@ import Icon from '../components/Icon';
 import { useStore } from '../lib/store';
 import { setUi } from '../lib/stores';
 import { installStore, installMode, installSteps, promptInstall, detectPlatform } from '../lib/install';
-import { authStore, toast } from '../lib/stores';
-import { post } from '../lib/api';
+import { authStore } from '../lib/stores';
 
-export const APK_URL = '/api/app/android/songs.apk';
+// People install the Android app with the Gaia Store app; the website never hands out the APK.
+export const STORE_PAGE = 'https://store.gaiasentinel.online/app/com.abinaavk.songs';
+const STORE_PACKAGE = 'online.gaiasentinel.store';
 
-/** The published Android app ({version_code, version_name}), or null when the server has none. */
+/** The published Android app ({version_code, version_name, store_url}), or null when the server has none. */
 export function useAndroidApp() {
   return useStore(authStore, (s) => (s.user && s.config && s.config.android) || null);
 }
 
-/**
- * Starts the APK download with a link that works without the login cookie. Android's download manager (and some
- * browsers) fetch downloads without the site's cookies, so a plain link saved the "Sign in required" error as the
- * APK, and Android refused to install it.
- */
-export async function downloadApk(event) {
-  if (event) event.preventDefault();
-  let url = APK_URL;
-  try { url = (await post('/api/app/android/link')).url || APK_URL; } catch { /* fall back to the cookie link */ }
-  window.location.assign(url);
-  toast('Downloading Songs. When it finishes, open it from your notifications and tap Install.', 'info', 9000);
+/** Browsers on Android that open intent: links (the same ones the Gaia Store website hands over from). */
+function opensIntents() {
+  const ua = navigator.userAgent || '';
+  return /Android/i.test(ua) && /Chrome|SamsungBrowser|EdgA/i.test(ua) && !/Firefox/i.test(ua);
 }
 
-/** Downloads the Android app (APK). Shown only when the server has one published. */
-export function ApkButton({ className = 'btn', testid = 'apk-btn' }) {
+/**
+ * Where "Get it on Gaia Store" goes. On Android it opens the Songs page in the Gaia Store app; when that app isn't
+ * installed the browser follows the fallback, the store's web page, which says so and offers the Gaia Store app.
+ * Elsewhere it is the store's web page.
+ */
+export function storeLink(app) {
+  const page = (app && app.store_url) || STORE_PAGE;
+  if (!opensIntents()) return page;
+  const pkg = page.replace(/\/+$/, '').split('/').pop();
+  const store = (app && app.store_package) || STORE_PACKAGE;
+  return `intent://app/${encodeURIComponent(pkg)}#Intent;scheme=gaiastore;package=${store};S.browser_fallback_url=${encodeURIComponent(`${page}?nostore=1`)};end`;
+}
+
+/** Opens Songs in the Gaia Store (the app on Android, the store's page in a new tab elsewhere). */
+export function openStore(app) {
+  const url = storeLink(app || authStore.get().config.android);
+  if (url.startsWith('intent:')) window.location.assign(url);
+  else window.open(url, '_blank', 'noopener');
+}
+
+/** "Get it on Gaia Store". Shown only when the server has an Android app published. */
+export function StoreButton({ className = 'btn', testid = 'store-btn' }) {
   const app = useAndroidApp();
   if (!app) return null;
+  const url = storeLink(app);
+  const ext = !url.startsWith('intent:');
   return (
-    <a className={className} href={APK_URL} onClick={downloadApk} data-testid={testid}>
-      <Icon name="download" size={18} /> Android app (APK)
+    <a className={className} href={url} target={ext ? '_blank' : undefined} rel={ext ? 'noopener' : undefined} data-testid={testid}>
+      <Icon name="download" size={18} /> Get it on Gaia Store
     </a>
   );
 }
@@ -85,8 +101,8 @@ function AndroidApk() {
   return (
     <div className="install-apk" data-testid="install-apk">
       <p><strong>Android app.</strong> The full Songs app for Android (version {app.version_name}), with lock screen and Bluetooth controls. It updates itself.</p>
-      <ApkButton className="btn btn-primary" testid="install-apk-btn" />
-      <p className="muted small">When the download finishes, open it from your notifications or the Files app and tap Install. If Android asks, allow your browser to install apps.</p>
+      <StoreButton className="btn btn-primary" testid="install-apk-btn" />
+      <p className="muted small">Opens Songs in the Gaia Store app. If you don't have Gaia Store yet, its page offers it first.</p>
     </div>
   );
 }
