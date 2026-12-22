@@ -321,14 +321,16 @@ function LikedCover() {
   const ids = [...new Set((r.data?.items || []).map((t) => t.cover_id).filter(Boolean))].slice(0, 4);
   return (
     <div className="liked-cover">
-      {ids.length ? <Mosaic size={160} ids={ids} label="Liked Songs" /> : <div className="cover grad-cover" style={{ background: 'linear-gradient(135deg, #7c5cff, #ff5e7e)', color: '#ffffff' }}><Icon name="heart-fill" size="45%" /></div>}
+      {ids.length ? <Mosaic size={160} ids={ids} label="Liked Songs" /> : <div className="cover icon-tile"><Icon name="heart-fill" size="45%" /></div>}
       {ids.length > 0 && <span className="liked-badge" aria-hidden="true"><Icon name="heart-fill" size={18} /></span>}
     </div>
   );
 }
 
 export function Liked() {
-  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color="#7c5cff" context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
+  // the page takes the colour of its newest song's cover, as in the app (the accent when there are none)
+  const first = useApi('/api/likes?limit=12');
+  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color={first.data?.items?.[0]?.color || '#f2b544'} context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
     cover={<LikedCover />}
     emptyTitle="Songs you like will appear here" emptyText="Save songs by tapping the heart." />;
 }

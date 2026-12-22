@@ -70,8 +70,8 @@ import kotlin.math.min
 fun AvatarImage(name: String, avatarId: Long?, size: Int, modifier: Modifier = Modifier) {
     val e = LocalEcho.current
     val ctx = LocalContext.current
-    Box(modifier.size(size.dp).clip(CircleShape).background(e.teal), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.42f).sp)
+    Box(modifier.size(size.dp).clip(CircleShape).background(e.elev2), contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = e.text, fontWeight = FontWeight.Bold, fontSize = (size * 0.42f).sp)
         val url = remember(avatarId, size) { ctx.graph.api.coverUrl(avatarId, if (size <= 48) 96 else 300) }
         if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }

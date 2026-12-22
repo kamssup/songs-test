@@ -1,7 +1,6 @@
 """Songs core: config, database, migrations, shared helpers."""
 from __future__ import annotations
 
-import colorsys
 import hashlib
 import json
 import logging
@@ -513,9 +512,10 @@ def rel_path(c: Config, p: Path) -> str:
 
 
 def genre_color(name: str) -> str:
-    h = int(hashlib.md5(name.casefold().encode()).hexdigest()[:6], 16) % 360
-    r, g, b = colorsys.hls_to_rgb(h / 360, 0.38, 0.55)
-    return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+    """A graphite shade picked from the name. The apps use two colours only (graphite and one accent), so genres and
+    mixes no longer get a hue of their own; songs and albums still take theirs from the cover art."""
+    v = 0x30 + int(hashlib.md5(name.casefold().encode()).hexdigest()[:6], 16) % 0x1c
+    return "#%02x%02x%02x" % (v, v, v + 4)
 
 
 # --------------------------------------------------------------------------- library helpers

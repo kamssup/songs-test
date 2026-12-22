@@ -306,8 +306,6 @@ private fun DisplaySettings() {
     val graph = LocalApp.current.graph
     val s by graph.settings.values.collectAsState()
     Page {
-        Group("Theme")
-        for ((k, label) in listOf("system" to "Match phone", "light" to "Light", "dark" to "Dark")) RadioRow(label, null, s.theme == k) { graph.settings.setTheme(k) }
         Group("Motion")
         SwitchRow(Icons.Rounded.Animation, "Reduce animations", "Screens switch without sliding, and taps don't bounce", s.reduceMotion) { graph.settings.setReduceMotion(it) }
         Group("Player")
@@ -408,7 +406,7 @@ private fun DataSettings() {
     }
     var removing by remember { mutableStateOf(false) }
     var coverMb by remember(s.coverCacheMb) { mutableFloatStateOf(s.coverCacheMb.toFloat()) }
-    val otherColor = Color(0xFF6C8EBF)
+    val otherColor = e.muted
     Page {
         Group("Data saver")
         SwitchRow(Icons.Rounded.DataSaverOn, "Data saver", "Streams at the lowest quality and downloads at Normal", s.dataSaver) { graph.settings.setDataSaver(it) }
@@ -420,7 +418,7 @@ private fun DataSettings() {
         storage?.let { st ->
             val total = st.total.coerceAtLeast(1).toFloat()
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(e.elev2)) {
-                for ((bytes, color) in listOf(st.other to otherColor, st.downloads to e.mustard, st.played to e.accent, st.covers to e.teal)) {
+                for ((bytes, color) in listOf(st.other to otherColor, st.downloads to e.mustard, st.played to e.accent.copy(alpha = 0.6f), st.covers to e.accent.copy(alpha = 0.32f))) {
                     val f = bytes / total
                     if (f > 0.002f) Box(Modifier.fillMaxHeight().weight(f).background(color))
                 }
@@ -429,8 +427,8 @@ private fun DataSettings() {
             }
             for ((label, bytes, color) in listOf(
                 Triple("Other apps", st.other, otherColor), Triple("Songs downloads", st.downloads, e.mustard),
-                Triple("Songs played lately", st.played, e.accent),
-                Triple("Saved covers", st.covers, e.teal), Triple("Free", st.free, e.elev2),
+                Triple("Songs played lately", st.played, e.accent.copy(alpha = 0.6f)),
+                Triple("Saved covers", st.covers, e.accent.copy(alpha = 0.32f)), Triple("Free", st.free, e.elev2),
             )) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(color))

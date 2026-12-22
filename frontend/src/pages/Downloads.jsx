@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useDocTitle } from '../lib/hooks';
+import { useDocTitle, useMedia } from '../lib/hooks';
+import { ListActions } from '../components/ListTools';
 import { useStore } from '../lib/store';
 import { netStore, settingsStore, toast, toastError } from '../lib/stores';
 import { useDownloads, useDownloadJobs, cancelCollection, clearAll, offlineSupported, unclaimedOldDownloads, removeUnclaimedOldDownloads } from '../lib/offline';
@@ -31,9 +32,20 @@ export default function Downloads() {
   const pct = Math.min(100, (usage / cap) * 100);
   const total = tracks.reduce((s, t) => s + (t.duration_ms || 0), 0);
   const ctx = null; // a plain list of songs: the server has no "downloads" context
+  // Phones: laid out like the app's Downloads tab (the title is in the top bar): a line of totals, Remove all on the
+  // left and shuffle and Play on the right, then "On this phone" and the songs.
+  const phone = useMedia('(max-width: 759px)');
 
   return (
     <div className="page">
+      {phone ? (
+        <div className="dl-phone">
+          <h1 className="sr-only" data-testid="page-title">Downloads</h1>
+          <p className="muted dl-sum" data-testid="downloads-summary">{tracks.length ? `${plural(tracks.length, 'song')} on this phone · ${bytes(usage) || '0 B'}` : 'Download songs, albums or playlists to play them without a connection.'}</p>
+          {tracks.length > 0 && <ListActions onPlay={() => playTracks(tracks, 0, ctx)} onShuffle={() => shuffleTracks(tracks, ctx)}
+            download={<button className="icon-btn" aria-label="Remove all downloads" onClick={() => setConfirm(true)} data-testid="downloads-clear"><Icon name="trash" size={22} /></button>} />}
+        </div>
+      ) : (
       <section className="feat dl-feat" aria-labelledby="dl-title">
         <div className="feat-art" aria-hidden="true"><Icon name="download" size="44%" /></div>
         <div className="ftext">
@@ -49,6 +61,7 @@ export default function Downloads() {
           )}
         </div>
       </section>
+      )}
 
       {oldCount > 0 && (
         <p className="note" data-testid="old-downloads">
@@ -80,13 +93,13 @@ export default function Downloads() {
         </Empty>
       ) : (
         <>
-          <div className="h-row">
+          {phone ? <h2 className="h dl-h">On this phone</h2> : <div className="h-row">
             <h2 className="h">Saved songs <small>{shown.length !== tracks.length ? `${shown.length} of ${tracks.length}` : ''}</small></h2>
             <span className="spacer" />
             <label className="mini-srch"><Icon name="search" size={16} /><span className="sr-only">Filter downloads</span>
               <input type="search" placeholder="Filter" value={q} onChange={(e) => setQ(e.target.value)} data-testid="downloads-filter" /></label>
             <button className="btn btn-sm btn-ghost" onClick={() => setConfirm(true)} data-testid="downloads-clear"><Icon name="trash" size={16} /> Remove all</button>
-          </div>
+          </div>}
           <TrackTable tracks={shown} columns={['num', 'title', 'album', 'duration']} showCover context={ctx}
             onPlayIndex={(i) => playTracks(shown, i, ctx)}
             emptyMessage={<Empty icon="search" title="No matches">No downloaded song matches “{q}”.</Empty>} />

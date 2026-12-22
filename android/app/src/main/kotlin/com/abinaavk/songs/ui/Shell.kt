@@ -930,13 +930,15 @@ private fun Afterglow(app: AppUi) {
     val uiState = app.graph.player.ui.collectAsState()
     val t by remember { derivedStateOf { uiState.value.state?.track } }
     val song = t
-    val tint = if (song == null) e.mustard else rememberCoverColor(song.cover_id, parseColor(song.color) ?: hashColor((song.album?.id ?: song.id).toString()))
-    val strength = if (e.dark) 0.34f else 0.18f
+    // only the song's own colour glows; with nothing playing the page stays plain graphite
+    if (song == null) return
+    val tint = rememberCoverColor(song.cover_id, parseColor(song.color) ?: hashColor((song.album?.id ?: song.id).toString()))
+    val strength = 0.26f
     Box(
         Modifier.fillMaxWidth().fillMaxHeight(0.5f).drawBehind {
             drawRect(Brush.radialGradient(listOf(tint.copy(alpha = strength), Color.Transparent),
                 center = androidx.compose.ui.geometry.Offset(size.width * 0.15f, 0f), radius = size.width * 1.0f))
-            drawRect(Brush.radialGradient(listOf((if (song == null) e.accent else tint).copy(alpha = strength * 0.6f), Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = strength * 0.5f), Color.Transparent),
                 center = androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.08f), radius = size.width * 0.8f))
         },
     )

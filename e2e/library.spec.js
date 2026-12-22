@@ -145,16 +145,14 @@ test.describe('library features', () => {
     await expect.poll(async () => (await audioState(page)).t, { timeout: 8000 }).toBeGreaterThan(15);
   });
 
-  test('theme: switch light/dark in settings and persists', async ({ page }) => {
+  test('dark only: no theme or accent choice, and an old "light" setting still shows dark', async ({ page }) => {
     await page.goto('/settings');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');   // the paper theme is the default
-    await page.getByTestId('settings-theme').getByText('Dark', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByTestId('settings-theme')).toHaveCount(0);
+    await expect(page.getByTestId('settings-accent')).toHaveCount(0);
+    await page.request.put('/api/settings', { data: { theme: 'light' }, headers: { 'X-Request': 'GaiaSongs' } });
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await axe(page);
-    await page.getByTestId('settings-theme').getByText('Light', { exact: true }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await axe(page);
   });
 });

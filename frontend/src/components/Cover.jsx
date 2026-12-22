@@ -4,8 +4,9 @@ import { hashColor } from '../lib/fmt';
 import { getOfflineCoverUrl } from '../lib/offline';
 import Icon from './Icon';
 
-// Bright pairs (the same hues as the app's generated covers), so songs without art still look lively and distinct.
-const PALETTE = [['#7c5cff', '#ff5e7e'], ['#ff5e7e', '#ff9f1c'], ['#14c79a', '#3d8bff'], ['#3d8bff', '#7c5cff'], ['#d946ef', '#ff5e7e'], ['#ff6b3d', '#ffb020'], ['#00b8d9', '#14c79a'], ['#6bcb3a', '#00b8d9']];
+// Graphite pairs only (the same shades as the app's generated covers): two colours in the whole design, graphite and
+// the accent, so songs without art differ by shade, not by hue.
+const PALETTE = [['#3a3a40', '#232328'], ['#44444b', '#2a2a2f'], ['#34343a', '#1f1f23'], ['#4c4c53', '#2e2e33'], ['#3f3f46', '#26262b'], ['#48484f', '#2b2b30']];
 function pair(seed) {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
@@ -18,7 +19,7 @@ export function initials(label = '') {
 
 /**
  * <Cover id={cover_id} label="Album title" size={300} round />
- * Artwork, or a sunburst with the title's initials when there is none. Offline it falls back to the cover saved
+ * Artwork, or a graphite tile with the title's initials when there is none. Offline it falls back to the cover saved
  * with a downloaded song.
  */
 export default function Cover({ id, color, size = 300, round = false, className = '', alt = '', icon = 'album', label }) {
@@ -45,7 +46,7 @@ export default function Cover({ id, color, size = 300, round = false, className 
       </div>
     );
   }
-  const [a, b] = color ? [color, '#ff5e7e'] : pair(String(label || id || hashColor('x')));
+  const [a, b] = color ? [color, `color-mix(in oklab, ${color} 55%, #000)`] : pair(String(label || id || hashColor('x')));
   const text = initials(label);
   return (
     <div className={`cover cov-ph ${round ? 'round' : ''} ${className}`} style={{ '--a': a, '--b': b }} role={alt ? 'img' : undefined} aria-label={alt || undefined}>

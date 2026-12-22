@@ -96,16 +96,13 @@ export async function logout() {
 
 // ---- settings (local first, mirrored to /api/settings)
 export const SETTING_DEFAULTS = {
-  theme: 'system', accent: '#ff5e7e', density: 'comfortable', crossfade: 0, gapless: true,
+  theme: 'dark', accent: '#f2b544', density: 'comfortable', crossfade: 0, gapless: true,
   normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false, autoplay: true,
   recentSearches: [],   // shared with the phone app: newest first, at most 8
 };
-export const ACCENTS = [
-  ['Coral', '#ff5e7e'], ['Ultraviolet', '#7c5cff'], ['Sunbeam', '#ffb020'], ['Mint', '#14c79a'], ['Sky', '#3d8bff'], ['Magenta', '#d946ef'],
-];
-// Accents from the older looks (the first dark one and the warm "Echo" one) move to coral, so the new palette reads well.
-const OLD_ACCENTS = new Set(['#2dd4bf', '#38bdf8', '#a78bfa', '#fb7185', '#fbbf24', '#a3e635', '#e2622b', '#e9b44c', '#2f8f87', '#9b4f86', '#c2452d', '#4b67c4']);
-const migrate = (s) => (s && OLD_ACCENTS.has(String(s.accent).toLowerCase()) ? { ...s, accent: SETTING_DEFAULTS.accent } : s);
+// "theme" and "accent" are still stored (older apps and the server know them) but no longer change anything: Songs is
+// dark only, in graphite and one amber accent, the same as the app.
+const migrate = (s) => s;
 // Settings are kept per account on this device; the pre-1.7 shared copy goes to the first account that signs in.
 const settingsKey = () => `gs.settings.${accountKey()}`;
 function readSettings() {
@@ -172,22 +169,11 @@ export async function loadServerSettings() {
 }
 export function applyTheme() {
   const s = settingsStore.get();
-  const dark = s.theme === 'system' ? !window.matchMedia('(prefers-color-scheme: light)').matches : s.theme !== 'light';
   const r = document.documentElement;
-  r.dataset.theme = dark ? 'dark' : 'light';
+  r.dataset.theme = 'dark';
   r.dataset.density = s.density;
-  r.style.setProperty('--accent', s.accent);
-  // Text on the accent: whichever of cream or dark brown reads better (WCAG contrast), so any accent stays legible.
-  const L = luminance(s.accent);
-  const ink = (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0592) ? '#ffffff' : '#17142b';
-  r.style.setProperty('--accent-ink', ink);
   const m = document.querySelector('meta[name=theme-color]');
-  if (m) m.content = dark ? '#100e1f' : '#f6f4ff';
-}
-function luminance(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  if (m) m.content = '#0e0e10';
 }
 
 // ---- ui

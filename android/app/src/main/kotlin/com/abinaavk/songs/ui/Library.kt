@@ -194,9 +194,9 @@ private fun PlaylistsTab(grid: Boolean) {
     }
     val entries = buildList {
         if (filter == "all") {
-            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }, autoKey = "liked") { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp) })
-            add(LibEntry("all", "All songs", "Every song on Songs", { app.go("songs") }) { IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 8.dp) })
-            add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF3D8BFF)), it, corner = 8.dp) })
+            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }, autoKey = "liked") { IconTile(Icons.Rounded.Favorite, modifier = it, corner = 8.dp) })
+            add(LibEntry("all", "All songs", "Every song on Songs", { app.go("songs") }) { IconTile(Icons.Rounded.LibraryMusic, modifier = it, corner = 8.dp) })
+            add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, modifier = it, corner = 8.dp) })
         }
         for (p in shown) add(LibEntry("p${p.id}", p.name,
             listOfNotNull(if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
@@ -1026,7 +1026,7 @@ fun LikedScreen() {
 @Composable
 private fun LikedCover(ids: List<Long>, modifier: Modifier) {
     val e = LocalEcho.current
-    if (ids.isEmpty()) { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), modifier, corner = 12.dp); return }
+    if (ids.isEmpty()) { IconTile(Icons.Rounded.Favorite, modifier = modifier, corner = 12.dp); return }
     Box(modifier) {
         MosaicCover(ids, "liked", Modifier.fillMaxSize(), corner = 12.dp, label = "Liked Songs")
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).clip(CircleShape).background(Color(0x8C000000)),
@@ -1127,7 +1127,7 @@ fun GenreScreen(name: String) {
             item {
                 CollectionHeader(title, summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
                     { m -> if (tracks.size >= 4) MosaicCover(mosaicOf(tracks), "genre$name", m, corner = 12.dp, label = title)
-                        else IconTile(Icons.Rounded.LibraryMusic, listOf(color, lerp(color, Color.Black, 0.4f)), m, corner = 12.dp) },
+                        else IconTile(Icons.Rounded.LibraryMusic, modifier = m, corner = 12.dp) },
                     kicker = "Genre", tint = color, tools = tools, defaultSortLabel = "Popular", findHint = "Find in $title")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, i -> "${t.id}-$i" })
                 NoMatch(tools, shown)

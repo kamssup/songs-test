@@ -208,9 +208,9 @@ private fun QuickGrid(rows: List<Row2>, downloaded: Int) {
                 for ((title, route) in pair) {
                     QuickTile(title, onClick = { app.go(route) }, modifier = Modifier.weight(1f)) { m ->
                         when (route) {
-                            "liked" -> IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), m, corner = 0.dp)
-                            "songs" -> IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), m, corner = 0.dp)
-                            "downloads" -> IconTile(Icons.Rounded.DownloadForOffline, listOf(e.teal, Color(0xFF3D8BFF)), m, corner = 0.dp)
+                            "liked" -> IconTile(Icons.Rounded.Favorite, modifier = m, corner = 0.dp)
+                            "songs" -> IconTile(Icons.Rounded.LibraryMusic, modifier = m, corner = 0.dp)
+                            "downloads" -> IconTile(Icons.Rounded.DownloadForOffline, modifier = m, corner = 0.dp)
                             else -> (covers[route] ?: { mm -> Cover(null, route, mm, corner = 0.dp, label = title) })(m)
                         }
                     }
