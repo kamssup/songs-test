@@ -2,6 +2,7 @@
   "version": "1.7.8",
   "date": "2026-12-22",
   "whats_new": [
-    "Repeat One and Repeat all work again in the app: the song you picked repeats instead of the next one starting."
+    "Repeat One in the app repeats the song again instead of moving on.",
+    "After Next in the app, the following song plays next instead of the same song again."
   ]
 }
