@@ -2,7 +2,7 @@
 // The engine knows nothing about queues: a `provider` ({peek(), commit()}) supplies the next track.
 import { streamUrl } from '../lib/api';
 import { ListenMeter } from './listen';
-import { transitionPlan, effectiveCrossfadeMs, fadeGains } from './crossfade';
+import { transitionPlan, effectiveCrossfadeMs, fadeGains, fadeFactor } from './crossfade';
 import { backoffMs, normGain, sleepFade, sleepFired, makeSleep } from './sync-math';
 import { getOfflineBlobUrl, setOfflineUrlInUse } from '../lib/offline';
 
@@ -104,9 +104,11 @@ export class AudioEngine {
   _gain(track) { return normGain(track, { enabled: this.settings.normalize }); }
   _applyVolume() {
     if (this.fading) { this._fadeStep(); return; }   // both songs of a crossfade follow the volume (and mute) at once
-    const v = this.vol * this._gain(this.track) * sleepFade(this.sleep);
+    const v = this.vol * this._gain(this.track) * sleepFade(this.sleep) * this._fadeAt(this.getPosition(), this.getDuration());
     this.el.volume = Math.max(0, Math.min(1, v));
   }
+  /** The "fade between songs" factor at a position of the current song (1 with the setting off). */
+  _fadeAt(posMs, durMs) { return fadeFactor(posMs, durMs, effectiveCrossfadeMs(this.settings.crossfade, durMs)); }
 
   getPosition() { return this.track ? Math.round(this.el.currentTime * 1000) : 0; }
   getDuration() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d * 1000 : (this.track?.duration_ms || 0); }
@@ -277,16 +279,16 @@ export class AudioEngine {
     const pos = this.getPosition(), dur = this.getDuration();
     this.h.onProgress?.(pos, dur);
     if (el.paused || this.fading) return;
+    if (this.settings.crossfade > 0) this._applyVolume();   // the fade in and out follows the position
     const sleepEnd = this.sleep && this.sleep.kind === 'end';
     const peek = sleepEnd ? null : this.provider?.peek?.();
     const repeatOne = !!(peek && peek.track && this.track && peek.track.id === this.track.id);
     const cf = effectiveCrossfadeMs(this.settings.crossfade, dur, peek?.track?.duration_ms);
     const plan = transitionPlan({ positionMs: pos, durationMs: dur, crossfadeMs: repeatOne ? 0 : cf, gapless: this.settings.gapless, hasNext: !!peek, repeatOne });
-    if (plan === 'preload' || plan === 'crossfade' || plan === 'gapless') {
+    if (plan === 'preload' || plan === 'gapless') {
       if (!repeatOne && (!this.nextTrack || !peek || this.nextTrack.id !== peek.track.id)) this._preload();
     }
-    if (plan === 'crossfade' && this.nextReady && !repeatOne) this._swap(cf);
-    else if (plan === 'gapless' || (this.settings.gapless && peek && dur - pos < 400 && this.nextReady && !repeatOne)) {
+    if (plan === 'gapless' || (this.settings.gapless && peek && dur - pos < 400 && this.nextReady && !repeatOne)) {
       if (this.nextReady && !this.gapTimer) {
         this.gapTimer = setTimeout(() => {
           this.gapTimer = null;
@@ -324,7 +326,8 @@ export class AudioEngine {
       this.fading = { t0: performance.now(), ms: fadeMs, old, nx, oldGain: this._gain(from), nxGain: this._gain(info.track) };
       this._fadeTimer = setInterval(() => this._fadeStep(), 40);
     } else {
-      nx.volume = Math.max(0, Math.min(1, target));
+      // with the fade on, the new song starts quiet and rises (its first tick sets the rest)
+      nx.volume = Math.max(0, Math.min(1, target * this._fadeAt(0, this.getDuration())));
       // old element finishes its last few ms on its own, then is cleared in _ended
     }
     nx.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.h.onBlocked?.(true); });
@@ -400,7 +403,7 @@ export class AudioEngine {
       this.nextTrack = null; this.nextReady = false;
       this.advancedAt = Date.now();
       this._cancelGap();
-      nx.volume = Math.max(0, Math.min(1, this.vol * this._gain(info.track) * sleepFade(this.sleep)));
+      nx.volume = Math.max(0, Math.min(1, this.vol * this._gain(info.track) * sleepFade(this.sleep) * this._fadeAt(0, this.getDuration())));
       nx.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.h.onBlocked?.(true); });
       this._clear(el);
       this.h.onTrack?.(info.track);

@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 22, website: the next song no longer starts 12 s early)
+- **Fade between songs never overlaps songs on the website.** With crossfade set (12 s on the main account) the website started the next song 12 s before the current one ended, so the end of every song was lost and history counted each song 12 s short. It now works like the app's "Fade between songs": the song fades out over its last seconds, the next starts only when it has ended and fades in over its first seconds (never below 8%, the app's curve). Settings calls it "Fade between songs".
+
 ### Changed (Dec 22, Songs 1.7.11: two colours, dark only, and the website's phone screens follow the app)
 - **Two colours.** The indigo/violet/coral/mint "Afterglow" palette, its glows, gradients and dot pattern are gone. Every surface, line and text tone is a neutral graphite, and one warm amber accent (`#f2b544`, dark ink on it) marks everything that is "on": play buttons, selected pills, switches, hearts, the song playing, downloads. Pages, the mini player and Now playing still take their colour from the cover art. Covers without art, the Liked Songs / All songs / Downloaded tiles, genre tiles, mixes, Wrapped and Stats use graphite and the accent too (the server's `genre_color` now returns a graphite shade). App and website.
 - **Dark only.** The theme setting (app: Settings > Display; website: Settings > Appearance and the account menu's "Switch to … theme") and the website's accent picker are removed. The stored `theme`/`accent` settings are kept for older clients but ignored.

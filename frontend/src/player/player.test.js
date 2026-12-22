@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ShuffleBag, nextIndex, prevIndex, peekNextIndex, mulberry32, moveItem, indexAfterMove } from './queue';
-import { effectiveCrossfadeMs, fadeGains, transitionPlan } from './crossfade';
+import { effectiveCrossfadeMs, fadeGains, transitionPlan, fadeFactor } from './crossfade';
 import { parseLrc, activeLine } from './lrc';
 import { livePosition, driftAction, backoffMs, makeSleep, sleepFired, normGain, tsToMs } from './sync-math';
 
@@ -93,11 +93,21 @@ describe('crossfade', () => {
     expect(b.out ** 2 + b.in ** 2).toBeCloseTo(1);
     expect(c.in).toBeCloseTo(1);
   });
+  it('fades in at the start and out at the end, never below 8%, like the app', () => {
+    expect(fadeFactor(0, 200000, 12000)).toBeCloseTo(0.08);
+    expect(fadeFactor(6000, 200000, 12000)).toBeCloseTo(0.5);
+    expect(fadeFactor(100000, 200000, 12000)).toBe(1);
+    expect(fadeFactor(194000, 200000, 12000)).toBeCloseTo(0.5);
+    expect(fadeFactor(200000, 200000, 12000)).toBeCloseTo(0.08);
+    expect(fadeFactor(5000, 200000, 0)).toBe(1);
+  });
   it('plans transitions', () => {
     const base = { durationMs: 200000, crossfadeMs: 5000, gapless: true, hasNext: true };
     expect(transitionPlan({ ...base, positionMs: 1000 })).toBe('none');
     expect(transitionPlan({ ...base, positionMs: 190000 })).toBe('preload');
-    expect(transitionPlan({ ...base, positionMs: 196000 })).toBe('crossfade');
+    // the fade never starts the next song early: inside the fade window it only gets ready
+    expect(transitionPlan({ ...base, positionMs: 196000 })).toBe('preload');
+    expect(transitionPlan({ ...base, positionMs: 199900 })).toBe('gapless');
     expect(transitionPlan({ ...base, crossfadeMs: 0, positionMs: 199900 })).toBe('gapless');
     expect(transitionPlan({ ...base, hasNext: false, positionMs: 199000 })).toBe('none');
     expect(transitionPlan({ ...base, repeatOne: true, positionMs: 196000 })).toBe('preload');
