@@ -112,8 +112,31 @@ fun SongsTheme(theme: String, content: @Composable () -> Unit) {
         surfaceContainer = e.panel, surfaceContainerHigh = e.elev, surfaceContainerHighest = e.elev2, surfaceContainerLow = e.panel,
         outline = e.line, outlineVariant = e.line, error = e.danger,
     )
-    CompositionLocalProvider(LocalEcho provides e) {
+    // The status and navigation bar icons follow this app's theme, not the phone's: with the phone dark and Songs
+    // set to Light, the icons were white on a light screen. The full player (always dark) turns them white itself.
+    val view = androidx.compose.ui.platform.LocalView.current
+    // keyed on the theme only, and set before the player's own effect (children's effects run after their parent's)
+    if (!view.isInEditMode) androidx.compose.runtime.DisposableEffect(dark) { view.context.findActivity()?.lightSystemBars(!dark); onDispose { } }
+    CompositionLocalProvider(LocalEcho provides e, LocalDarkTheme provides dark) {
         MaterialTheme(colorScheme = scheme, typography = TYPOGRAPHY, content = content)
+    }
+}
+
+/** Whether the app is showing its dark theme (the setting, or the phone's when it follows the phone). */
+val LocalDarkTheme = staticCompositionLocalOf { true }
+
+/** The activity behind a view's context (Compose may wrap it). */
+tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/** Dark icons on the status and navigation bars when what's behind them is light. */
+fun android.app.Activity.lightSystemBars(light: Boolean) {
+    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run {
+        isAppearanceLightStatusBars = light
+        isAppearanceLightNavigationBars = light
     }
 }
 

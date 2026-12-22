@@ -847,12 +847,12 @@ private fun PlaylistPicker(app: AppUi) {
         containerColor = e.panel,
         title = { Text(if (naming) "New playlist" else "Add to playlist") },
         text = {
-            if (naming) OutlinedTextField(name, { name = it.take(100) }, label = { Text("Name") }, singleLine = true)
+            if (naming) OutlinedTextField(name, { name = it.take(100) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.autoFocus())
             else LoadBox(lists) { list ->
                 LazyColumn(Modifier.height(340.dp)) {
                     item { SheetItem("New playlist", Icons.Rounded.Add) { name = defaultPlaylistName(list); naming = true } }
                     items(list, key = { it.id }) { p ->
-                        ListRow(p.name, "${p.track_count} songs", onClick = { add(p) }) { m -> Cover(p.cover_id, "pl${p.id}", m, label = p.name) }
+                        ListRow(p.name, Fmt.count(p.track_count, "song"), onClick = { add(p) }) { m -> Cover(p.cover_id, "pl${p.id}", m, label = p.name) }
                     }
                 }
             }

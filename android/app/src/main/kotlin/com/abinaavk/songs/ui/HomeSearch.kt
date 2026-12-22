@@ -1,5 +1,6 @@
 package com.abinaavk.songs.ui
 
+import com.abinaavk.songs.core.Fmt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -290,7 +291,7 @@ fun ArtistCard(a: Artist, onOpen: () -> Unit = {}) {
 @Composable
 fun MixCard(m: HomeCard) {
     val app = LocalApp.current
-    SquareCard(m.label, "${m.track_count} songs", onClick = { app.go("mix/${AppUi.enc(m.id)}") }) {
+    SquareCard(m.label, Fmt.count(m.track_count, "song"), onClick = { app.go("mix/${AppUi.enc(m.id)}") }) {
         Box(it) {
             MosaicCover(m.cover_ids, m.id, Modifier.fillMaxSize(), corner = 6.dp, label = m.label)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background((parseColor(m.color) ?: hashColor(m.id)).copy(alpha = 0.3f)))
@@ -304,7 +305,7 @@ fun MixCard(m: HomeCard) {
 fun PlaylistCard(p: HomeCard, onOpen: () -> Unit = {}) {
     val app = LocalApp.current
     val route = cardRoute(p)
-    SquareCard(p.label, "${p.track_count} songs", onClick = { onOpen(); route?.let { app.go(it) } }) {
+    SquareCard(p.label, Fmt.count(p.track_count, "song"), onClick = { onOpen(); route?.let { app.go(it) } }) {
         if (p.cover_ids.isNotEmpty()) MosaicCover(p.cover_ids, p.id, it, corner = 6.dp, label = p.label) else Cover(p.cover_id, "pl${p.id}", it, corner = 6.dp, label = p.label)
     }
 }

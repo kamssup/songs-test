@@ -1,5 +1,6 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.shadow
 
 import android.graphics.drawable.BitmapDrawable
@@ -554,6 +555,9 @@ fun SquareCard(title: String, subtitle: String?, onClick: () -> Unit, modifier: 
 @Composable
 fun FindField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     val e = LocalEcho.current
+    // It opens from the Find button, so the keyboard comes up with it: no second tap on the field.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     androidx.compose.material3.OutlinedTextField(
         value = value, onValueChange = { onChange(it.take(100)) }, singleLine = true,
         placeholder = { Text(hint, color = e.muted) },
@@ -561,8 +565,16 @@ fun FindField(value: String, onChange: (String) -> Unit, hint: String, modifier:
         trailingIcon = { if (value.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear", tint = e.muted) } },
         shape = RoundedCornerShape(24.dp),
         textStyle = MaterialTheme.typography.bodyMedium,
-        modifier = modifier.fillMaxWidth().height(52.dp),
+        modifier = modifier.fillMaxWidth().height(52.dp).focusRequester(focus),
     )
+}
+
+/** Puts the keyboard on this field as soon as it appears: for a field that opens because the person asked to type. */
+@Composable
+fun Modifier.autoFocus(): Modifier {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    return this.focusRequester(focus)
 }
 
 /** The bar above a list while songs are being picked: how many, select all, the actions, and Done. */

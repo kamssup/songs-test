@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 22, Songs for Android 1.7.9: walkthrough of every screen on a phone)
+- **Light theme: the status bar is readable.** The clock, battery and signal icons followed the phone's dark mode instead of the app's theme, so with the phone dark and Songs set to Light they were white on a light screen. They now follow the app's theme, and turn white while the full player (dark in both themes) is open.
+- **Fields open with the keyboard ready:** Find in a list, Rename playlist (the old name selected, so typing replaces it), New playlist from a song's Add to playlist, Edit name, and Name this phone. Before, each needed a second tap on the field.
+- **Picked songs clear after an action.** After Add to queue, Add to playlist or Download in select mode the songs stayed picked, so a second tap added them again. Every action now clears the picks, as on the website.
+- **"1 song", not "1 songs"**, on Home's playlist and mix cards, the playlist list and the Add to playlist picker.
+
 ### Fixed (Dec 22, Songs for Android 1.7.8)
 - **Repeat One works in the app again.** Tapping Repeat on the phone changed the button and the server, but the player kept the song it had already lined up next, so with Repeat One the next song started anyway (and turning Repeat off after Repeat One played the same song again). Changing Repeat on another device already worked.
 - **Next on the phone no longer plays the new song twice.** Next started the song on the phone at once, but lined up the song after it from the old place in the queue, which was the song just started, so it played again when it ended.

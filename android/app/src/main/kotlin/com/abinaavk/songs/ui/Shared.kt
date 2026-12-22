@@ -1,5 +1,6 @@
 package com.abinaavk.songs.ui
 
+import com.abinaavk.songs.core.Fmt
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -73,7 +74,7 @@ private fun JoinPlaylistPrompt(app: AppUi, code: String) {
                 if (p != null) {
                     Text((p.owner_name?.let { "$it invited you. " } ?: "") + "You'll be able to add, remove and reorder its songs.", color = e.text)
                     Spacer(Modifier.height(6.dp))
-                    Text("${p.track_count} songs" + if (p.member_count > 0) " · ${p.member_count + 1} people" else "", color = e.muted, style = MaterialTheme.typography.bodySmall)
+                    Text(Fmt.count(p.track_count, "song") + if (p.member_count > 0) " · ${p.member_count + 1} people" else "", color = e.muted, style = MaterialTheme.typography.bodySmall)
                 }
                 error?.let {
                     if (p != null) Spacer(Modifier.height(8.dp))
