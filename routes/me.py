@@ -193,7 +193,7 @@ def export():
     likes = [{**_track_ref(r), "ts": r["ts"]} for r in d.q(
         _REF_SQL.replace("t.id,", "l.ts,t.id,") + "JOIN likes l ON l.track_id=t.id WHERE l.user_id=? ORDER BY l.ts", (uid,))]
     pls = []
-    for p in d.q("SELECT * FROM playlists WHERE user_id=? ORDER BY id", (uid,)):
+    for p in d.q("SELECT * FROM playlists WHERE user_id=? AND featured IS NULL ORDER BY id", (uid,)):
         tr = [_track_ref(r) for r in d.q(
             _REF_SQL + "JOIN playlist_tracks pt ON pt.track_id=t.id WHERE pt.playlist_id=? ORDER BY pt.position, pt.id", (p["id"],))]
         pls.append({"name": p["name"], "description": p["description"], "rules": jload(p["rules"]), "is_public": bool(p["is_public"]),
@@ -279,7 +279,7 @@ def import_data():
             if d.x("INSERT OR IGNORE INTO likes(user_id,track_id,ts) VALUES (?,?,?)", (uid, tid, ts)).rowcount:
                 res["likes"] += 1
         from routes.playlists import MAX_PLAYLISTS, validate_rules
-        room = MAX_PLAYLISTS - d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=?", (uid,))["c"]
+        room = MAX_PLAYLISTS - d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=? AND featured IS NULL", (uid,))["c"]
         for p in (data.get("playlists") or [])[:500]:
             if not isinstance(p, dict):
                 continue

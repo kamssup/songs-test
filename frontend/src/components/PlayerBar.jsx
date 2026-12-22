@@ -16,6 +16,7 @@ const names = (t) => (t.artists?.length ? t.artists : [t.artist]).map((a) => a?.
 /** Phones: one compact row (cover, title, devices, like, play), tinted with the cover's colour, with a thin progress line. Swipe to change track, up to open. */
 function Mini({ s }) {
   const t = s.track;
+  const weak = useStore(playerStore, (x) => x.weak);
   const pos = usePosition(500);
   const swipe = useSwipe({ left: () => next(), right: () => prev(), up: () => setUi({ npOpen: true }) });
   if (!t) return null;
@@ -23,7 +24,7 @@ function Mini({ s }) {
     <div className="mini" data-testid="mini-player" style={t.color ? { '--mc': t.color } : undefined} {...swipe}>
       <button className="mini-open" onClick={() => setUi({ npOpen: true })}>
         <Cover id={t.cover_id} color={t.color} size={96} label={t.album?.title || t.title} />
-        <span className="ntxt"><b className="ell">{t.title}</b><small className="ell">{names(t)}</small><span className="sr-only"> Open now playing</span></span>
+        <span className="ntxt"><b className="ell">{t.title}</b><small className={`ell ${weak ? 'weak-net' : ''}`}>{weak ? 'Weak connection · waiting for the song' : names(t)}</small><span className="sr-only"> Open now playing</span></span>
       </button>
       <ConnectButton testId="mini-connect" />
       <LikeButton track={t} />
@@ -56,6 +57,7 @@ export default function PlayerBar({ children }) {
   const me = useStore(playerStore, (x) => x.deviceId);
   const blocked = useStore(playerStore, (x) => x.blocked);
   const local = useStore(playerStore, (x) => x.local);
+  const weakBar = useStore(playerStore, (x) => x.weak);
   const rp = useStore(uiStore, (x) => x.rightPanel);
   const t = s?.track;
   const dock = useRef(null);
@@ -86,7 +88,7 @@ export default function PlayerBar({ children }) {
               <button className="now-cover" onClick={() => setUi({ npOpen: true })} aria-label="Open now playing"><Cover id={t.cover_id} color={t.color} size={96} label={t.album?.title || t.title} /></button>
               <div className="ntxt">
                 <b className="ell" data-testid="now-title">{t.title}</b>
-                <small className="ell"><ArtistLinks track={t} /></small>
+                <small className="ell">{weakBar ? <span className="weak-net">Weak connection · waiting for the song</span> : <ArtistLinks track={t} />}</small>
                 <JamPill className="small" onOpen={() => openJam()} />
               </div>
               <LikeButton track={t} />

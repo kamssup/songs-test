@@ -5,6 +5,7 @@ import Cover from './Cover';
 import { useStore } from '../lib/store';
 import { uiStore, toast, toastError } from '../lib/stores';
 import { get, post, patch, api } from '../lib/api';
+import { sendOrQueue } from '../lib/outbox';
 import { closeDialog, openDialog } from './ContextMenu';
 import { bytes, dur } from '../lib/fmt';
 import { go } from '../lib/nav';
@@ -72,7 +73,7 @@ function AddToPlaylist({ tracks }) {
   useEffect(() => { get('/api/playlists').then((r) => setLists(Array.isArray(r) ? r : r.items || r.playlists || [])).catch(toastError); }, []);
   const ids = tracks.map((t) => t.id);
   const add = async (p) => {
-    try { await post(`/api/playlists/${p.id}/tracks`, { track_ids: ids }); toast(`Added to ${p.name || p.title}`); closeDialog(); } catch (e) { toastError(e); }
+    try { const r = await sendOrQueue('POST', `/api/playlists/${p.id}/tracks`, { track_ids: ids }); if (!r?.queued) toast(`Added to ${p.name || p.title}`); closeDialog(); } catch (e) { toastError(e); }
   };
   const create = async (e) => {
     e.preventDefault();

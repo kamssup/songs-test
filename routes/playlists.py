@@ -21,7 +21,7 @@ GAP = 1e-7  # below this neighbours are re-spaced
 
 SMART_FIELDS = {"genre", "artist", "album", "year", "liked", "title", "plays", "added_days", "duration", "last_played_days"}
 SMART_OPS = {"is", "not", "contains", "gt", "lt", "gte", "lte", "between"}
-SMART_SORTS = {"random", "recent", "plays", "title", "year", "artist"}
+SMART_SORTS = {"random", "recent", "plays", "title", "year", "artist", "popular"}
 
 
 def _uid():
@@ -125,6 +125,14 @@ def smart_track_ids(d, uid, rules, admin=False, limit=None, seed=None) -> list[i
         params += p
     joiner = " AND " if rules["match"] == "all" else " OR "
     cond = joiner.join(parts) if parts else "1"
+    if rules["sort"] == "popular":
+        # everyone's plays of the last 90 days, a like counting as three plays (Songs picks' Top Hits)
+        return [r["id"] for r in d.q(
+            "SELECT t.id FROM tracks t "
+            "LEFT JOIN (SELECT track_id, COUNT(*) n FROM play_history WHERE ts>=? GROUP BY track_id) ph ON ph.track_id=t.id "
+            "LEFT JOIN (SELECT track_id, COUNT(*) n FROM likes GROUP BY track_id) lk ON lk.track_id=t.id "
+            f"WHERE {vis} AND ({cond}) ORDER BY COALESCE(ph.n,0)+3*COALESCE(lk.n,0) DESC, t.published_at DESC, t.id LIMIT ?",
+            [now() - 90 * 86400, *params, min(limit or rules["limit"], rules["limit"])])]
     order = {"random": "random()", "recent": "t.published_at DESC", "title": "t.title COLLATE NOCASE", "year": "t.year DESC",
              "artist": "(SELECT a.name FROM artists a WHERE a.id=t.artist_id) COLLATE NOCASE",
              "plays": "(SELECT COUNT(*) FROM play_history p WHERE p.track_id=t.id AND p.user_id=?) DESC"}[rules["sort"]]
@@ -191,10 +199,16 @@ def _pl_out(d, p, admin, uid):
         c = d.one(f"SELECT t.cover_id FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=? AND {visible_sql(admin)} "
                   "AND t.cover_id IS NOT NULL ORDER BY pt.position LIMIT 1", (p["id"],)) if p["cover_id"] is None else None
         cov = c["cover_id"] if c else None
-    mine = p["user_id"] == uid
+    featured = bool(p["featured"])
+    # Songs picks belong to an admin's account but to nobody's library: they are never "mine"
+    mine = p["user_id"] == uid and not featured
     collab = bool(p["collaborative"])
     member = collab and not mine and is_member(d, p, uid)
     extra = {}
+    if not mine and not collab:
+        owner = d.one("SELECT display_name, email FROM users WHERE id=?", (p["user_id"],))
+        extra["owner_name"] = "Songs" if featured else ((owner["display_name"] or owner["email"].split("@")[0]) if owner else None)
+        extra["saved"] = bool(d.one("SELECT 1 FROM playlist_saves WHERE user_id=? AND playlist_id=?", (uid, p["id"])))
     if collab:
         owner = d.one("SELECT display_name, email, avatar_id FROM users WHERE id=?", (p["user_id"],))
         extra = {"member_count": d.one("SELECT COUNT(*) c FROM playlist_members WHERE playlist_id=?", (p["id"],))["c"],
@@ -211,7 +225,7 @@ def _pl_out(d, p, admin, uid):
     return {**extra, "id": p["id"], "name": p["name"], "title": p["name"], "description": p["description"],
             "collaborative": collab, "member": member, "can_edit_songs": (mine or member) and not rules,
             "cover_id": p["cover_id"] if p["cover_id"] is not None else cov, "rules": rules, "is_smart": bool(rules),
-            "is_public": bool(p["is_public"]), "public": bool(p["is_public"]), "owner_id": p["user_id"], "mine": p["user_id"] == uid,
+            "is_public": bool(p["is_public"]), "public": bool(p["is_public"]), "owner_id": p["user_id"], "mine": mine, "featured": featured,
             "track_count": n, "duration_ms": dur, "created_at": p["created_at"], "updated_at": p["updated_at"]}
 
 
@@ -229,10 +243,58 @@ def _touch(d, pid):
 @login_required
 def list_playlists():
     d, uid, admin = db(), _uid(), is_admin()
-    # your own playlists, and the collaborative ones you joined
-    rows = d.q("SELECT * FROM playlists WHERE user_id=? OR (collaborative=1 AND id IN (SELECT playlist_id FROM playlist_members WHERE user_id=?)) "
-               "ORDER BY updated_at DESC, id DESC", (uid, uid))
+    # your own playlists, the collaborative ones you joined, and the public ones (and Songs picks) you added to your
+    # library; one its owner made private again drops out of your library until it is public again
+    rows = d.q("SELECT p.*, s.saved_at FROM playlists p LEFT JOIN playlist_saves s ON s.playlist_id=p.id AND s.user_id=? "
+               "WHERE (p.user_id=? AND p.featured IS NULL) "
+               "OR (p.collaborative=1 AND p.id IN (SELECT playlist_id FROM playlist_members WHERE user_id=?)) "
+               "OR (s.user_id IS NOT NULL AND p.user_id<>? AND p.is_public=1) "
+               "OR (s.user_id IS NOT NULL AND p.featured IS NOT NULL) "
+               "ORDER BY MAX(p.updated_at, COALESCE(s.saved_at, 0)) DESC, p.id DESC", (uid, uid, uid, uid))
     return jsonify([_pl_out(d, p, admin, uid) for p in rows])
+
+
+@bp.get("/api/playlists/browse")
+@login_required
+def browse():
+    """Playlists to discover: Songs picks first, then other people's public playlists, each saying whether it is in
+    your library."""
+    import featured
+    d, uid, admin = db(), _uid(), is_admin()
+    featured.ensure(d)
+    picks = sorted(d.q("SELECT * FROM playlists WHERE featured IS NOT NULL AND is_public=1"), key=lambda p: featured.sort_key(p["featured"]))
+    others = d.q("SELECT * FROM playlists WHERE is_public=1 AND featured IS NULL AND user_id<>? ORDER BY updated_at DESC, id DESC LIMIT 60", (uid,))
+    picks_out = [o for o in (_pl_out(d, p, admin, uid) for p in picks) if o["track_count"] > 0]
+    others_out = [o for o in (_pl_out(d, p, admin, uid) for p in others) if o["track_count"] > 0]
+    return jsonify(featured=picks_out, public=others_out)
+
+
+@bp.post("/api/playlists/<int:pid>/save")
+@login_required
+def save_to_library(pid):
+    """Adds someone's public playlist (or a Songs pick) to your library."""
+    d, uid = db(), _uid()
+    p = _get_pl(d, pid, uid)
+    if p["user_id"] == uid and not p["featured"]:
+        raise ApiError(409, "own_playlist", "This playlist is already yours.")
+    if not (p["is_public"] or p["featured"]):
+        raise ApiError(404, "not_found", "Playlist not found.")
+    g.sync_users = {uid}
+    d.x("INSERT OR IGNORE INTO playlist_saves(user_id, playlist_id, saved_at) VALUES (?,?,?)", (uid, pid, now()))
+    return jsonify(_pl_out(d, p, is_admin(), uid))
+
+
+@bp.delete("/api/playlists/<int:pid>/save")
+@login_required
+def remove_from_library(pid):
+    """Takes a playlist you added out of your library (the playlist itself is not changed)."""
+    d, uid = db(), _uid()
+    g.sync_users = {uid}
+    d.x("DELETE FROM playlist_saves WHERE user_id=? AND playlist_id=?", (uid, pid))
+    p = d.one("SELECT * FROM playlists WHERE id=?", (pid,))
+    if p and (p["user_id"] == uid or p["is_public"] or p["featured"]):
+        return jsonify(_pl_out(d, p, is_admin(), uid))
+    return jsonify(ok=True, saved=False)
 
 
 def _new_code(d) -> str:
@@ -327,7 +389,7 @@ def _tell(d, pid):
 def _check_room(d, uid):
     """Every way of making a playlist (new, duplicate, M3U import) keeps to the same limit; call inside the insert's
     transaction so two at once can't both slip under it."""
-    if d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=?", (uid,))["c"] >= MAX_PLAYLISTS:
+    if d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=? AND featured IS NULL", (uid,))["c"] >= MAX_PLAYLISTS:
         raise ApiError(409, "limit", "Playlist limit reached.")
 
 

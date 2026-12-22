@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from './lib/store';
 import { authStore, loadAuth, uiStore, setUi, netStore } from './lib/stores';
+import { warmOfflineCopies } from './lib/warm';
 import { setNavigate } from './lib/nav';
 import { startPlayer, stopPlayer, playerStore } from './player/sync';
 import { syncAutoDownloads } from './lib/offline';
@@ -129,6 +130,16 @@ function Gate() {
     const on = () => soon();
     window.addEventListener('gs:library', on); window.addEventListener('gs:likes', on); window.addEventListener('online', on);
     return () => { clearTimeout(t); window.removeEventListener('gs:library', on); window.removeEventListener('gs:likes', on); window.removeEventListener('online', on); };
+  }, [user]);
+  // A copy of Home, the playlists and lyrics for offline: a little after start, after changes, when back online.
+  useEffect(() => {
+    if (!user) return undefined;
+    let t = 0;
+    const soon = (ms = 4000, force = true) => { clearTimeout(t); t = setTimeout(() => { warmOfflineCopies({ force }); }, ms); };
+    soon(8000, false);
+    const on = () => soon();
+    window.addEventListener('gs:library', on); window.addEventListener('online', on);
+    return () => { clearTimeout(t); window.removeEventListener('gs:library', on); window.removeEventListener('online', on); };
   }, [user]);
   // Only on a first visit (no account kept in this browser yet): the Songs mark for the moment the server takes.
   if (!loaded) return <div className="boot" role="status" aria-label="Opening Songs"><img src="/favicon.svg?v=5" alt="" width="64" height="64" /></div>;

@@ -140,7 +140,7 @@ export default function Header() {
   };
 
   const deep = !['/', '/search', '/library', '/downloads'].includes(loc.pathname);
-  // Phones: the tabs other than Home get the app's top bar: the profile picture on the left, then the tab's name
+  // Phones: the tabs other than Home get the app's top bar: the tab's name on the left and the profile picture on the right
   // (and on Your Library a + to create). Home keeps the logo; song-list pages only the back button.
   const tabTitle = TAB_TITLES[loc.pathname];
   // Song-list pages (playlists, albums, Liked Songs, All songs...) start with their cover on phones, like the app:

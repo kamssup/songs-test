@@ -49,7 +49,7 @@ export class AudioEngine {
       el.dataset.testid = `audio-${i}`;
       el.addEventListener('ended', () => this._ended(i));
       el.addEventListener('error', () => this._error(i));
-      el.addEventListener('playing', () => { if (this.els[i] === this.el && el.getAttribute('src') !== silentUrl) { this.meter.run(); this.attempt = 0; this._set({ buffering: false }); this.h.onPlayState?.(true, { external: false }); } });
+      el.addEventListener('playing', () => { if (this.els[i] === this.el && el.getAttribute('src') !== silentUrl) { this.meter.run(); this.attempt = 0; this._set({ buffering: false, weak: false }); this.h.onPlayState?.(true, { external: false }); } });
       // A pause we did not ask for: headphones unplugged, a phone call, another app took the audio.
       el.addEventListener('pause', () => {
         if (this.els[i] === this.el) this.meter.stop();
@@ -431,11 +431,15 @@ export class AudioEngine {
       // A format the browser can't play, or a file that is gone, won't fix itself: say so at once.
       const why = await this.probe(src, code);
       if (token !== this.loadToken || this.track !== track) return;
-      if (why === 'format' || why === 'missing' || why === 'auth' || this.attempt > MAX_RETRY) {
-        this._set({ buffering: false });
+      // A weak or dropped connection never skips the song: it keeps trying (up to every 15 s) while the song
+      // is wanted, and the player shows "Weak connection". Other errors give up after a few tries.
+      const network = why === 'network' || why == null;
+      if (why === 'format' || why === 'missing' || why === 'auth' || (!network && this.attempt > MAX_RETRY)) {
+        this._set({ buffering: false, weak: false });
         this.h.onUnplayable?.(track, why === 'network' ? 'network' : why);
         return;
       }
+      if (network && this.attempt >= 2) this._set({ weak: true });
       setTimeout(async () => {
         if (token !== this.loadToken || this.track !== track) return;
         const again = await this._src(track);
@@ -443,7 +447,7 @@ export class AudioEngine {
         this._seekOnMeta(el, pos, token);
         this._setSrc(el, again);
         if (this.h.wantsPlay ? this.h.wantsPlay() : true) this.play();
-      }, backoffMs(this.attempt - 1));
+      }, network ? Math.min(15000, backoffMs(this.attempt - 1)) : backoffMs(this.attempt - 1));
     })();
   }
 

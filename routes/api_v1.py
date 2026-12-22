@@ -447,7 +447,7 @@ def _add_tracks(pid, ids):
 @bp.get(V1 + "/playlists")
 @agent("library:read")
 def list_playlists():
-    rows = db().q("SELECT * FROM playlists WHERE user_id=? ORDER BY updated_at DESC", (_uid(),))
+    rows = db().q("SELECT * FROM playlists WHERE user_id=? AND featured IS NULL ORDER BY updated_at DESC", (_uid(),))
     return jsonify(items=[_pl_out(p) for p in rows])
 
 
@@ -461,7 +461,7 @@ def create_playlist():
     replay = idem_lookup(_json_fp())
     if replay:
         return replay
-    if d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=?", (_uid(),))["c"] >= MAX_PLAYLISTS:
+    if d.one("SELECT COUNT(*) c FROM playlists WHERE user_id=? AND featured IS NULL", (_uid(),))["c"] >= MAX_PLAYLISTS:
         raise ApiError(409, "limit", "Playlist limit reached.")
     t = now()
     with d.tx():
