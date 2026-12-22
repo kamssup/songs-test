@@ -71,6 +71,7 @@ const ALL_SORTS = { default: ['title', 'asc'], reverse: ['title', 'desc'], artis
 export function SongsPage() {
   useDocTitle('All songs');
   const count = useApi('/api/tracks?limit=40&sort=added&order=desc');
+  const nowC = useNowColor(null);
   const n = count.data?.total;
   const covers = (count.data?.items || []).map((t) => t.cover_id);
   const tools = useListTools();

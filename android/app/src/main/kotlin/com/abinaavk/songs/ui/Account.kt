@@ -419,7 +419,7 @@ private fun DataSettings() {
         val syncScope = rememberCoroutineScope()
         SettingRow(Icons.Rounded.Sync, "Changes waiting to sync",
             if (waiting == 0) "Everything you changed is on the server." else "${Fmt.count(waiting, "change")} made on this phone go to the server when the connection is back.") {
-            OutlinedButton(onClick = { syncScope.launch { graph.edits.sync() } }, enabled = waiting > 0) { Text("Sync now", color = e.text) }
+            if (waiting > 0) OutlinedButton(onClick = { syncScope.launch { graph.edits.sync() } }) { Text("Sync now", color = e.text) }
         }
         Group("Background")
         val activity = LocalContext.current.findActivity() as? com.abinaavk.songs.MainActivity
