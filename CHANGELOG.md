@@ -5,6 +5,11 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 22, Songs for Android 1.7.8)
+- **Repeat One works in the app again.** Tapping Repeat on the phone changed the button and the server, but the player kept the song it had already lined up next, so with Repeat One the next song started anyway (and turning Repeat off after Repeat One played the same song again). Changing Repeat on another device already worked.
+- **Next on the phone no longer plays the new song twice.** Next started the song on the phone at once, but lined up the song after it from the old place in the queue, which was the song just started, so it played again when it ended.
+- Both had one cause: a change the phone makes before the server answers (Repeat, Next) now lines up the right next song at once, because the server's answer, matching the phone, no longer did.
+
 ### Added (Dec 22, every listener's stats in Admin)
 - **Admin > Users shows each listener's plays and listening time** for the week, month, year or all time, and the Plays, Listening and Last seen columns sort. On a phone the numbers also show under each name.
 - **Click a user to see their full stats** (Admin > Users > a user, `/admin/users/:id`): the same total, minutes per day, top genres, top artists and top tracks they see on their own Stats page, including songs that aren't published. The range carries over between the list and the user. New endpoint `GET /api/admin/users/<id>/stats?range=` (same shape as `/api/stats`, plus `user`); `GET /api/admin/users` takes `range` and returns `range_plays` and `range_ms`.

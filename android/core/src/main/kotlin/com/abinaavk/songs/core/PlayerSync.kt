@@ -457,7 +457,12 @@ class PlayerSync(
 
     private fun patchState(f: (PlayerState) -> PlayerState) {
         val s = ps.state ?: return
-        set { it.copy(state = f(s)) }
+        val n = f(s)
+        set { it.copy(state = n) }
+        // The song the player has lined up next depends on these. The server's answer won't redo it: by then this
+        // phone's state already matches, so reconcile() sees nothing change (Repeat One kept the old next song; Next
+        // lined up the song it had just started, picked before the move).
+        if (n.queue != s.queue || n.queue_index != s.queue_index || n.repeat != s.repeat) engine.upcomingChanged()
     }
 
     // A song tapped on this phone starts at once, before the server answers (see startHere). Until the server's

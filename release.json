@@ -1,9 +1,8 @@
 {
-  "version": "1.7.7",
-  "date": "2026-12-21",
+  "version": "1.7.8",
+  "date": "2026-12-22",
   "whats_new": [
-    "Pause or seek from another device always wins over a song that just ended: the next song no longer starts by itself.",
-    "A finished queue stays stopped, and a late progress update never moves a song backwards.",
-    "Log out and opening Library right after closing a menu or dialog always reach the new page."
+    "Repeat One in the app repeats the song again instead of moving on.",
+    "After Next in the app, the following song plays next instead of the same song again."
   ]
 }

@@ -34,18 +34,21 @@ class FakeEngine : AudioEngine {
     var pos = 0L
     var vol = -1f
     var upcomingCalls = 0
+    /** The song lined up after this one, picked when ExoPlayer would pick it (on load and on upcomingChanged). */
+    var queuedNext: Upcoming? = null
     val loads = mutableListOf<Pair<Long, Boolean>>()
     lateinit var events: EngineEvents
     override fun position() = pos
     override fun load(track: Track, positionMs: Long, autoplay: Boolean) {
         this.track = track; pos = positionMs; playing = autoplay; loads.add(track.id to autoplay)
+        queuedNext = events.peek()
     }
     override fun play() { playing = true }
     override fun pause() { playing = false }
     override fun seek(ms: Long) { pos = ms }
     override fun stop() { track = null; playing = false; pos = 0 }
     override fun setVolume(volume: Float) { vol = volume }
-    override fun upcomingChanged() { upcomingCalls++ }
+    override fun upcomingChanged() { upcomingCalls++; queuedNext = if (track == null) null else events.peek() }
 
     /** What ExoPlayer does when a song ends and the next one was preloaded. */
     fun finishSong() {
@@ -192,6 +195,12 @@ class LiveServerTest {
         assertEquals(album.tracks[1].id, onMain { engine.track?.id })
         assertEquals(1, onMain { engine.loads.size }, "no reload after a gapless advance")
 
+        // Next on the phone starts the song here at once and lines up the one after it, not the song it just started.
+        onMain { sync.next() }
+        assertEquals(album.tracks[2].id, onMain { engine.track?.id })
+        onMain { assertEquals(sync.peek()?.qid, engine.queuedNext?.qid, "the song lined up after Next") }
+        waitFor("server follows Next") { runBlocking { a.playerState() }.track?.id == album.tracks[2].id }
+
         // Pause and resume
         onMain { sync.togglePlay() }
         waitFor("paused on server") { !runBlocking { a.playerState() }.is_playing }
@@ -227,12 +236,29 @@ class LiveServerTest {
         // Shuffle and repeat reach the server
         onMain { sync.toggleShuffle(); sync.cycleRepeat() }
         waitFor("shuffle + repeat") { runBlocking { a.playerState() }.let { it.shuffle && it.repeat == "all" } }
+        settled(sync, a)
+
+        // Repeat One lines up the playing song again at once: the server's answer, already matching this phone's
+        // state, can't do it, so the player would otherwise move on to the song it had lined up before.
+        onMain {
+            sync.cycleRepeat()
+            assertEquals("one", sync.ui.value.state?.repeat)
+            assertEquals(sync.ui.value.state?.queue?.get(sync.ui.value.state!!.queue_index)?.qid, engine.queuedNext?.qid, "Repeat One lines up this song")
+        }
+        waitFor("repeat one") { runBlocking { a.playerState() }.repeat == "one" }
+        settled(sync, a)
 
         // The end of the queue with repeat off reports the end (and autoplay may add songs).
-        onMain { sync.cycleRepeat(); sync.cycleRepeat() }
+        onMain { sync.cycleRepeat() }
         waitFor("repeat off") { runBlocking { a.playerState() }.repeat == "off" }
         onMain { sync.stop() }
         assertNull(onMain { engine.track })
+    }
+
+    /** Waits until this phone has the server's newest state, so a late answer can't undo the next step. */
+    private fun settled(sync: PlayerSync, a: SongsApi) {
+        val v = runBlocking { a.playerState() }.version
+        waitFor("phone has the server's state") { (sync.ui.value.state?.version ?: -1L) >= v }
     }
 
     @Test fun jamListenTogether() {
