@@ -620,11 +620,12 @@ fun ListSelectBar(app: AppUi, tools: ListTools, shown: List<Track>, keyOf: (Trac
     SelectBar(count = tools.picked.size, allPicked = shown.isNotEmpty() && tools.picked.size == shown.size,
         onAll = { tools.picked = if (tools.picked.size == shown.size) emptySet() else shown.mapIndexed { i, t -> keyOf(t, i) }.toSet() },
         onDone = { tools.endSelect() },
-        actions = listOf<Pair<String, () -> Unit>>(
-            "Add to playlist" to { app.addToPlaylist = chosen },
-            "Add to queue" to { app.sync?.addToQueue(chosen); app.graph.toast("Added ${Fmt.count(chosen.size, "song")} to the queue") },
-            "Download" to { app.graph.downloads.download(chosen); app.graph.toast("Downloading ${Fmt.count(chosen.size, "song")}") },
-        ) + extra.map { (label, run) -> label to { run(chosen); tools.picked = emptySet() } })
+        // every action clears the picks afterwards (as on the website), so a second tap can't add the songs twice
+        actions = (listOf<Pair<String, (List<Track>) -> Unit>>(
+            "Add to playlist" to { ts -> app.addToPlaylist = ts },
+            "Add to queue" to { ts -> app.sync?.addToQueue(ts); app.graph.toast("Added ${Fmt.count(ts.size, "song")} to the queue") },
+            "Download" to { ts -> app.graph.downloads.download(ts); app.graph.toast("Downloading ${Fmt.count(ts.size, "song")}") },
+        ) + extra).map { (label, run) -> label to { run(chosen); tools.picked = emptySet() } })
 }
 
 /** A song row on a collection page: a check box while picking, otherwise a normal row. */
@@ -931,11 +932,16 @@ fun PlaylistScreen(id: Long) {
             dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
         )
         if (renaming) {
-            var name by remember { mutableStateOf(p.name) }
+            // like New playlist: the keyboard is up and the old name is selected, so typing replaces it
+            var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(p.name, androidx.compose.ui.text.TextRange(0, p.name.length))) }
+            val name = field.text
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             AlertDialog(
                 onDismissRequest = { renaming = false },
                 title = { Text("Rename playlist") },
-                text = { OutlinedTextField(name, { name = it.take(100) }, singleLine = true) },
+                text = { OutlinedTextField(field, { field = it.copy(text = it.text.take(100)) }, singleLine = true,
+                    modifier = Modifier.focusRequester(focus)) },
                 confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = {
                     renaming = false
                     app.graph.scope.launch { try { app.graph.api.renamePlaylist(id, name.trim(), null); app.graph.libraryChanged() } catch (e: ApiException) { app.graph.toast(e.message) } }

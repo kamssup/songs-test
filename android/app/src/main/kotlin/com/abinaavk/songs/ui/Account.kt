@@ -1,5 +1,6 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.ui.focus.focusRequester
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -488,7 +489,7 @@ private fun DeviceSettings() {
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Name this phone") },
-            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },
+            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true, modifier = Modifier.autoFocus()) },
             confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { renaming = false; graph.player.sync?.renameDevice(name) }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
@@ -654,7 +655,13 @@ fun AccountScreen() {
     if (editing) AlertDialog(
         onDismissRequest = { editing = false },
         title = { Text("Your name") },
-        text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Display name") }) },
+        text = {
+            // the keyboard comes up with the dialog, the cursor after the current name
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Display name") },
+                modifier = Modifier.focusRequester(focus))
+        },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && name.trim() != u.display_name, onClick = {
                 editing = false

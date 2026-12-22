@@ -1,8 +1,8 @@
 {
-  "version_code": 18,
-  "version_name": "1.7.8",
+  "version_code": 19,
+  "version_name": "1.7.9",
   "min_version_code": 1,
-  "sha256": "57f766ee0cbb1d98c993c443eb192b1f68f921e38eaa482bc78182f94a5575e4",
+  "sha256": "ccb8359c50f818b8f2c942b41a675b230446e0de8cb04698dc3c50995a03ec60",
   "size": 3113646,
-  "notes": "\u2022 Repeat One in the app repeats the song again instead of moving on.\n\u2022 After Next in the app, the following song plays next instead of the same song again."
+  "notes": "\u2022 In Light theme the clock and battery at the top of the screen are readable again.\n\u2022 Find, Rename, New playlist, Edit name and Name this phone open with the keyboard ready.\n\u2022 After Add to queue, Add to playlist or Download on picked songs, the picks clear, so they aren't added twice."
 }

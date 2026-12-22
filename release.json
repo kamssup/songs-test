@@ -1,8 +1,9 @@
 {
-  "version": "1.7.8",
+  "version": "1.7.9",
   "date": "2026-12-22",
   "whats_new": [
-    "Repeat One in the app repeats the song again instead of moving on.",
-    "After Next in the app, the following song plays next instead of the same song again."
+    "In Light theme the clock and battery at the top of the screen are readable again.",
+    "Find, Rename, New playlist, Edit name and Name this phone open with the keyboard ready.",
+    "After Add to queue, Add to playlist or Download on picked songs, the picks clear, so they aren't added twice."
   ]
 }

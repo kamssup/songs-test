@@ -176,6 +176,13 @@ fun NowPlaying(app: AppUi) {
     fun openSheet(name: String?) { app.playerSheet = name }
     val settings by app.graph.settings.values.collectAsState()
     val view = LocalView.current
+    // the player is dark in both themes: white bar icons while it's open, the theme's again when it closes
+    val darkTheme = LocalDarkTheme.current
+    DisposableEffect(darkTheme) {
+        val activity = view.context.findActivity()
+        activity?.lightSystemBars(false)
+        onDispose { activity?.lightSystemBars(!darkTheme) }
+    }
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
         onDispose { view.keepScreenOn = false }
@@ -800,7 +807,7 @@ private fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Name this phone") },
-            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },
+            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true, modifier = Modifier.autoFocus()) },
             confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { renaming = false; sync.renameDevice(name) }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
