@@ -1,8 +1,8 @@
 {
-  "version_code": 21,
-  "version_name": "1.7.11",
+  "version_code": 22,
+  "version_name": "1.7.12",
   "min_version_code": 1,
-  "sha256": "1a516abece70bf539f9546a4abd09f21899a0802898dcd6e1f44dc61fda01051",
-  "size": 3113646,
-  "notes": "\u2022 A calmer look in two colours: dark graphite and one amber accent. Pages and the player still take their colour from the song's cover.\n\u2022 Dark only: the light theme and the accent picker are gone.\n\u2022 On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, and the \"\u2190 title\" bar on playlists."
+  "sha256": "00a59dd17c39aff20b7d18b1d53690a20aa24b8970291867d44c58d317b4f94f",
+  "size": 3113650,
+  "notes": "\u2022 A calmer look in two colours: dark graphite and one amber accent; white marks what's selected. Pages and the player still take their colour from the song's cover.\n\u2022 Dark only, including the screen you see while the app opens (it was dark blue).\n\u2022 On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, the full player, and the \"\u2190 title\" bar on playlists."
 }
