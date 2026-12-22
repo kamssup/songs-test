@@ -6,10 +6,11 @@ test.beforeEach(async ({ context, freshUser }) => { await trackAudio(context); v
 
 async function openFirstAlbum(page) {
   await page.goto('/library?tab=albums');
-  const card = page.getByTestId('media-card').first();
-  await expect(card).toBeVisible();
-  const title = (await card.locator('a.t span').first().textContent()).trim();
-  await card.locator('a.t').click();
+  // cards on wide screens, rows on phones (like the app)
+  const link = page.locator('[data-testid=media-card] a.t, [data-testid=media-row] a.media-row-link').first();
+  await expect(link).toBeVisible();
+  const title = (await link.locator('.ell2, .ell').first().textContent()).trim();
+  await link.click();
   await expect(page.getByTestId('page-title')).toHaveText(title);
   return title;
 }
@@ -91,7 +92,7 @@ test('save an album as a ZIP and a single song file', async ({ page }) => {
   expect(song.suggestedFilename()).toMatch(/\.(mp3|m4a|flac|ogg|opus|wav|aac)$/);
 });
 
-test('a song can be downloaded from its menu and filtered on the Downloads page', async ({ page }) => {
+test('a song can be downloaded from its menu and filtered on the Downloads page', async ({ page }, ti) => {
   await page.goto('/library?tab=songs');
   const row = page.getByTestId('track-row').first();
   const title = (await row.locator('.tt-title').textContent()).trim();
@@ -101,6 +102,7 @@ test('a song can be downloaded from its menu and filtered on the Downloads page'
   await expect(row.locator('.saved')).toBeVisible({ timeout: 15000 });
   await page.goto('/downloads');
   await expect(page.getByTestId('track-row')).toHaveCount(1);
+  if (isPhone(ti)) return;   // the phone layout follows the app's Downloads tab, which has no filter box
   await page.getByTestId('downloads-filter').fill('zzzz');
   await expect(page.getByText('No matches')).toBeVisible();
   await page.getByTestId('downloads-filter').fill(title.slice(0, 4));
