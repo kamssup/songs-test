@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import './lib/install'; // listen for the browser's install prompt before the app renders
 import App from './App';
+import './lib/nowcolor'; // the song playing's colour, for the playing row and the playlist pages
 import { applyTheme, settingsStore } from './lib/stores';
 import { startBackToClose } from './lib/backclose';
 import './styles.css';

@@ -247,6 +247,8 @@ fun NowPlaying(app: AppUi) {
                         tint = if (liked) LikeRed else White, modifier = Modifier.size(28.dp))
                 }
             }
+            if (ui.weak) Text("Weak connection · the song carries on as soon as it loads", color = White, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(top = 4.dp).testTag("player-weak"))
             Spacer(Modifier.height(8.dp))
             // In a Jam the server turns shuffle and repeat off, and guests control playback only when the host lets them.
             val inJam = ui.jam != null

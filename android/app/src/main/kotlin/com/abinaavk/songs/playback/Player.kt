@@ -45,6 +45,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Owns the ExoPlayer (for the life of the app) and the device sync (while signed in). */
@@ -96,7 +98,7 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
-    val engine = ExoEngine(exo, ::mediaItem) { ensureService() }
+    val engine = ExoEngine(exo, ::mediaItem) { ensureService() }.also { it.onWeakRetry = { recentStalls = 4 } }
 
     /** What lock screens, Bluetooth and the notification control: commands go through the sync. */
     val sessionPlayer: Player = SessionPlayer(exo, this)
@@ -145,6 +147,48 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         }
     }
 
+    // ------------------------------------------------------------------ saving the next songs ahead
+    private var aheadJob: Job? = null
+
+    /**
+     * Saves the next songs in the queue on the phone while this one plays (three on Wi-Fi, one on mobile data, none
+     * with data saver), once the current song is loaded whole, so they start at once and keep playing when the
+     * connection gets weak or drops. They land in the played-songs store and count as songs on this phone.
+     */
+    private fun saveAhead() {
+        aheadJob?.cancel()
+        val s = sync ?: return
+        aheadJob = graph.scope.launch {
+            delay(3_000)
+            val st = s.ui.value
+            val state = st.state ?: return@launch
+            if (!st.isActive || !graph.online.value || graph.settings.current.dataSaver) return@launch
+            val metered = app.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true
+            val n = if (metered) 1 else 3
+            val next = state.queue.drop(state.queue_index + 1).take(n).map { it.track }
+                .filter { !graph.downloads.isDownloaded(it.id) && it.id != 0L }
+            if (next.isEmpty()) return@launch
+            // the song playing comes first: wait until it is loaded whole (or 2 minutes)
+            var waited = 0
+            while (waited < 120 && exo.duration > 0 && exo.bufferedPosition < exo.duration - 1_000) { delay(1_000); waited++ }
+            val q = quality()
+            val f = format()
+            for (t in next) {
+                val uri = graph.api.streamUrl(t.id, q, f, t.audio_v)
+                val ds = CacheDataSource.Factory().setCache(graph.downloads.streamCache).setCacheKeyFactory { spec -> "stream:" + spec.uri }
+                    .setUpstreamDataSourceFactory(upstream).createDataSource()
+                val writer = androidx.media3.datasource.cache.CacheWriter(ds, androidx.media3.datasource.DataSpec(Uri.parse(uri)), null, null)
+                val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val job = coroutineContext[Job]
+                    val h = job?.invokeOnCompletion { writer.cancel() }
+                    try { writer.cache(); true } catch (_: Exception) { false } finally { h?.dispose() }
+                }
+                if (!done) break
+            }
+            graph.downloads.refreshPlayed()
+        }
+    }
+
     /** Opens the phone's equalizer for this player's sound, if the phone has one. */
     fun equalizerIntent(): Intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
         .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, exo.audioSessionId)
@@ -159,6 +203,10 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         sync = s
         jobs = listOf(
             graph.scope.launch { s.ui.collect { _ui.value = it } },
+            // the song or the queue changed: save the next songs ahead
+            graph.scope.launch {
+                s.ui.map { u -> Triple(u.state?.track?.id, u.state?.queue?.size, u.isActive) }.distinctUntilChanged().collect { saveAhead() }
+            },
             graph.scope.launch {
                 s.events.collect { e ->
                     when (e) {
@@ -329,6 +377,8 @@ class ExoEngine(
 
     override fun load(track: Track, positionMs: Long, autoplay: Boolean) {
         this.track = track
+        retryGen++
+        if (networkRetries > 0) events?.onWeak(false)
         networkRetries = 0
         val items = mutableListOf(itemFor(track, null))
         events?.peek()?.let { items.add(itemFor(it.track, it.qid)) }
@@ -355,6 +405,8 @@ class ExoEngine(
 
     override fun stop() {
         track = null
+        retryGen++
+        if (networkRetries > 0) { networkRetries = 0; events?.onWeak(false) }
         player.stop()
         player.clearMediaItems()
     }
@@ -397,8 +449,14 @@ class ExoEngine(
         upcomingChanged()
     }
 
+    private var stallGen = 0
     override fun onPlaybackStateChanged(playbackState: Int) {
         events?.onBuffering(playbackState == Player.STATE_BUFFERING)
+        // still waiting for the song after 8 s: say the connection is weak (it plays on as soon as it loads)
+        val gen = ++stallGen
+        if (playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
+            handler.postDelayed({ if (gen == stallGen && player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) { events?.onWeak(true); onWeakRetry() } }, 8_000)
+        } else if (playbackState == Player.STATE_READY && networkRetries == 0) events?.onWeak(false)
         if (playbackState == Player.STATE_ENDED) {
             val t = track ?: return
             events?.onEnded(t)
@@ -407,6 +465,7 @@ class ExoEngine(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         events?.onAudible(isPlaying)
+        if (isPlaying && networkRetries > 0) { networkRetries = 0; events?.onWeak(false) }
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -418,13 +477,39 @@ class ExoEngine(
     override fun onPlayerError(error: PlaybackException) {
         val t = track ?: return
         val why = classify(error)
-        if (why == "network" && networkRetries < 2) {
+        if (why == "network" || why == "other") {
+            // A weak or dropped connection never skips the song or stops playback: try again from the same place,
+            // sooner at first and then up to every 15 s, in the lighter quality after the first tries, for as long as
+            // the song is wanted. The player says "Weak connection" meanwhile.
             networkRetries++
-            player.prepare()      // try again from the same position
+            if (why == "other" && networkRetries > 3) { events?.onUnplayable(t, why); return }
+            if (networkRetries >= 2) { events?.onWeak(true); onWeakRetry() }
+            val wait = minOf(15_000L, 1_000L shl minOf(networkRetries - 1, 4))
+            val pos = player.currentPosition
+            val gen = ++retryGen
+            handler.postDelayed({
+                if (gen != retryGen || track?.id != t.id) return@postDelayed
+                val idx = player.currentMediaItemIndex
+                if (networkRetries >= 2 && idx >= 0 && idx < player.mediaItemCount) {
+                    // the lighter quality (or a copy kept on the phone) for the retry
+                    val entry = player.getMediaItemAt(idx).localConfiguration?.tag as? Entry
+                    player.replaceMediaItem(idx, itemFor(t, entry?.qid))
+                    player.seekTo(idx, pos)
+                }
+                player.prepare()
+                if (wantsPlay) player.play()
+            }, wait)
             return
         }
         events?.onUnplayable(t, why)
     }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var retryGen = 0
+    /** Whether playback should carry on once the song loads (false after a pause while waiting). */
+    private val wantsPlay: Boolean get() = player.playWhenReady
+    /** Set by [PlayerHolder]: count the trouble so the next songs ask for the lighter quality. */
+    var onWeakRetry: () -> Unit = {}
 
     private fun classify(e: PlaybackException): String {
         var c: Throwable? = e.cause

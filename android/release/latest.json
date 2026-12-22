@@ -1,8 +1,8 @@
 {
-  "version_code": 21,
-  "version_name": "1.7.11",
+  "version_code": 23,
+  "version_name": "1.7.13",
   "min_version_code": 1,
-  "sha256": "1a516abece70bf539f9546a4abd09f21899a0802898dcd6e1f44dc61fda01051",
-  "size": 3113646,
-  "notes": "\u2022 A calmer look in two colours: dark graphite and one amber accent. Pages and the player still take their colour from the song's cover.\n\u2022 Dark only: the light theme and the accent picker are gone.\n\u2022 On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, and the \"\u2190 title\" bar on playlists."
+  "sha256": "cf19137911bcd6ce896c994910f718e5bdb8e8ebb6b13d9127a884cdc7799086",
+  "size": 3130066,
+  "notes": "\u2022 Works offline first: likes, new playlists, renames and songs added or removed are kept on your phone and sync when you're back online. Playlists, All songs and lyrics open with no connection.\n\u2022 A weak connection no longer stops the music: the song waits and carries on, in a lighter quality, and the next songs in the queue are saved ahead on Wi-Fi.\n\u2022 Songs picks: Top Hits, Fresh Finds, Chill Vibes and more, made from the library. Add any public playlist or pick to Your Library, and make your own playlists public or private.\n\u2022 Black and white with a red heart. Only the song has a colour: the song playing and the playlist pages take the colour of its cover."
 }

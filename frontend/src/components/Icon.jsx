@@ -66,9 +66,13 @@ const P = {
   share: 'M12 15V3M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7',
   back10: 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 3.5v4.5H8',
   fwd10: 'M20.5 12a8.5 8.5 0 1 1-2.6-6.1M20.5 3.5v4.5H16',
+  'add-circle': 'M12 2.8a9.2 9.2 0 1 0 0 18.4 9.2 9.2 0 1 0 0-18.4zM12 8v8M8 12h8',
+  added: 'M12 2.8a9.2 9.2 0 1 0 0 18.4 9.2 9.2 0 1 0 0-18.4z',
+  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   speaker: 'M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 8h.01M12 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
-const FILLED = new Set(['play', 'pause', 'next', 'prev', 'heart-fill']);
+const FILLED = new Set(['play', 'pause', 'next', 'prev', 'heart-fill', 'added']);
 
 export default function Icon({ name, size = 20, fill, className = '', title, ...rest }) {
   const isFill = fill ?? FILLED.has(name);
@@ -78,6 +82,7 @@ export default function Icon({ name, size = 20, fill, className = '', title, ...
       stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} focusable="false" {...rest}>
       {title ? <title>{title}</title> : null}
       <path d={d} />
+      {name === 'added' ? <path d="M8 12.2l2.8 2.8L16.2 9.4" fill="none" stroke="var(--bg)" strokeWidth="2.2" /> : null}
       {name === 'back10' || name === 'fwd10' ? <text x="12" y="15.6" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="inherit">10</text> : null}
     </svg>
   );

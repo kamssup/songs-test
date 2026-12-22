@@ -333,7 +333,8 @@ def search():
             albs.extend(_albums_out(d, r))
     like = "%" + q.replace("%", "").replace("_", "") + "%"
     pls = [{"id": r["id"], "name": r["name"], "is_smart": bool(r["rules"]), "cover_id": r["cover_id"]} for r in
-           d.q("SELECT id,name,rules,cover_id FROM playlists WHERE user_id=? AND name LIKE ? ORDER BY name LIMIT 10", (uid, like))]
+           d.q("SELECT id,name,rules,cover_id FROM playlists WHERE ((user_id=? AND featured IS NULL) OR is_public=1) AND name LIKE ? "
+               "ORDER BY user_id<>?, name LIMIT 10", (uid, like, uid))]
     top = None
     nq = core.norm_text(q)
     exact = next((a for a in arts if core.norm_text(a["name"]) == nq), None)
@@ -435,6 +436,15 @@ def home():
         covers = [t["cover_id"] for t in core.tracks_by_ids(d, ids, uid, admin) if t["cover_id"]]
         items.append({"id": mid, "title": title, "track_count": min(c, 50), "color": color, "cover_ids": covers[:4]})
     add("made_for_you", "Made for you", "mixes", items)
+    # Songs picks (Top Hits, Chill Vibes, a decade, a mix per big genre) and other people's public playlists, to play
+    # or add to Your Library
+    import featured
+    from routes.playlists import _pl_out
+    featured.ensure(d)
+    picks = sorted(d.q("SELECT * FROM playlists WHERE featured IS NOT NULL AND is_public=1"), key=lambda p: featured.sort_key(p["featured"]))
+    add("songs_picks", "Songs picks", "playlists", [o for o in (_pl_out(d, p, admin, uid) for p in picks) if o["track_count"] > 0])
+    pub = d.q("SELECT * FROM playlists WHERE is_public=1 AND featured IS NULL AND user_id<>? ORDER BY updated_at DESC LIMIT 12", (uid,))
+    add("public_playlists", "Public playlists", "playlists", [o for o in (_pl_out(d, p, admin, uid) for p in pub) if o["track_count"] > 0])
     forgotten = d.q(f"""SELECT t.* FROM tracks t
         LEFT JOIN (SELECT track_id, MAX(ts) m, COUNT(*) c FROM play_history WHERE user_id=? GROUP BY track_id) h ON h.track_id=t.id
         WHERE {vis} AND (EXISTS (SELECT 1 FROM likes l WHERE l.track_id=t.id AND l.user_id=?) OR IFNULL(h.c,0)>=3)

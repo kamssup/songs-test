@@ -16,16 +16,18 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
 /* ---------- tokens ---------- */
-/* Two colours only, the same as the app: a neutral graphite for every surface, line and text tone, and one warm
-   amber accent for everything that is "on" (play buttons, selected pills, switches, hearts, the song playing,
-   downloads). Dark only. Pages, the mini player and Now playing still take their colour from the cover art.
+/* Black, graphite and white, the same as the app: neutral greys for every surface, line and text tone, and white for
+   everything that is "on" (play buttons, selected pills, switches). The heart is red. The song is the only colour:
+   the song playing (its row, the equaliser, the lyrics line) and the pages, the mini player and Now playing take
+   their colour from the cover art (--now is the song playing, or the last one played).
    --mustard, --coral, --teal and --brand are older names kept for the rules below; they are the accent too. */
 :root, [data-theme=dark], [data-theme=light] {
   --bg: #0e0e10; --panel: #17171a; --elev: #212125; --elev2: #2c2c31; --text: #f4f4f5; --muted: #a1a1a8;
   --line: rgba(255, 255, 255, .08); --line-strong: rgba(255, 255, 255, .16);
-  --accent: #f2b544; --accent-ink: #17130a; --accent-fg: #f2b544;
+  --accent: #ffffff; --accent-ink: #0e0e10; --accent-fg: #ffffff;
+  --now-fg: color-mix(in oklab, var(--now, #ffffff) 72%, #ffffff);
   --mustard: var(--accent); --mustard-ink: var(--accent-ink); --mustard-edge: transparent; --coral: var(--accent); --teal: var(--accent); --teal-edge: transparent; --plum: var(--accent);
-  --brand: var(--accent); --like: var(--accent);
+  --brand: var(--accent); --like: #ff3b5c;
   --glow-a: transparent; --glow-b: transparent;
   --player: #0b0b0c; --player-ink: #f4f4f5; --player-muted: #b4b4bb; --player-track: rgba(255, 255, 255, .2);
   --on-feat: #ffffff; --kicker-on-feat: var(--muted);
@@ -169,6 +171,13 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .empty p { grid-column: 2; margin: 0; font-size: 14px; line-height: 1.5; align-self: start; }
 .empty > :not(.icon):not(h3):not(p) { grid-column: 3; grid-row: 1 / span 2; }
 .empty a { text-decoration: underline; }
+/* offline, with nothing kept for this page: centred in the page, icon above the words */
+.empty.offline-state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px;
+  min-height: calc(100dvh - var(--top-h) - var(--player-h) - 120px); padding: 24px; }
+.empty.offline-state > .icon { width: 64px; height: 64px; padding: 16px; border-radius: 50%; }
+.empty.offline-state h3, .empty.offline-state p { align-self: center; max-width: 36ch; }
+.empty.offline-state > .offline-acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.empty.offline-state > .offline-acts a { text-decoration: none; }
 @media (max-width: 560px) { .empty > :not(.icon):not(h3):not(p) { grid-column: 1 / -1; grid-row: auto; margin-top: 12px; } }
 
 /* ---------- covers: artwork, or a sunburst with initials ---------- */
@@ -298,10 +307,10 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .ep-t b { font-size: 14.5px; display: block; line-height: 1.3; }
 .ep-t small { color: var(--muted); font-size: 12.5px; display: block; }
 .ep-t small a:hover { color: var(--text); }
-.ep.on .ep-t b { color: var(--accent-fg); }
+.ep.on .ep-t b { color: var(--now-fg); }
 .ep-like { display: none; }
 .ep-dur { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.liked-dot { color: var(--accent-fg); flex: none; }
+.liked-dot { color: var(--like); flex: none; }
 .tt-row .liked-dot { align-self: center; margin-right: 2px; }
 .genre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 .genre-tile { position: relative; border-radius: 20px; padding: 18px; aspect-ratio: 1.6; font-family: var(--font-display); font-size: 21px; font-weight: 800; overflow: hidden; color: #ffffff; display: block; min-height: 90px;
@@ -333,7 +342,7 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .tt-row::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; border-bottom: 2px dotted var(--line); }
 .tt-row:hover { background: var(--hover); }
 .tt-row.sel { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.tt-row.cur .tt-title { color: var(--accent-fg); }
+.tt-row.cur .tt-title { color: var(--now-fg); }
 .tt-c { padding-right: 12px; min-width: 0; }
 .tt-num { color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; padding-right: 8px; display: flex; justify-content: center; }
 .tt-num .pl { display: none; background: var(--accent); color: var(--accent-ink) !important; }
@@ -357,7 +366,7 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .explicit { background: var(--muted); color: var(--bg); }
 .saved { background: var(--text); color: var(--bg); border-radius: 50%; }
 .tag-draft { margin-left: 8px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, var(--mustard) 40%, transparent); color: var(--text); vertical-align: 1px; }
-.eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; color: var(--accent-fg); }
+.eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; color: var(--now-fg); }
 .eq i { width: 3px; background: currentColor; animation: eq 0.9s infinite ease-in-out; height: 100%; border-radius: 1px; }
 .eq i:nth-child(2) { animation-delay: .25s; } .eq i:nth-child(3) { animation-delay: .5s; }
 .eq.paused i { animation-play-state: paused; }
@@ -484,7 +493,7 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .lyrics.plain p { cursor: default; font-size: 20px; opacity: .88; font-weight: 500; }
 .lyrics.compact { padding: 18px 0 60px; height: auto; max-height: 52vh; mask-image: linear-gradient(transparent, #000 8%, #000 85%, transparent); -webkit-mask-image: linear-gradient(transparent, #000 8%, #000 85%, transparent); }
 .lyrics.compact p { font-size: 19px; margin-bottom: 10px; opacity: .45; }
-.lyrics.compact p.on { opacity: 1; color: var(--accent-fg); transform: none; }
+.lyrics.compact p.on { opacity: 1; color: var(--now-fg); transform: none; }
 .onair .lyrics.plain { padding: 12px 0 !important; max-height: none; }
 .onair .lyrics.plain p { font-size: 15px; font-family: var(--font); opacity: 1; margin: 0 0 6px; }
 .np-ctl { display: flex; flex-direction: column; gap: 10px; max-width: 780px; width: 100%; margin: 0 auto; background: rgba(0, 0, 0, .35); padding: 14px 22px; border-radius: 26px; }
@@ -955,7 +964,7 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .qcover { position: relative; width: 46px; flex: none; }
 .qcover .cover { width: 46px; border-radius: 8px; }
 .qeq { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .45); border-radius: 8px; color: #fff; }
-.qrow.on .ep-t b { color: var(--accent-fg); }
+.qrow.on .ep-t b { color: var(--now-fg); }
 .qtag { color: var(--accent-fg); display: inline-flex; align-items: center; gap: 3px; }
 .qhandle { color: var(--muted); cursor: grab; display: grid; place-items: center; width: 28px; }
 @media (hover: none) { .qhandle { display: none; } }
@@ -1067,15 +1076,16 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
   /* song-list pages: only the back button above the cover, as in the app */
   .top.on-list .top-end { display: none; }
   .top.on-list .back-btn { background: rgba(0, 0, 0, .35); color: #fff; box-shadow: none; }
-  /* Search, Your Library and Downloads: the profile picture on the left, then the tab's name (and + on Library) */
+  /* Search, Your Library and Downloads: the tab's name on the left, then + on Library, then the profile picture */
   .top.on-tab .brand { display: none; }
   .top.on-tab .top-row { align-items: center; gap: 12px 12px; padding-bottom: 8px; }
   .top.on-tab .top-end { display: contents; }
-  .top.on-tab .acct { order: 0; width: 40px; height: 40px; }
-  .top.on-tab .app-title { display: block; order: 1; flex: 1; min-width: 0; margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+  /* the tab's name on the left and the profile picture on the right, like Home (and the app) */
+  .top.on-tab .acct { order: 4; width: 40px; height: 40px; }
+  .top.on-tab .app-title { display: block; order: 0; flex: 1; min-width: 0; margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
   .top.on-tab .off-pill, .top.on-tab .dl-pill { order: 2; }
   .top.on-tab .app-plus { display: inline-flex; order: 3; color: var(--text); }
-  .top.on-tab .srch { order: 4; flex-basis: 100%; }
+  .top.on-tab .srch { order: 5; flex-basis: 100%; }
   .top.on-tab:not(.tab-search) .srch { display: none; }
   .srch { border-color: rgba(255, 255, 255, .85); background: transparent; }
 
@@ -1177,3 +1187,4 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
   .np-ctl .pl-ctl .icon-btn { width: 44px; min-width: 44px; }
   .np .icon-btn.shuf:not(.on) { border: 2px solid rgba(255, 255, 255, .45); border-radius: 50%; color: #fff; }
 }
+.weak-net { color: var(--text); font-weight: 600; }

@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Apps
@@ -412,6 +414,31 @@ private fun DataSettings() {
         SwitchRow(Icons.Rounded.DataSaverOn, "Data saver", "Streams at the lowest quality and downloads at Normal", s.dataSaver) { graph.settings.setDataSaver(it) }
         Group("Offline")
         SwitchRow(Icons.Rounded.CloudOff, "Offline mode", "Plays only songs saved on this phone, even with a connection", s.offlineMode) { graph.settings.setOfflineMode(it) }
+        // changes made offline (likes, playlists) wait here until the server has them
+        val waiting by graph.edits.waiting.collectAsState()
+        val syncScope = rememberCoroutineScope()
+        SettingRow(Icons.Rounded.Sync, "Changes waiting to sync",
+            if (waiting == 0) "Everything you changed is on the server." else "${Fmt.count(waiting, "change")} made on this phone go to the server when the connection is back.") {
+            if (waiting > 0) OutlinedButton(onClick = { syncScope.launch { graph.edits.sync() } }) { Text("Sync now", color = e.text) }
+        }
+        Group("Background")
+        val activity = LocalContext.current.findActivity() as? com.abinaavk.songs.MainActivity
+        var tickBg by remember { mutableIntStateOf(0) }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(lifecycle) {
+            val o = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tickBg++ }
+            lifecycle.lifecycle.addObserver(o); onDispose { lifecycle.lifecycle.removeObserver(o) }
+        }
+        val bgOk = remember(tickBg) { activity?.backgroundAllowed() ?: true }
+        SettingRow(Icons.Rounded.BatteryChargingFull, "Play without battery limits",
+            if (bgOk) "Allowed: music and syncing carry on in the background." else "Android may stop music in the background on a weak connection. Allow Songs to run without battery limits.") {
+            if (!bgOk) OutlinedButton(onClick = { activity?.askBackgroundPermission(force = true) }, modifier = Modifier.testTag("allow-battery")) { Text("Allow", color = e.text) }
+        }
+        val dataBlocked = remember(tickBg) { activity?.backgroundDataBlocked() ?: false }
+        if (dataBlocked) SettingRow(Icons.Rounded.DataSaverOn, "Background data is off",
+            "Android's Data Saver stops Songs from using data in the background, so songs can stop between screens. Allow unrestricted data for Songs.") {
+            OutlinedButton(onClick = { activity?.openBackgroundDataSettings() }) { Text("Open", color = e.text) }
+        }
         Group("Downloads")
         SwitchRow(Icons.Rounded.SignalCellularAlt, "Download over mobile data", "When off, downloads wait for Wi-Fi", !s.wifiOnlyDownloads) { graph.settings.setWifiOnly(!it) }
         Group("Storage")

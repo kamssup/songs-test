@@ -21,9 +21,10 @@ import androidx.compose.ui.unit.sp
 import com.abinaavk.songs.R
 
 /**
- * The Songs palette: two colours only. A neutral graphite for every surface and line (greys, no tint), and one warm
- * amber [Accent] for everything that is "on": the play button, selected pills, switches, hearts, the song playing and
- * downloads. Dark only. Pages and the player still take their colour from the cover art.
+ * The Songs palette: black, graphite and white. Neutral greys for every surface and line, and white [Accent] for
+ * everything that is "on": the play button, selected pills, switches, downloads. The heart is red ([LikeRed]). Dark
+ * only. The song is the only colour: the song playing (its row, the lyrics line) and the pages, the mini player and
+ * the player take their colour from the cover art ([rememberNowColor] for the song playing or last played).
  * ([mustard] and [teal] are older names kept so call sites read the same; they are the accent too.)
  */
 @Immutable
@@ -53,9 +54,9 @@ data class Echo(
     val brand: Brush get() = SolidColor(mustard)
 }
 
-/** The one accent colour, and the ink that reads on it. */
-val Accent = Color(0xFFF2B544)
-val AccentInk = Color(0xFF17130A)
+/** The accent (white), and the ink that reads on it. */
+val Accent = Color(0xFFFFFFFF)
+val AccentInk = Color(0xFF0E0E10)
 
 val DarkEcho = Echo(
     bg = Color(0xFF0E0E10), panel = Color(0xFF17171A), elev = Color(0xFF212125), elev2 = Color(0xFF2C2C31),
@@ -70,8 +71,8 @@ val LightEcho = DarkEcho
 
 val LocalEcho = staticCompositionLocalOf { DarkEcho }
 
-/** Liked songs: the heart is the accent, the same as the website. */
-val LikeRed = Accent
+/** Liked songs: a red heart, the same as the website. */
+val LikeRed = Color(0xFFFF3B5C)
 
 private fun fraunces(w: Int) = Font(R.font.fraunces, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 private fun workSans(w: Int) = Font(R.font.worksans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))

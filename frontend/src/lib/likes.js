@@ -1,5 +1,5 @@
 import { createStore, useStore } from './store';
-import { post, del } from './api';
+import { sendOrQueue } from './outbox';
 import { toast, toastError, authStore } from './stores';
 
 // Optimistic like overrides: id -> boolean. Wins over track.liked.
@@ -33,9 +33,10 @@ export function toggleLike(track) {
   operation.tail = operation.tail.then(async () => {
     if (owner !== generation) return;
     try {
-      if (want) await post(`/api/tracks/${id}/like`); else await del(`/api/tracks/${id}/like`);
+      // offline the like is kept here and sent when the connection is back (lib/outbox)
+      const r = await sendOrQueue(want ? 'POST' : 'DELETE', `/api/tracks/${id}/like`);
       operation.confirmed = want;
-      if (owner === generation && revision === operation.count) toast(want ? 'Added to Liked Songs' : 'Removed from Liked Songs');
+      if (owner === generation && revision === operation.count && !r?.queued) toast(want ? 'Added to Liked Songs' : 'Removed from Liked Songs');
     } catch (e) {
       if (owner === generation && revision === operation.count) {
         likesStore.set((s) => ({ map: { ...s.map, [id]: operation.confirmed } }));

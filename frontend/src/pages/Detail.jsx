@@ -19,6 +19,8 @@ import { useStore } from '../lib/store';
 import { del, patch, post } from '../lib/api';
 import { toast, toastError } from '../lib/stores';
 import { durLong, plural, hashColor } from '../lib/fmt';
+import { useNowColor } from '../lib/nowcolor';
+import { sendOrQueue } from '../lib/outbox';
 
 const nm = (x) => (x == null ? '' : typeof x === 'string' ? x : x.name || x.title || '');
 
@@ -177,6 +179,9 @@ function PlaylistView({ id }) {
   useEffect(() => { setOrder(null); }, [d]);
   const tracks = order || d?.tracks || [];
   const playing = useIsPlayingContext('playlist', id);
+  const nowC = useNowColor();
+  const [savedNow, setSavedNow] = useState(null);
+  useEffect(() => { setSavedNow(null); }, [d]);
   if (state.loading && !d) return <div className="page"><SkeletonRows /></div>;
   if (state.error) return <div className="page"><ErrorState error={state.error} onRetry={state.reload} /></div>;
   if (!d) return null;
@@ -202,7 +207,24 @@ function PlaylistView({ id }) {
     try { const r = await post(`/api/playlists/${p.id}/duplicate`); toast('Playlist duplicated'); window.dispatchEvent(new CustomEvent('gs:library')); nav(`/playlist/${r.id || r.playlist?.id}`); } catch (e) { toastError(e); }
   };
   const play = () => (tools.plain ? playContext('playlist', p.id, 0, p.name, tracks) : sorted.length && playTracks(sorted, 0));
+  // someone else's public playlist or a Songs pick: add it to Your Library, or take it out again
+  const canSave = !mine && !p.member;
+  const saved = savedNow ?? !!p.saved;
+  const toggleSave = async () => {
+    const want = !saved;
+    setSavedNow(want);
+    try {
+      const r = await sendOrQueue(want ? 'POST' : 'DELETE', `/api/playlists/${p.id}/save`);
+      if (!r?.queued) toast(want ? 'Added to Your Library' : 'Removed from Your Library');
+      window.dispatchEvent(new CustomEvent('gs:library'));
+    } catch (e) { setSavedNow(!want); toastError(e); }
+  };
+  const setPublic = async (on) => {
+    try { const r = await sendOrQueue('PATCH', `/api/playlists/${p.id}`, { is_public: on }); if (!r?.queued) toast(on ? 'Public: anyone on Songs can find and add it' : 'Private: only you can see it'); else state.setData((x) => ({ ...x, is_public: on, playlist: { ...(x.playlist || x), is_public: on } })); reload(); } catch (e) { toastError(e); }
+  };
   const menu = [
+    ...(canSave ? [{ label: saved ? 'Remove from Your Library' : 'Add to Your Library', icon: saved ? 'minus' : 'plus', onClick: toggleSave }] : []),
+    ...(mine && !p.featured ? [{ label: p.is_public ? 'Make private' : 'Make public', icon: p.is_public ? 'lock' : 'globe', onClick: () => setPublic(!p.is_public) }] : []),
     ...(mine ? [{ label: 'Edit details', icon: 'edit', onClick: () => openDialog('playlistEdit', { playlist: p, onSaved: reload }) }] : []),
     ...(mine && !p.is_smart ? [{ label: p.collaborative ? 'Invite people' : 'Make collaborative', icon: 'people', onClick: () => openDialog('collaborate', { playlist: p, onSaved: reload }) }] : []),
     ...(p.member ? [{ label: 'Invite people', icon: 'people', onClick: () => openDialog('collaborate', { playlist: p, onSaved: reload }) }] : []),
@@ -214,22 +236,28 @@ function PlaylistView({ id }) {
   ];
   return (
     <>
-      <PageHeader kind={p.is_smart ? 'Smart playlist' : p.collaborative ? 'Collaborative playlist' : 'Playlist'} title={p.name} onPlay={tracks.length ? play : null} playing={playing}
+      <PageHeader kind={p.featured ? 'Songs pick' : p.is_smart ? 'Smart playlist' : p.collaborative ? 'Collaborative playlist' : mine && p.is_public ? 'Public playlist' : 'Playlist'} title={p.name} onPlay={tracks.length ? play : null} playing={playing}
+        color={nowC}
         meta={<>{p.description ? <div>{p.description}</div> : null}{p.collaborative && (p.members || []).length > 0 && (
           <span className="av-stack" aria-label={`In this playlist: ${p.members.map((m) => m.name).join(', ')}`}>
             {p.members.slice(0, 5).map((m) => <Avatar key={m.id} user={{ display_name: m.name, avatar_id: m.avatar_id }} size={24} />)}
-          </span>)}{p.collaborative && p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
+          </span>)}{p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
         cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic size={160} ids={tracks.map((t) => t.cover_id)} label={p.name} />} />
       <div className="page">
         <ListActions onPlay={play} playing={playing} onShuffle={tracks.length > 1 ? () => (tools.plain ? shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name }) : shuffleTracks(sorted)) : null}
           canPlay={tracks.length > 0} tools={tools} defaultSortLabel="Custom order" menu={menu}
-          download={tracks.length > 0 ? <DownloadButton dlKey={`playlist:${p.id}`} label={p.name} tracks={tracks} zip={`/api/playlists/${p.id}/download.zip`} compact /> : null} />
+          download={<>
+            {canSave && <button className={`icon-btn save-btn ${saved ? 'on' : ''}`} onClick={toggleSave} aria-pressed={saved} data-testid="save-playlist"
+              aria-label={saved ? 'Remove from Your Library' : 'Add to Your Library'} title={saved ? 'Remove from Your Library' : 'Add to Your Library'}><Icon name={saved ? 'added' : 'add-circle'} size={28} /></button>}
+            {tracks.length > 0 ? <DownloadButton dlKey={`playlist:${p.id}`} label={p.name} tracks={tracks} zip={`/api/playlists/${p.id}/download.zip`} compact /> : null}
+          </>} />
         <ListFind tools={tools} hint="Find in playlist" />
         {tracks.length === 0 ? <Empty icon="playlist" title="This playlist is empty">{p.is_smart ? 'No tracks match the rules yet.' : 'Use "Add to playlist" from any song menu.'}</Empty> : tools.selecting ? (
           <SelectList tracks={sorted} onDone={tools.endSelect} actions={pickActions(canSongs ? [{ label: 'Remove', icon: 'minus', danger: true, onClick: (ts) => askFirst({ title: `Remove ${plural(ts.length, 'song')}?`, confirmLabel: 'Remove', message: `${plural(ts.length, 'song')} will be taken out of "${p.name}".`, onConfirm: async () => {
             try {
-              for (const t of ts) if (t.entry_id != null) await del(`/api/playlists/${p.id}/tracks/${t.entry_id}`);
-              toast(`Removed ${plural(ts.length, 'song')}`); reload();
+              let queued = false;
+              for (const t of ts) if (t.entry_id != null) queued = !!(await sendOrQueue('DELETE', `/api/playlists/${p.id}/tracks/${t.entry_id}`))?.queued || queued;
+              if (queued) { const gone = new Set(ts.map((t) => t.entry_id)); setOrder(tracks.filter((t) => !gone.has(t.entry_id))); } else { toast(`Removed ${plural(ts.length, 'song')}`); reload(); }
             } catch (e) { toastError(e); reload(); }
           } }) }] : [])} />
         ) : (
@@ -328,9 +356,10 @@ function LikedCover() {
 }
 
 export function Liked() {
-  // the page takes the colour of its newest song's cover, as in the app (the accent when there are none)
+  // playlist pages take the colour of the song playing (or the last one played), as in the app
   const first = useApi('/api/likes?limit=12');
-  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color={first.data?.items?.[0]?.color || '#3a3a40'} context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
+  const nowC = useNowColor(null);
+  return <PagedList path="/api/likes" params={{}} kind="Playlist" title="Liked Songs" color={nowC || first.data?.items?.[0]?.color || '#3a3a40'} context={{ type: 'likes', id: 'liked' }} dlKey="likes" zip="/api/likes/download.zip"
     cover={<LikedCover />}
     emptyTitle="Songs you like will appear here" emptyText="Save songs by tapping the heart." />;
 }

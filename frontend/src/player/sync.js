@@ -12,7 +12,7 @@ import { livePosition, tsToMs, backoffMs } from './sync-math';
 import { updateMediaSession, bindMediaActions, setMediaPosition, setPlaybackState } from './mediasession';
 
 export const playerStore = createStore({
-  deviceId: null, deviceName: '', connected: false, state: null, devices: [], blocked: false, buffering: false, skew: 0, sleep: null, ready: false,
+  deviceId: null, deviceName: '', connected: false, state: null, devices: [], blocked: false, buffering: false, weak: false, skew: 0, sleep: null, ready: false,
   local: false, // offline: this device plays downloaded songs on its own until the server is back
 });
 const ps = () => playerStore.get();
@@ -718,7 +718,11 @@ function wireEngine() {
   settingsStore.subscribe(applySettings);
   let skips = 0;
   eng.h = {
-    onStatus: (st) => playerStore.set({ buffering: !!st.buffering }),
+    onStatus: (st) => {
+      const weak = !!st.weak;
+      if (weak && !ps().weak) toast("Weak connection. The song carries on as soon as it loads.", 'info', 5000);
+      playerStore.set({ buffering: !!st.buffering, weak });
+    },
     onBlocked: (b) => playerStore.set({ blocked: b }),
     onProgress: (pos, dur) => setMediaPositionThrottled(pos, dur),
     onAdvance: (info, o = {}) => {

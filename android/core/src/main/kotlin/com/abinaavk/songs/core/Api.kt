@@ -138,6 +138,9 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     /** Library reads kept on the phone (see [ResponseCache]); set by the app for the signed-in account. */
     @Volatile var cache: ResponseCache? = null
 
+    /** Library changes made on this phone and not on the server yet; every library read shows them (offline first). */
+    @Volatile var outbox: Outbox? = null
+
     /** Whether the last read came from the phone's copy because the server couldn't be reached. */
     @Volatile var lastReadOffline: Boolean = false
 
@@ -203,12 +206,18 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
         else -> "Something went wrong (HTTP $code)."
     }
 
-    suspend fun <T> call(method: String, path: String, ser: KSerializer<T>, body: JsonElement? = null): T {
+    suspend fun <T> call(method: String, path0: String, ser: KSerializer<T>, body: JsonElement? = null): T {
+        val box = outbox
+        val path = box?.rewrite(path0) ?: path0
         val rb = body?.let { SongsJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
         val c = cache?.takeIf { cacheable(method, path) }
+        if (method == "GET" && box != null) {
+            // a playlist made on this phone and not on the server yet: only the phone can answer
+            box.answer(path)?.let { return SongsJson.decodeFromString(ser, it) }
+        }
         if (kotlin.coroutines.coroutineContext[CacheOnly] != null) {
             val saved = c?.let { withContext(Dispatchers.IO) { it.get(path) } } ?: throw ApiException(0, "not_saved", "Not saved on this phone.")
-            return SongsJson.decodeFromString(ser, saved)
+            return SongsJson.decodeFromString(ser, box?.overlay(path, saved) ?: saved)
         }
         val (code, text) = try {
             io { rawIo(method, path, rb).use { res -> res.code to res.body?.string().orEmpty() } }.also { lastReadOffline = false }
@@ -220,8 +229,10 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
             200 to saved
         }
         if (c != null && code == 200 && !lastReadOffline && text.isNotBlank()) withContext(Dispatchers.IO) { c.put(path, text) }
+        // the changes still waiting to reach the server, on top of its answer (or of the saved one)
+        val shown = if (method == "GET" && box != null && text.isNotBlank()) box.overlay(path, text) else text
         return try {
-            SongsJson.decodeFromString(ser, text.ifBlank { "{}" })
+            SongsJson.decodeFromString(ser, shown.ifBlank { "{}" })
         } catch (e: Exception) {
             throw ApiException(code, "bad_response", "The server sent something this app doesn't understand. Is it a Songs server?")
         }
@@ -364,6 +375,10 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     suspend fun createPlaylistWith(name: String, trackIds: List<Long>) = call("POST", "api/playlists", Playlist.serializer(), buildJsonObject {
         put("name", name); put("track_ids", kotlinx.serialization.json.JsonArray(trackIds.map { JsonPrimitive(it) }))
     })
+    suspend fun setPublic(id: Long, on: Boolean) = call("PATCH", "api/playlists/$id", Playlist.serializer(), buildJsonObject { put("is_public", on) })
+    /** Adds someone's public playlist (or a Songs pick) to Your Library, or takes it out again. */
+    suspend fun savePlaylist(id: Long, on: Boolean) = send(if (on) "POST" else "DELETE", "api/playlists/$id/save")
+    suspend fun browsePlaylists() = call("GET", "api/playlists/browse", BrowsePlaylists.serializer())
     suspend fun setCollaborative(id: Long, on: Boolean) = call("PATCH", "api/playlists/$id", Playlist.serializer(), buildJsonObject { put("collaborative", on) })
     suspend fun newInvite(id: Long) = call("POST", "api/playlists/$id/invite", Playlist.serializer())
     suspend fun invitePreview(code: String) = call("GET", "api/playlists/invite/${encPath(code)}", InvitePreview.serializer())

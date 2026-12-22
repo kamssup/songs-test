@@ -52,7 +52,7 @@ function buildModel(d) {
 
 // graphite cards with a touch of the accent, the same two colours as everywhere else
 const GRAD = [
-  'linear-gradient(160deg,#3a3a40,#141416)', 'linear-gradient(160deg,color-mix(in oklab,#f2b544 38%,#2c2c31),#141416)', 'linear-gradient(160deg,#2c2c31,#0e0e10)',
+  'linear-gradient(160deg,#3a3a40,#141416)', 'linear-gradient(160deg,color-mix(in oklab,#ffffff 14%,#2c2c31),#141416)', 'linear-gradient(160deg,#2c2c31,#0e0e10)',
 ];
 
 function cardsFor(m, year) {

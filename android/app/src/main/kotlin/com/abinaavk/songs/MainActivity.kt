@@ -115,6 +115,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Whether Android lets Songs run without battery limits (music and syncing aren't cut off in the background). */
+    fun backgroundAllowed(): Boolean = runCatching {
+        getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+    }.getOrDefault(true)
+
+    /**
+     * Asks Android, once, to let Songs keep playing and syncing in the background without battery limits: some phones
+     * stop streaming apps after a while on a weak connection. Asked after the first song plays, so the reason is clear.
+     */
+    fun askBackgroundPermission(force: Boolean = false) {
+        if (backgroundAllowed() || (!force && graph.prefs.get("asked.battery") != null)) return
+        graph.prefs.put("asked.battery", "1")
+        @android.annotation.SuppressLint("BatteryLife")
+        val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))
+        runCatching { startActivity(i) }.onFailure {
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    /** Whether Android's Data Saver blocks Songs from using data in the background. */
+    fun backgroundDataBlocked(): Boolean = runCatching {
+        getSystemService(android.net.ConnectivityManager::class.java)?.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+    }.getOrDefault(false)
+
+    /** Opens Android's page to let Songs use data in the background while Data Saver is on. */
+    fun openBackgroundDataSettings() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
+    }
+
     private fun handle(intent: Intent?) {
         intent ?: return
         if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) {

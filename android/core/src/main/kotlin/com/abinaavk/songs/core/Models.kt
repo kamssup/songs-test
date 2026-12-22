@@ -156,7 +156,16 @@ data class Playlist(
     val member_count: Int = 0,
     val invite_code: String? = null,
     val can_edit_songs: Boolean? = null,
+    /** Someone else's public playlist (or a Songs pick) that is in Your Library. */
+    val saved: Boolean = false,
+    /** One of Songs' own playlists ("Songs picks"). */
+    val featured: Boolean = false,
+    /** Made on this phone and not on the server yet (offline): its id is negative until it syncs. */
+    val local: Boolean = false,
 )
+
+@Serializable
+data class BrowsePlaylists(val featured: List<Playlist> = emptyList(), val public: List<Playlist> = emptyList())
 
 @Serializable
 data class PlaylistDetail(

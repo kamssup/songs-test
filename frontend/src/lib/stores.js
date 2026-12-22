@@ -96,7 +96,7 @@ export async function logout() {
 
 // ---- settings (local first, mirrored to /api/settings)
 export const SETTING_DEFAULTS = {
-  theme: 'dark', accent: '#f2b544', density: 'comfortable', crossfade: 0, gapless: true,
+  theme: 'dark', accent: '#ffffff', density: 'comfortable', crossfade: 0, gapless: true,
   normalize: true, quality: 'high', offlineCap: 2048, showLyrics: true, autoplayOnStart: false, autoplay: true,
   recentSearches: [],   // shared with the phone app: newest first, at most 8
 };

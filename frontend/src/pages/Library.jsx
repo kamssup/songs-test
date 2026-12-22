@@ -19,15 +19,17 @@ import { netStore } from '../lib/stores';
 import { get } from '../lib/api';
 import { useDownloads } from '../lib/offline';
 import { plural } from '../lib/fmt';
+import { useNowColor } from '../lib/nowcolor';
 
 /** Songs on this device, A to Z, for when there is no connection and no list was loaded. */
 function OfflineSongs() {
   const { list } = useDownloads();
   const tracks = useMemo(() => list.map((m) => m.track).filter(Boolean)
     .sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base' })), [list]);
+  if (!tracks.length) return <ErrorState error={{ status: 0, code: 'network' }} />;
   return (
     <>
-      <p className="muted lib-note" data-testid="library-offline-note">You're offline. {tracks.length ? `These ${plural(tracks.length, 'downloaded song')} play without a connection.` : 'Songs you download show here and play without a connection.'}</p>
+      <p className="muted lib-note" data-testid="library-offline-note">You're offline. These {plural(tracks.length, 'downloaded song')} play without a connection.</p>
       {tracks.length > 0 && <TrackTable tracks={tracks} columns={['num', 'title', 'album', 'duration']} showCover onPlayIndex={(i) => playTracks(tracks, i)} />}
     </>
   );
@@ -69,6 +71,7 @@ const ALL_SORTS = { default: ['title', 'asc'], reverse: ['title', 'desc'], artis
 export function SongsPage() {
   useDocTitle('All songs');
   const count = useApi('/api/tracks?limit=40&sort=added&order=desc');
+  const nowC = useNowColor(null);
   const n = count.data?.total;
   const covers = (count.data?.items || []).map((t) => t.cover_id);
   const tools = useListTools();
@@ -89,7 +92,7 @@ export function SongsPage() {
   }, [tools.selecting, key, order, q]);
   return (
     <>
-      <PageHeader kind="Library" title="All songs" color={count.data?.items?.[0]?.color || '#3a3a40'} onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
+      <PageHeader kind="Library" title="All songs" color={nowC || count.data?.items?.[0]?.color || '#3a3a40'} onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
         meta={<span data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${plural(n, 'song')}. New uploads join on their own.`}</span>}
         cover={<Mosaic size={160} ids={covers} label="All songs" />} />
       <div className="page">
@@ -149,11 +152,12 @@ function Playlists({ view, sort, filter }) {
   ];
   let mine = sortItems(asList(state.data, 'playlists'), sort, 'playlists');
   if (filter === 'yours') mine = mine.filter((p) => p.mine !== false);
-  if (filter === 'shared') mine = mine.filter((p) => p.collaborative || p.mine === false);
+  if (filter === 'shared') mine = mine.filter((p) => p.collaborative);
+  if (filter === 'saved') mine = mine.filter((p) => p.saved);
   return (
     <>
       <Items kind="playlists" view={view} items={filter === 'all' ? [...fixed, ...mine] : mine} />
-      {filter !== 'all' && !mine.length && state.data && <p className="muted">{filter === 'shared' ? 'Collaborative playlists you make or join show here.' : 'Playlists you make show here.'}</p>}
+      {filter !== 'all' && !mine.length && state.data && <p className="muted">{filter === 'shared' ? 'Collaborative playlists you make or join show here.' : filter === 'saved' ? 'Playlists you add from Home or Search (Songs picks and other people\'s public playlists) show here.' : 'Playlists you make show here.'}</p>}
       {state.error && <ErrorState error={state.error} onRetry={state.reload} />}
     </>
   );
@@ -207,7 +211,7 @@ export default function Library() {
         <div className="lib-tools" data-testid="library-tools">
           {tab === 'playlists' && (
             <div className="chips" role="group" aria-label="Show">
-              {[['all', 'All'], ['yours', 'By you'], ['shared', 'Collaborative']].map(([k, l]) => (
+              {[['all', 'All'], ['yours', 'By you'], ['saved', 'Saved'], ['shared', 'Collaborative']].map(([k, l]) => (
                 <button key={k} className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
               ))}
             </div>

@@ -163,6 +163,7 @@ import com.abinaavk.songs.core.SyncMath
 import com.abinaavk.songs.core.Track
 import com.abinaavk.songs.graph
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import java.util.Calendar
@@ -236,15 +237,10 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
 
     fun like(t: Track, liked: Boolean) {
         likes[t.id] = liked
-        graph.scope.launch {
-            try {
-                graph.api.like(t.id, liked)
-                // Hearts already show it; lists (Liked Songs) reload once the tapping stops.
-                graph.libraryChangedSoon(900)
-                graph.downloads.likesChanged()
-                graph.toast(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
-            } catch (e: ApiException) { likes[t.id] = !liked; graph.toast(e.message) }
-        }
+        // offline first: kept on the phone and sent when there is a connection (LibraryEdits)
+        graph.edits.like(t, liked)
+        graph.downloads.likesChanged()
+        graph.toast(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
     }
 
     /** Song radio: the song, then songs like it. */
@@ -334,6 +330,14 @@ private fun MainScaffold(activity: MainActivity) {
         activity.askNotificationPermission()
         graph.refreshMe()
         graph.loadServerSettings()
+    }
+    // After the first song plays here, ask Android once to let Songs run without battery limits, so music and syncing
+    // carry on in the background on a weak connection. (Not in the test build: its scripted runs can't answer it.)
+    LaunchedEffect(Unit) {
+        if (BuildConfig.DEBUG) return@LaunchedEffect
+        graph.nowPlaying.first { it.playing }
+        delay(5_000)
+        activity.askBackgroundPermission()
     }
     LaunchedEffect(Unit) {
         activity.incoming.collect { inc ->
@@ -554,20 +558,19 @@ private fun TopBar(app: AppUi) {
         else -> null
     }
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(start = if (canGoBack) 4.dp else 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(start = if (canGoBack) 4.dp else 16.dp, end = if (canGoBack) 8.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canGoBack) {
             IconButton(onClick = { app.back() }, modifier = Modifier.testTag("back")) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = e.text) }
             Spacer(Modifier.width(4.dp))
-        } else {
-            AvatarMenu(app)
-            Spacer(Modifier.width(12.dp))
         }
+        // the tab's name on the left and the profile picture on the right, like Home
         if (title != null) Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = if (tab != null) 24.sp else 20.sp),
-            color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            color = e.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
         else Spacer(Modifier.weight(1f))
         if (root && full.startsWith("library")) IconButton(onClick = { app.newPlaylist = true }) { Icon(Icons.Rounded.Add, "New playlist", tint = e.text, modifier = Modifier.size(28.dp)) }
+        if (!canGoBack) { Spacer(Modifier.width(4.dp)); AvatarMenu(app, 38) }
     }
 }
 
@@ -690,6 +693,9 @@ private fun MiniPlayer(app: AppUi) {
                     Icon(Icons.Rounded.Devices, null, tint = e.teal, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else if (ui.weak) {
+                    Text("Weak connection · waiting for the song", color = e.text, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("mini-weak"))
                 } else {
                     val line = artistLine(t)
                     if (line.isNotEmpty()) Text(line, color = e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -844,13 +850,8 @@ private fun PlaylistPicker(app: AppUi) {
     var name by remember { mutableStateOf("") }
     fun add(p: Playlist) {
         app.addToPlaylist = null
-        graph.scope.launch {
-            try {
-                graph.api.addToPlaylist(p.id, tracks.map { it.id })
-                graph.libraryChanged()
-                graph.toast("Added to ${p.name}")
-            } catch (ex: ApiException) { graph.toast(ex.message) }
-        }
+        graph.edits.addTracks(p.id, tracks)
+        graph.toast("Added to ${p.name}")
     }
     AlertDialog(
         onDismissRequest = { app.addToPlaylist = null },
@@ -873,9 +874,7 @@ private fun PlaylistPicker(app: AppUi) {
                 app.addToPlaylist = null
                 graph.scope.launch {
                     try {
-                        val p = graph.api.createPlaylist(n)
-                        graph.api.addToPlaylist(p.id, tracks.map { it.id })
-                        graph.libraryChanged()
+                        graph.edits.createPlaylist(n, tracks)
                         graph.toast("Added to $n")
                     } catch (ex: ApiException) { graph.toast(ex.message) }
                 }

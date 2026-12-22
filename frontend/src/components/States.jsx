@@ -32,6 +32,18 @@ export function Empty({ icon = 'sparkle', title, children, action }) {
   );
 }
 export function ErrorState({ error, onRetry }) {
+  // no connection and nothing kept in this browser: a calm message in the middle of the page, not an error at the top
+  if (error && (error.status === 0 || error.code === 'network')) return (
+    <div className="empty offline-state" role="status" data-testid="offline-state">
+      <Icon name="offline" size={40} />
+      <h3>You're offline</h3>
+      <p>Downloaded songs still play, and playlists and lyrics you've opened before are kept here. This page opens again when you're back online.</p>
+      <span className="offline-acts">
+        {onRetry && <button className="btn" onClick={onRetry}>Try again</button>}
+        <a className="btn" href="/downloads">Open Downloads</a>
+      </span>
+    </div>
+  );
   return (
     <div className="empty" role="alert">
       <Icon name="warn" size={40} />
