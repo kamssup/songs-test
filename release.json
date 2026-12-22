@@ -1,9 +1,9 @@
 {
-  "version": "1.7.11",
+  "version": "1.7.12",
   "date": "2026-12-22",
   "whats_new": [
-    "A calmer look in two colours: dark graphite and one amber accent. Pages and the player still take their colour from the song's cover.",
-    "Dark only: the light theme and the accent picker are gone.",
-    "On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, and the \"← title\" bar on playlists."
+    "A calmer look in two colours: dark graphite and one amber accent; white marks what's selected. Pages and the player still take their colour from the song's cover.",
+    "Dark only, including the screen you see while the app opens (it was dark blue).",
+    "On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, the full player, and the \"← title\" bar on playlists."
   ]
 }
