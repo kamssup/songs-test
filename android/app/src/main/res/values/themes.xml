@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window behind Compose: paper colour so the app never flashes white on start. -->
+    <!-- The window behind Compose and the launch screen: the app's graphite (no flash of another colour on start). -->
     <style name="Theme.Songs" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/night</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="paper">#F3E7D3</color>
-    <color name="night">#100E1F</color>
+    <color name="night">#0E0E10</color>  <!-- the window behind Compose and the launch screen: the app's graphite background -->
     <color name="ink">#3B2A20</color>
     <color name="orange">#E2622B</color>
     <color name="mustard">#E9B44C</color>
