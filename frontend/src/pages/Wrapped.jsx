@@ -50,10 +50,9 @@ function buildModel(d) {
   };
 }
 
+// graphite cards with a touch of the accent, the same two colours as everywhere else
 const GRAD = [
-  'linear-gradient(160deg,#7c3aed,#db2777)', 'linear-gradient(160deg,#0ea5e9,#6366f1)', 'linear-gradient(160deg,#f97316,#e11d48)',
-  'linear-gradient(160deg,#10b981,#0e7490)', 'linear-gradient(160deg,#f59e0b,#b91c1c)', 'linear-gradient(160deg,#6366f1,#0f766e)',
-  'linear-gradient(160deg,#ec4899,#7c3aed)', 'linear-gradient(160deg,#14b8a6,#2563eb)', 'linear-gradient(160deg,#a21caf,#1e3a8a)',
+  'linear-gradient(160deg,#3a3a40,#141416)', 'linear-gradient(160deg,color-mix(in oklab,#f2b544 38%,#2c2c31),#141416)', 'linear-gradient(160deg,#2c2c31,#0e0e10)',
 ];
 
 function cardsFor(m, year) {

@@ -126,16 +126,23 @@ test('collaborative playlist: share the link, a friend joins and adds songs', as
 });
 
 test('Library shows a grid or a list, remembered', async ({ page }, ti) => {
+  // phones start with rows (like the app), wide screens with the grid
+  const phone = ti.project.name === 'phone';
+  const [first, other] = phone ? ['media-row', 'media-card'] : ['media-card', 'media-row'];
   await page.goto('/library?tab=playlists');
-  await expect(page.getByTestId('media-card').first()).toBeVisible();
+  await expect(page.getByTestId(first).first()).toBeVisible();
   await page.getByTestId('library-view').click();
-  await expect(page.getByTestId('media-row').first()).toBeVisible();
+  await expect(page.getByTestId(other).first()).toBeVisible();
   await shot(page, ti, 'library-list');
   await page.reload();
-  await expect(page.getByTestId('media-row').first()).toBeVisible();
-  await page.getByTestId('library-sort').selectOption('name');
+  await expect(page.getByTestId(other).first()).toBeVisible();
+  if (phone) {
+    await page.getByTestId('library-sort-btn').click();
+    await page.getByRole('menuitem', { name: 'Alphabetical' }).click();
+    await expect(page.getByTestId('library-sort-btn')).toContainText('Alphabetical');
+  } else await page.getByTestId('library-sort').selectOption('name');
   await page.getByTestId('library-view').click();
-  await expect(page.getByTestId('media-card').first()).toBeVisible();
+  await expect(page.getByTestId(first).first()).toBeVisible();
 });
 
 test('Settings: quick switches and About with the version', async ({ page }, ti) => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useApi, useDocTitle, getAllPages } from '../lib/hooks';
+import { useApi, useDocTitle, getAllPages, useMedia } from '../lib/hooks';
 import { usePagedTracks, asList } from '../lib/paged';
 import { Async, SkeletonShelf, Empty, ErrorState } from '../components/States';
 import { MediaCard, MediaRow, PageHeader, Mosaic } from '../components/Cards';
@@ -13,6 +13,7 @@ import { playContext, playTracks, shuffleContext, shuffleTracks, addToQueue } fr
 import { openDialog, openMenu } from '../components/ContextMenu';
 import { go } from '../lib/nav';
 import Icon from '../components/Icon';
+import { libraryCreateMenu } from '../shell/Header';
 import { useStore } from '../lib/store';
 import { netStore } from '../lib/stores';
 import { get } from '../lib/api';
@@ -88,7 +89,7 @@ export function SongsPage() {
   }, [tools.selecting, key, order, q]);
   return (
     <>
-      <PageHeader kind="Library" title="All songs" color="#14c79a" onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
+      <PageHeader kind="Library" title="All songs" color={count.data?.items?.[0]?.color || '#3a3a40'} onPlay={n > 0 ? () => playContext('library', 'all', 0, 'All songs') : null}
         meta={<span data-testid="all-songs-count">{n == null ? 'Every song here, A to Z.' : `${plural(n, 'song')}. New uploads join on their own.`}</span>}
         cover={<Mosaic size={160} ids={covers} label="All songs" />} />
       <div className="page">
@@ -140,9 +141,10 @@ function Grid({ state, kind, keys, empty, view, sort }) {
 function Playlists({ view, sort, filter }) {
   const state = useApi('/api/playlists');
   const downloaded = useDownloads().list.length;
+  // the same order as the app: Liked Songs, All songs, Downloaded
   const fixed = [
-    { id: 'all', type: 'library', name: 'All songs' },
     { id: 'liked', type: 'likes', name: 'Liked Songs' },
+    { id: 'all', type: 'library', name: 'All songs' },
     { id: 'downloads', type: 'downloads', name: 'Downloaded', track_count: downloaded },
   ];
   let mine = sortItems(asList(state.data, 'playlists'), sort, 'playlists');
@@ -161,7 +163,7 @@ function Genres() {
   const state = useApi('/api/genres');
   return (
     <Async state={state} skeleton={<SkeletonShelf />} empty={(d) => (asList(d).length ? null : <Empty icon="album" title="No genres yet">Genres appear once songs are tagged.</Empty>)}>
-      {(d) => <div className="genre-grid">{asList(d).map((g) => <Link key={g.name} className="genre-tile" style={{ background: g.color }} to={`/genre/${encodeURIComponent(g.name)}`}>{g.name}<span className="sr-only"> ({g.count} songs)</span></Link>)}</div>}
+      {(d) => <div className="genre-grid">{asList(d).map((g) => <Link key={g.name} className="genre-tile" style={{ background: g.color }} to={`/genre/${encodeURIComponent(g.name)}`}>{g.name}<span className="gt-ic" aria-hidden="true"><Icon name="album" size={30} /></span><span className="sr-only"> ({g.count} songs)</span></Link>)}</div>}
     </Async>
   );
 }
@@ -173,25 +175,34 @@ export default function Library() {
   const [sp, setSp] = useSearchParams();
   const online = useStore(netStore, (s) => s.online);
   // Offline, Library opens on the songs this device can play.
+  // Phones: the app's four sections (genres are under Search there) and rows by default, like the app.
+  const phone = useMedia('(max-width: 759px)');
+  const tabs = phone ? TABS.filter(([k]) => k !== 'genres') : TABS;
   const tab = TABS.some((t) => t[0] === sp.get('tab')) ? sp.get('tab') : (online ? 'playlists' : 'songs');
-  const [view, setView] = useStored(VIEW_KEY, 'grid');
+  const [view, setView] = useStored(VIEW_KEY, phone ? 'list' : 'grid');
   const [sort, setSort] = useStored(SORT_KEY, 'recent');
   const [filter, setFilter] = useState('all');
   const hasTools = tab === 'playlists' || tab === 'albums' || tab === 'artists';
   const albums = useApi(tab === 'albums' ? '/api/albums?sort=title' : null, [], { all: true });
   const artists = useApi(tab === 'artists' ? '/api/artists' : null, [], { all: true });
-  const createMenu = (e) => openMenu(e, [
-    { label: 'Create a playlist', icon: 'plus', onClick: () => openDialog('playlistEdit', { onSaved: (p) => go(`/playlist/${p.id || p.playlist?.id}`) }) },
-    { label: 'Import M3U playlist', icon: 'upload', onClick: () => openDialog('importM3U') },
-  ], { anchor: true });
+  const createMenu = libraryCreateMenu;
+  const sortOptions = [['recent', tab === 'playlists' ? 'Recents' : 'Default order'], ['name', 'Alphabetical'], ...(tab === 'playlists' ? [['creator', 'Creator']] : [])];
+  const viewToggle = (
+    <button className="icon-btn lib-view" aria-label={view === 'grid' ? 'Show as a list' : 'Show as a grid'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')} data-testid="library-view">
+      <Icon name={view === 'grid' ? 'list' : 'grid'} size={20} />
+    </button>
+  );
   return (
-    <div className="page">
+    <div className="page library-page">
       <div className="page-title-row" style={{ marginTop: 8 }}>
         <h1 className="h-page" style={{ margin: 0 }}>Library</h1>
         <span className="spacer" />
         <button className="btn btn-sm" onClick={createMenu} aria-haspopup="menu"><Icon name="plus" size={16} /> New</button>
       </div>
-      <div className="library-tabs" style={{ marginTop: 16 }}><Tabs tabs={TABS} value={tab} onChange={(v) => setSp({ tab: v }, { replace: true })} label="Library sections" /></div>
+      <div className="library-tabs" style={{ marginTop: 16 }}>
+        <Tabs tabs={tabs} value={tab} onChange={(v) => setSp({ tab: v }, { replace: true })} label="Library sections" />
+        {phone && hasTools && viewToggle}
+      </div>
       {hasTools && (
         <div className="lib-tools" data-testid="library-tools">
           {tab === 'playlists' && (
@@ -202,16 +213,20 @@ export default function Library() {
             </div>
           )}
           <span className="spacer" />
-          <label className="sort-select"><span className="sr-only">Sort by</span>
-            <select className="select" value={sort} onChange={(e) => setSort(e.target.value)} data-testid="library-sort">
-              <option value="recent">{tab === 'playlists' ? 'Recents' : 'Default order'}</option>
-              <option value="name">Alphabetical</option>
-              {tab === 'playlists' && <option value="creator">Creator</option>}
-            </select>
-          </label>
-          <button className="icon-btn" aria-label={view === 'grid' ? 'Show as a list' : 'Show as a grid'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')} data-testid="library-view">
-            <Icon name={view === 'grid' ? 'list' : 'grid'} size={20} />
-          </button>
+          {phone ? (
+            // the app's quiet "≡ Recents" text button, opening the choices
+            <button className="lib-sort-btn" aria-haspopup="menu" data-testid="library-sort-btn"
+              onClick={(e) => openMenu(e, sortOptions.map(([k, l]) => ({ label: l, icon: sort === k ? 'check' : undefined, onClick: () => setSort(k) })), { anchor: true })}>
+              <Icon name="sort" size={18} /><span>{(sortOptions.find(([k]) => k === sort) || sortOptions[0])[1]}</span>
+            </button>
+          ) : (
+            <label className="sort-select"><span className="sr-only">Sort by</span>
+              <select className="select" value={sort} onChange={(e) => setSort(e.target.value)} data-testid="library-sort">
+                {sortOptions.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+          )}
+          {!phone && viewToggle}
         </div>
       )}
       {tab === 'playlists' && <Playlists view={view} sort={sort} filter={filter} />}

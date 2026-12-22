@@ -82,7 +82,8 @@ function DayChart({ days }) {
   );
 }
 
-const PALETTE = ['var(--accent)', '#38bdf8', '#a78bfa', '#fb7185', '#fbbf24', '#a3e635', '#f472b6', '#94a3b8'];
+// one accent in steps, then greys: the two colours of the design
+const PALETTE = ['var(--accent)', 'color-mix(in oklab, var(--accent) 70%, #17171a)', 'color-mix(in oklab, var(--accent) 45%, #17171a)', '#8e8e96', '#6b6b73', '#4c4c53', '#3a3a40', '#2c2c31'];
 
 function Donut({ genres }) {
   const top = genres.slice(0, 6);

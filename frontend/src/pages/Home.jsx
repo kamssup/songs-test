@@ -39,7 +39,7 @@ function QuickTile({ f }) {
   return (
     <div className="qtile" data-testid="quick-pick">
       <div className="qtile-art">
-        {f.icon ? <div className="cover" style={{ background: `linear-gradient(135deg, ${f.color}, #ff5e7e)`, color: '#ffffff' }}><Icon name={f.icon} size="48%" /></div>
+        {f.icon ? <div className="cover icon-tile"><Icon name={f.icon} size="48%" /></div>
           : f.covers && f.covers.length >= 4 ? <Mosaic ids={f.covers} /> : <Cover id={f.cover} color={f.color} round={f.round} size={96} label={f.title} />}
       </div>
       <Link to={f.to} className="qtile-t ell2">{f.title}</Link>

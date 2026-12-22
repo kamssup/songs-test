@@ -2,8 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import Icon, { Logo } from '../components/Icon';
 import { useStore } from '../lib/store';
-import { authStore, logout, netStore, settingsStore, updateSettings, setUi } from '../lib/stores';
-import { openMenu } from '../components/ContextMenu';
+import { authStore, logout, netStore, setUi } from '../lib/stores';
+import { openMenu, openDialog } from '../components/ContextMenu';
 import { go, primarySection } from '../lib/nav';
 import { coverUrl } from '../lib/api';
 import { useDownloadJobs } from '../lib/offline';
@@ -19,16 +19,9 @@ export function Avatar({ user, size = 36 }) {
 
 export const NAV = [['/', 'Home', 'home', true], ['/library', 'Library', 'library'], ['/downloads', 'Downloads', 'download']];
 
-/** Whether the page is showing its dark theme: the setting, or the device's when it follows the device. */
-function showingDark(theme) {
-  if (theme === 'dark' || theme === 'light') return theme === 'dark';
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-}
-
-export function accountItems(user, theme) {
+export function accountItems(user) {
   const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const android = detectPlatform().android && authStore.get().config?.android;
-  const dark = showingDark(theme);
   const items = [
     // no "Account" row of its own: the profile at the top of the menu opens it (as in the app's drawer)
     ...(user ? [] : [{ label: 'Account', icon: 'user', onClick: () => go('/account') }]),
@@ -39,8 +32,6 @@ export function accountItems(user, theme) {
   ];
   if (user && user.role === 'admin') items.push({ label: 'Admin', icon: 'shield', onClick: () => go('/admin') });
   items.push({ hr: true },
-    // what's on screen decides the wording: "Switch to dark theme" showed while the page was already dark
-    { label: dark ? 'Switch to light theme' : 'Switch to dark theme', icon: 'moon', onClick: () => updateSettings({ theme: dark ? 'light' : 'dark' }) },
     // no keyboard on a phone: the shortcuts would only be noise there
     ...(touch ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) }]),
     // on Android with the app available, the APK is the one way to install (two download rows looked the same)
@@ -98,9 +89,18 @@ function InstallButton() {
   );
 }
 
+const TAB_TITLES = { '/search': 'Search', '/library': 'Your Library', '/downloads': 'Downloads' };
+
+/** Library's create menu (the + in the phone's top bar and the New button on wide screens). */
+export function libraryCreateMenu(e) {
+  openMenu(e, [
+    { label: 'Create a playlist', icon: 'plus', onClick: () => openDialog('playlistEdit', { onSaved: (p) => go(`/playlist/${p.id || p.playlist?.id}`) }) },
+    { label: 'Import M3U playlist', icon: 'upload', onClick: () => openDialog('importM3U') },
+  ], { anchor: true });
+}
+
 export default function Header() {
   const user = useStore(authStore, (s) => s.user);
-  const theme = useStore(settingsStore, (s) => s.theme);
   const online = useStore(netStore, (s) => s.online);
   const nav = useNavigate();
   const loc = useLocation();
@@ -140,12 +140,18 @@ export default function Header() {
   };
 
   const deep = !['/', '/search', '/library', '/downloads'].includes(loc.pathname);
+  // Phones: the tabs other than Home get the app's top bar: the profile picture on the left, then the tab's name
+  // (and on Your Library a + to create). Home keeps the logo; song-list pages only the back button.
+  const tabTitle = TAB_TITLES[loc.pathname];
   // Song-list pages (playlists, albums, Liked Songs, All songs...) start with their cover on phones, like the app:
   // just the back button and the profile picture above it, no logo or search bar.
   const list = /^\/(songs|liked|album|artist|playlist(?!\/join)|genre|mix)(\/|$)/.test(loc.pathname);
   return (
-    <header className={`top ${list ? 'on-list' : ''}`} data-testid="topbar">
+    <header className={`top ${list ? 'on-list' : ''} ${tabTitle ? `on-tab tab-${loc.pathname.slice(1)}` : ''}`} data-testid="topbar">
       <div className="top-row">
+        {/* the page's own heading stays the h1 (hidden on phones); this is the app-style name in the bar */}
+        {tabTitle && <p className="app-title" aria-hidden="true" data-testid="app-title">{tabTitle}</p>}
+        {loc.pathname === '/library' && <button className="icon-btn app-plus" aria-label="Create" aria-haspopup="menu" onClick={libraryCreateMenu} data-testid="app-create"><Icon name="plus" size={26} /></button>}
         {deep && <button className="icon-btn back-btn" aria-label="Go back" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav('/'))} data-testid="nav-back"><Icon name="back" /></button>}
         <Link to="/" className="brand"><Logo /></Link>
         <form className="srch" role="search" onSubmit={(e) => { e.preventDefault(); search(q); }}>
@@ -165,7 +171,7 @@ export default function Header() {
           <DownloadPill />
           <InstallButton />
           <ApkPill />
-          <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user, theme), { anchor: true, alignRight: true, profile: accountProfile(user) })} data-testid="account-menu">
+          <button className="acct" aria-label="Account menu" aria-haspopup="menu" onClick={(e) => openMenu(e, accountItems(user), { anchor: true, alignRight: true, profile: accountProfile(user) })} data-testid="account-menu">
             {user ? <Avatar user={user} /> : <Icon name="user" />}
           </button>
         </div>

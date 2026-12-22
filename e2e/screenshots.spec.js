@@ -26,7 +26,7 @@ test('screenshots', async ({ page, loginAs }, ti) => {
   await page.waitForTimeout(800);
   // play an album: the floating player and the On air panel fill in
   await page.goto('/library?tab=albums');
-  await page.locator('[data-testid=media-card] a.t').first().click();
+  await page.locator('[data-testid=media-card] a.t, [data-testid=media-row] a.media-row-link').first().click();
   await page.waitForTimeout(800);
   await page.getByTestId('play-all').click();
   await page.waitForTimeout(1500);

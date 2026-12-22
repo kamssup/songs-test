@@ -240,13 +240,8 @@ fun prefetchCovers(ctx: android.content.Context, ids: List<Long?>, size: Int = 3
  */
 @Composable
 fun GeneratedArt(key: String, label: String? = null, modifier: Modifier = Modifier) {
-    val (a, b) = remember(key) {
-        val c = hashColor(key)
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(c.toArgb(), hsv)
-        val shifted = Color.hsv((hsv[0] + 42f) % 360f, (hsv[1] * 0.95f).coerceIn(0.55f, 0.95f), (hsv[2] * 0.78f).coerceIn(0.45f, 0.8f))
-        lerp(c, Color.White, 0.08f) to shifted
-    }
+    // graphite only: a shade picked from the name, a little darker at the bottom right
+    val (a, b) = remember(key) { val c = hashColor(key); lerp(c, Color.White, 0.04f) to lerp(c, Color.Black, 0.3f) }
     Box(modifier.background(Brush.linearGradient(listOf(a, b))).drawBehind {
         val cx = size.width * 0.86f
         val cy = size.height * 0.88f
@@ -336,11 +331,12 @@ fun MosaicCover(ids: List<Long>, key: String, modifier: Modifier = Modifier, cor
     }
 }
 
-/** A tile with an icon on a gradient, for Liked Songs, All songs and Downloaded. */
+/** A tile with a white icon on graphite, for Liked Songs, All songs and Downloaded ([colors] is no longer used). */
 @Composable
-fun IconTile(icon: ImageVector, colors: List<Color>, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
-    Box(modifier.clip(RoundedCornerShape(corner)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.fillMaxSize(0.42f))
+fun IconTile(icon: ImageVector, @Suppress("UNUSED_PARAMETER") colors: List<Color> = emptyList(), modifier: Modifier = Modifier, corner: Dp = 8.dp) {
+    val e = LocalEcho.current
+    Box(modifier.clip(RoundedCornerShape(corner)).background(e.elev2), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = e.text, modifier = Modifier.fillMaxSize(0.42f))
     }
 }
 
@@ -416,7 +412,7 @@ fun TrackRow(
                 color = if (current) e.accent else e.text,
             )
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                if (s?.done == true) { Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = e.accent, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)) }
+                if (s?.done == true) { Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = e.text, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)) }
                 else if (s?.pending == true) { Icon(Icons.Rounded.Downloading, "Downloading", tint = e.muted, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)) }
                 if (track.explicit) {
                     Text("E", fontSize = 9.sp, color = e.bg, fontWeight = FontWeight.Bold,
@@ -464,7 +460,7 @@ fun ListRow(
             if (!subtitle.isNullOrBlank()) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // a playlist that downloads its songs by themselves: a small mark before its line, as Spotify shows
                 if (downloaded) {
-                    Icon(Icons.Rounded.DownloadForOffline, "Downloaded", tint = e.accent, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.DownloadForOffline, "Downloaded", tint = e.text, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -498,17 +494,16 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, small: String? = 
     }
 }
 
-/** The round play button: the brand gradient with a soft glow of its own colour. */
+/** The round play button: the accent, with dark ink. */
 @Composable
 fun PlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = false, size: Dp = 56.dp, description: String? = null) {
     val e = LocalEcho.current
     Box(
         modifier.size(size).pressable(onClick, scaleTo = 0.9f)
-            .shadow(14.dp, CircleShape, ambientColor = e.mustard, spotColor = e.accent)
-            .clip(CircleShape).background(e.brand),
+            .clip(CircleShape).background(e.mustard),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, description ?: if (playing) "Pause" else "Play", tint = Color.White,
+        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, description ?: if (playing) "Pause" else "Play", tint = e.mustardInk,
             modifier = Modifier.size(size * 0.55f))
     }
 }
@@ -535,9 +530,10 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) Color.White else e.text,
+        color = if (selected) e.bg else e.text,
         modifier = Modifier.testTag("pill-$text").pressable(onClick, scaleTo = 0.94f).clip(CircleShape)
-            .then(if (selected) Modifier.background(e.brand) else Modifier.background(e.elev))
+            // selected is white with dark text: amber is kept for play buttons, hearts and the song playing
+            .then(if (selected) Modifier.background(e.text) else Modifier.background(e.elev))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -593,7 +589,7 @@ fun SelectBar(count: Int, allPicked: Boolean, onAll: () -> Unit, onDone: () -> U
         Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.TextButton(onClick = onAll) { Text(if (allPicked) "Select none" else "Select all", color = e.text) }
             Text(if (count == 0) "Tap songs to select them" else "$count selected", color = e.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            androidx.compose.material3.TextButton(onClick = onDone, modifier = Modifier.testTag("select-done")) { Text("Done", color = e.mustard) }
+            androidx.compose.material3.TextButton(onClick = onDone, modifier = Modifier.testTag("select-done")) { Text("Done", color = e.text) }
         }
         if (count > 0) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, run) in actions) androidx.compose.material3.OutlinedButton(onClick = run) { Text(label, color = e.text) }
@@ -608,7 +604,7 @@ fun SelectableRow(t: Track, checked: Boolean, onToggle: () -> Unit, modifier: Mo
     Row(modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 6.dp).testTag("select-row"),
         verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onToggle() },
-            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = e.mustard))
+            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = e.text, checkmarkColor = e.bg))
         Cover(t.cover_id, (t.album?.id ?: t.id).toString(), Modifier.size(44.dp), size = 120, corner = 6.dp, color = t.color)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

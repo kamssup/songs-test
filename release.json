@@ -1,9 +1,9 @@
 {
-  "version": "1.7.10",
+  "version": "1.7.11",
   "date": "2026-12-22",
   "whats_new": [
-    "The mini player takes on the colour of the song's cover, and has a Devices button to pick where music plays.",
-    "Song lists have named Sort, Find and Select buttons; Sort shows the order you picked.",
-    "Playlists that download by themselves show a small download mark in Your Library."
+    "A calmer look in two colours: dark graphite and one amber accent. Pages and the player still take their colour from the song's cover.",
+    "Dark only: the light theme and the accent picker are gone.",
+    "On phones the website's screens follow the app: each tab's own top bar, Your Library as a list, Downloads, and the \"← title\" bar on playlists."
   ]
 }

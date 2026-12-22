@@ -194,9 +194,9 @@ private fun PlaylistsTab(grid: Boolean) {
     }
     val entries = buildList {
         if (filter == "all") {
-            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }, autoKey = "liked") { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp) })
-            add(LibEntry("all", "All songs", "Every song on Songs", { app.go("songs") }) { IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 8.dp) })
-            add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF3D8BFF)), it, corner = 8.dp) })
+            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }, autoKey = "liked") { IconTile(Icons.Rounded.Favorite, modifier = it, corner = 8.dp) })
+            add(LibEntry("all", "All songs", "Every song on Songs", { app.go("songs") }) { IconTile(Icons.Rounded.LibraryMusic, modifier = it, corner = 8.dp) })
+            add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, modifier = it, corner = 8.dp) })
         }
         for (p in shown) add(LibEntry("p${p.id}", p.name,
             listOfNotNull(if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
@@ -217,7 +217,7 @@ private fun PlaylistsTab(grid: Boolean) {
                     androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = e.panel) {
                         for ((k, label) in listOf("recent" to "Recents", "name" to "Alphabetical", "creator" to "Creator"))
                             androidx.compose.material3.DropdownMenuItem({ Text(label, color = e.text) }, { sort = k; open = false },
-                                trailingIcon = { if (sort == k) Icon(Icons.Rounded.Check, null, tint = e.mustard) })
+                                trailingIcon = { if (sort == k) Icon(Icons.Rounded.Check, null, tint = e.text) })
                     }
                 }
             }
@@ -552,7 +552,7 @@ fun CollectionHeader(
                 }
             }, modifier = Modifier.testTag("auto-download")) {
                 Icon(if (autoOn) Icons.Rounded.DownloadForOffline else Icons.Rounded.Download, if (autoOn) "Turn off auto-download" else "Download and keep in sync",
-                    tint = if (autoOn) e.accent else e.muted, modifier = Modifier.size(26.dp))
+                    tint = if (autoOn) e.text else e.muted, modifier = Modifier.size(26.dp))
             } else if (tracks.isNotEmpty()) IconButton(onClick = {
                 if (allSaved) askFirst("Remove downloads of $title?", "${if (tracks.size == 1) "The downloaded song" else "The ${tracks.size} downloaded songs"} of $title will be removed from this phone and won't play offline. $title itself is not changed.", "Remove downloads") {
                     app.graph.downloads.remove(tracks.map { it.id })
@@ -560,7 +560,7 @@ fun CollectionHeader(
                 } else app.graph.downloads.download(tracks)
             }) {
                 Icon(if (allSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download, if (allSaved) "Remove downloads" else "Download all",
-                    tint = if (allSaved) e.accent else e.muted, modifier = Modifier.size(26.dp))
+                    tint = if (allSaved) e.text else e.muted, modifier = Modifier.size(26.dp))
             }
             if (menu.isNotEmpty()) Box {
                 var open by remember { mutableStateOf(false) }
@@ -601,9 +601,9 @@ fun CollectionHeader(
 fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit,
                modifier: Modifier = Modifier, description: String = label) {
     val e = LocalEcho.current
-    val fg = if (active) e.mustard else e.text
+    val fg = e.text
     Row(
-        modifier.clip(CircleShape).background(if (active) e.mustard.copy(alpha = 0.16f) else e.elev).clickable(onClick = onClick)
+        modifier.clip(CircleShape).background(if (active) e.text.copy(alpha = 0.2f) else e.elev).clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description; role = androidx.compose.ui.semantics.Role.Button }
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -629,8 +629,8 @@ fun SortButton(key: String, defaultLabel: String, options: List<Pair<String, Str
         DropdownMenu(open, onDismissRequest = { open = false }, containerColor = e.panel) {
             Text("Sort by", color = e.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             for ((k, label) in opts) DropdownMenuItem(
-                text = { Text(label, color = if (k == key) e.mustard else e.text) },
-                trailingIcon = { if (k == key) Icon(Icons.Rounded.Check, null, tint = e.mustard) },
+                text = { Text(label, color = e.text, fontWeight = if (k == key) FontWeight.Bold else null) },
+                trailingIcon = { if (k == key) Icon(Icons.Rounded.Check, null, tint = e.text) },
                 onClick = { open = false; onChange(k) },
             )
         }
@@ -692,8 +692,8 @@ fun SortRow(key: String, defaultLabel: String, onChange: (String) -> Unit, modif
             }
             DropdownMenu(open, onDismissRequest = { open = false }, containerColor = e.panel) {
                 for ((k, label) in options) DropdownMenuItem(
-                    text = { Text(label, color = if (k == key) e.mustard else e.text) },
-                    trailingIcon = { if (k == key) Icon(Icons.Rounded.Check, null, tint = e.mustard) },
+                    text = { Text(label, color = e.text, fontWeight = if (k == key) FontWeight.Bold else null) },
+                    trailingIcon = { if (k == key) Icon(Icons.Rounded.Check, null, tint = e.text) },
                     onClick = { open = false; onChange(k) },
                 )
             }
@@ -734,7 +734,7 @@ private fun OrderEditor(app: AppUi, playlistId: Long, tracks: List<Track>, onDon
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Drag songs by the handle to change the order", style = MaterialTheme.typography.bodySmall, color = e.muted, modifier = Modifier.weight(1f))
-            TextButton(onClick = onDone, modifier = Modifier.testTag("order-done")) { Text("Done", color = e.mustard, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onDone, modifier = Modifier.testTag("order-done")) { Text("Done", color = e.text, fontWeight = FontWeight.Bold) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             itemsIndexed(list, key = { _, t -> t.entry_id!! }) { _, t ->
@@ -1001,10 +1001,10 @@ fun LikedScreen() {
         val shown = remember(tracks, tools.sort, tools.query) { tools.apply(tracks) }
         val ctx = PlayContext("likes", "liked", "Liked Songs")
         val coverIds = remember(tracks) { mosaicOf(tracks) }
-        CollectionPage("Liked Songs", coverId = coverIds.firstOrNull(), tint = e.mustard) {
+        CollectionPage("Liked Songs", coverId = coverIds.firstOrNull(), tint = e.elev2) {
             item {
                 CollectionHeader("Liked Songs", summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
-                    { m -> LikedCover(coverIds, m) }, kicker = "Playlist", tint = e.mustard, coverId = coverIds.firstOrNull(),
+                    { m -> LikedCover(coverIds, m) }, kicker = "Playlist", tint = e.elev2, coverId = coverIds.firstOrNull(),
                     autoKey = "liked", tools = tools, defaultSortLabel = "Recently added", findHint = "Find in Liked Songs")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, _ -> "l${t.id}" }, extra = listOf("Unlike" to { chosen: List<Track> ->
                     askFirst("Unlike ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be removed from Liked Songs.", "Unlike") {
@@ -1026,7 +1026,7 @@ fun LikedScreen() {
 @Composable
 private fun LikedCover(ids: List<Long>, modifier: Modifier) {
     val e = LocalEcho.current
-    if (ids.isEmpty()) { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), modifier, corner = 12.dp); return }
+    if (ids.isEmpty()) { IconTile(Icons.Rounded.Favorite, modifier = modifier, corner = 12.dp); return }
     Box(modifier) {
         MosaicCover(ids, "liked", Modifier.fillMaxSize(), corner = 12.dp, label = "Liked Songs")
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).clip(CircleShape).background(Color(0x8C000000)),
@@ -1069,12 +1069,12 @@ fun AllSongsScreen() {
     val ctx = PlayContext("library", "all", "All songs")
     var confirmDownload by remember { mutableStateOf(false) }
     val coverIds = remember(paged.items.size > 0) { mosaicOf(paged.items.take(40)) }
-    CollectionPage("All songs", coverId = coverIds.firstOrNull(), tint = e.accent, state = state) {
+    CollectionPage("All songs", coverId = coverIds.firstOrNull(), tint = e.elev2, state = state) {
         item {
             CollectionHeader("All songs", if (paged.total >= 0) Fmt.count(paged.total, "song") else "Every song in the library", paged.items,
                 { if (plain) app.sync?.playContext(ctx, 0) else app.sync?.playTracks(paged.items, 0) },
                 { if (plain) app.sync?.shuffleContext(ctx) else app.sync?.playTracks(paged.items.shuffled(), 0) },
-                { m -> MosaicCover(coverIds, "all", m, corner = 12.dp, label = "All songs") }, kicker = "Library", tint = e.accent, coverId = coverIds.firstOrNull(),
+                { m -> MosaicCover(coverIds, "all", m, corner = 12.dp, label = "All songs") }, kicker = "Library", tint = e.elev2, coverId = coverIds.firstOrNull(),
                 tools = tools, canPlay = paged.items.isNotEmpty() || tools.query.isNotEmpty(), findHint = "Find in all songs",
                 sortOptions = listOf("default" to "Title", "reverse" to "Title, Z to A", "artist" to "Artist", "album" to "Album", "added" to "Recently added", "duration" to "Length"),
                 onDownload = { confirmDownload = true })
@@ -1127,7 +1127,7 @@ fun GenreScreen(name: String) {
             item {
                 CollectionHeader(title, summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
                     { m -> if (tracks.size >= 4) MosaicCover(mosaicOf(tracks), "genre$name", m, corner = 12.dp, label = title)
-                        else IconTile(Icons.Rounded.LibraryMusic, listOf(color, lerp(color, Color.Black, 0.4f)), m, corner = 12.dp) },
+                        else IconTile(Icons.Rounded.LibraryMusic, modifier = m, corner = 12.dp) },
                     kicker = "Genre", tint = color, tools = tools, defaultSortLabel = "Popular", findHint = "Find in $title")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, i -> "${t.id}-$i" })
                 NoMatch(tools, shown)

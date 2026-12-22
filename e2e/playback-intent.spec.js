@@ -28,9 +28,9 @@ test.describe('pause while a downloaded song is still being read', () => {
 
   async function downloadedAlbum(page) {
     await page.goto('/library?tab=albums');
-    const card = page.getByTestId('media-card').first();
-    await expect(card).toBeVisible();
-    await card.locator('a.t').click();
+    const link = page.locator('[data-testid=media-card] a.t, [data-testid=media-row] a.media-row-link').first();   // cards, or rows on phones
+    await expect(link).toBeVisible();
+    await link.click();
     await page.getByTestId('download-collection').click();
     await expect(page.getByTestId('download-collection')).toContainText('Downloaded', { timeout: 20000 });
     await page.goto('/downloads');
