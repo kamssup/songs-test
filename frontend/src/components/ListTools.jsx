@@ -32,8 +32,8 @@ export const defaultSortOptions = (label) => [
 ];
 
 /**
- * One row of actions on every song-list page, like the app: download, sort, find, select and ⋮ on the left;
- * the shuffle switch and the round Play button on the right. Play starts at a random song while shuffle is on.
+ * The actions on every song-list page, like the app: download and ⋮ on the left, the shuffle switch and the round
+ * Play button on the right; under them, named Sort, Find and Select buttons. Play starts at a random song while shuffle is on.
  *  download: the page's DownloadButton (or null)   menu: items for the ⋮ menu   sortOptions: [[key, label]]
  */
 export function ListActions({ onPlay, playing, onShuffle, download, tools, sortOptions, defaultSortLabel = 'Custom order', menu = [], canPlay = true, shuffleId = 'shuffle-all' }) {
@@ -41,30 +41,35 @@ export function ListActions({ onPlay, playing, onShuffle, download, tools, sortO
   const sortMenu = (e) => openMenu(e, opts.map(([k, label]) => ({ label, icon: k === tools.sort ? 'check' : undefined, onClick: () => tools.setSort(k) })), { anchor: true, title: 'Sort by' });
   const shuf = useStore(playerStore, (x) => shuffleMode(x.state) !== 'off');
   const play = playing ? togglePlay : (shuf && onShuffle ? onShuffle : onPlay);
+  const sortLabel = (opts.find((o) => o[0] === tools?.sort) || opts[0])[1];
+  const sorted = tools && !tools.plain && !tools.q && tools.sort !== 'default';
   return (
-    <div className="list-acts" role="toolbar" aria-label="Actions for this list">
-      {download}
+    <>
+      <div className="list-acts" role="toolbar" aria-label="Actions for this list">
+        {download}
+        {menu.length > 0 && <button className="icon-btn" aria-label="More options" aria-haspopup="menu" data-testid="playlist-menu" onClick={(e) => openMenu(e, menu, { anchor: true })}><Icon name="more" /></button>}
+        <span className="la-gap" />
+        {canPlay && onShuffle && (
+          <button className={`shuf-switch ${shuf ? 'on' : ''}`} onClick={cycleShuffle} aria-pressed={shuf} aria-label="Shuffle" title={shuf ? 'Shuffle on' : 'Shuffle off'} data-testid={shuffleId}>
+            <Icon name="shuffle" size={22} />
+          </button>
+        )}
+        {canPlay && (
+          <button className="list-play" onClick={play} aria-label={playing ? 'Pause' : shuf && onShuffle ? 'Play in shuffle' : 'Play'} data-testid="play-all">
+            <Icon name={playing ? 'pause' : 'play'} size={26} />
+          </button>
+        )}
+      </div>
       {tools && canPlay && (
-        <>
-          <button className={`icon-btn ${tools.plain || tools.q ? '' : 'on'}`} onClick={sortMenu} aria-haspopup="menu" data-testid="list-sort"
-            aria-label={`Sort: ${(opts.find((o) => o[0] === tools.sort) || opts[0])[1]}`} title="Sort"><Icon name="sort" size={20} /></button>
-          <button className={`icon-btn ${tools.finding ? 'on' : ''}`} onClick={tools.toggleFind} aria-pressed={tools.finding} aria-label="Find in this list" title="Find" data-testid="list-find-btn"><Icon name="search" size={20} /></button>
-          <button className={`icon-btn ${tools.selecting ? 'on' : ''}`} onClick={tools.toggleSelect} aria-pressed={tools.selecting} aria-label="Select songs" title="Select" data-testid="playlist-select"><Icon name="check" size={20} /></button>
-        </>
+        // named buttons under the actions, like the app: Sort shows the order once another is picked
+        <div className="list-pills" role="toolbar" aria-label="List tools">
+          <button className={`tool-pill ${sorted ? 'on' : ''}`} onClick={sortMenu} aria-haspopup="menu" data-testid="list-sort"
+            aria-label={`Sort: ${sortLabel}`}><Icon name="sort" size={16} /><span>{sorted ? sortLabel : 'Sort'}</span></button>
+          <button className={`tool-pill ${tools.finding ? 'on' : ''}`} onClick={tools.toggleFind} aria-pressed={tools.finding} aria-label="Find in this list" data-testid="list-find-btn"><Icon name="search" size={16} /><span>Find</span></button>
+          <button className={`tool-pill ${tools.selecting ? 'on' : ''}`} onClick={tools.toggleSelect} aria-pressed={tools.selecting} aria-label="Select songs" data-testid="playlist-select"><Icon name="check" size={16} /><span>Select</span></button>
+        </div>
       )}
-      {menu.length > 0 && <button className="icon-btn" aria-label="More options" aria-haspopup="menu" data-testid="playlist-menu" onClick={(e) => openMenu(e, menu, { anchor: true })}><Icon name="more" /></button>}
-      <span className="la-gap" />
-      {canPlay && onShuffle && (
-        <button className={`shuf-switch ${shuf ? 'on' : ''}`} onClick={cycleShuffle} aria-pressed={shuf} aria-label="Shuffle" title={shuf ? 'Shuffle on' : 'Shuffle off'} data-testid={shuffleId}>
-          <Icon name="shuffle" size={22} />
-        </button>
-      )}
-      {canPlay && (
-        <button className="list-play" onClick={play} aria-label={playing ? 'Pause' : shuf && onShuffle ? 'Play in shuffle' : 'Play'} data-testid="play-all">
-          <Icon name={playing ? 'pause' : 'play'} size={26} />
-        </button>
-      )}
-    </div>
+    </>
   );
 }
 

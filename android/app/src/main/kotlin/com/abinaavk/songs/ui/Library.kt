@@ -1,5 +1,8 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
@@ -101,7 +104,7 @@ import kotlinx.coroutines.launch
 private val LIB_TABS = listOf("playlists" to "Playlists", "albums" to "Albums", "artists" to "Artists", "songs" to "Songs")
 
 /** One thing on a Library tab, drawn as a row (list view) or a tile (grid view). */
-private class LibEntry(val key: String, val title: String, val sub: String, val open: () -> Unit, val art: @Composable (Modifier) -> Unit)
+private class LibEntry(val key: String, val title: String, val sub: String, val open: () -> Unit, val autoKey: String? = null, val art: @Composable (Modifier) -> Unit)
 
 /** A small saved choice for this phone, like the Library's view or sort. */
 @Composable
@@ -115,6 +118,7 @@ private fun rememberUiPref(key: String, default: String): androidx.compose.runti
 
 @Composable
 private fun LibEntries(list: List<LibEntry>, grid: Boolean, header: (@Composable () -> Unit)? = null) {
+    val autoSet by LocalApp.current.graph.downloads.auto.collectAsState()
     if (grid) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp), Modifier.fillMaxSize().testTag("lib-grid"),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -123,7 +127,7 @@ private fun LibEntries(list: List<LibEntry>, grid: Boolean, header: (@Composable
         items(list.size, key = { list[it].key }) { i -> val x = list[i]; SquareCard(x.title, x.sub, x.open, Modifier.fillMaxWidth()) { m -> x.art(m) } }
     } else LazyColumn(Modifier.fillMaxSize().testTag("lib-list"), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (header != null) item { header() }
-        items(list, key = { it.key }) { x -> ListRow(x.title, x.sub, onClick = x.open) { m -> x.art(m) } }
+        items(list, key = { it.key }) { x -> ListRow(x.title, x.sub, onClick = x.open, downloaded = x.autoKey != null && x.autoKey in autoSet) { m -> x.art(m) } }
     }
 }
 
@@ -190,13 +194,13 @@ private fun PlaylistsTab(grid: Boolean) {
     }
     val entries = buildList {
         if (filter == "all") {
-            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }) { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp) })
+            add(LibEntry("liked", "Liked Songs", "Playlist", { app.go("liked") }, autoKey = "liked") { IconTile(Icons.Rounded.Favorite, listOf(e.mustard, e.accent), it, corner = 8.dp) })
             add(LibEntry("all", "All songs", "Every song on Songs", { app.go("songs") }) { IconTile(Icons.Rounded.LibraryMusic, listOf(Color(0xFFFF9F1C), e.accent), it, corner = 8.dp) })
             add(LibEntry("downloads", "Downloaded", Fmt.count(downloaded, "song") + " on this phone", { app.go("downloads") }) { IconTile(Icons.Rounded.DownloadDone, listOf(e.teal, Color(0xFF3D8BFF)), it, corner = 8.dp) })
         }
         for (p in shown) add(LibEntry("p${p.id}", p.name,
             listOfNotNull(if (p.is_smart) "Smart playlist" else if (p.collaborative) "Collaborative" else "Playlist", p.owner_name?.takeIf { !p.mine }, Fmt.count(p.track_count, "song")).joinToString(" • "),
-            { app.go("playlist/${p.id}") }) { Cover(p.cover_id, "pl${p.id}", it, size = 300, corner = 8.dp, label = p.name) })
+            { app.go("playlist/${p.id}") }, autoKey = "playlist:${p.id}") { Cover(p.cover_id, "pl${p.id}", it, size = 300, corner = 8.dp, label = p.name) })
     }
     val header: @Composable () -> Unit = {
         Column {
@@ -530,7 +534,7 @@ fun CollectionHeader(
             Text(listOfNotNull(kicker, subtitle.ifBlank { null }).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = e.muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        // One row of actions on every page: download, sort, find, select and ⋮ on the left; shuffle and play on the right.
+        // Download and ⋮ on the left, shuffle and play on the right; under them, named buttons for sort, find and select.
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onDownload != null) IconButton(onClick = onDownload, modifier = Modifier.testTag("download-all")) {
                 Icon(Icons.Rounded.Download, "Download all", tint = e.muted, modifier = Modifier.size(26.dp))
@@ -558,15 +562,6 @@ fun CollectionHeader(
                 Icon(if (allSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download, if (allSaved) "Remove downloads" else "Download all",
                     tint = if (allSaved) e.accent else e.muted, modifier = Modifier.size(26.dp))
             }
-            if (tools != null && canPlay) {
-                SortButton(tools.sort, defaultSortLabel, sortOptions) { tools.sort = it }
-                IconButton(onClick = { if (tools.finding) tools.endFind() else { tools.endSelect(); tools.finding = true } }, modifier = Modifier.testTag("find")) {
-                    Icon(Icons.Rounded.Search, "Find in this list", tint = if (tools.finding) e.mustard else e.muted, modifier = Modifier.size(24.dp))
-                }
-                IconButton(onClick = { if (tools.selecting) tools.endSelect() else { tools.endFind(); tools.selecting = true } }, modifier = Modifier.testTag("select")) {
-                    Icon(Icons.Rounded.Checklist, "Select songs", tint = if (tools.selecting) e.mustard else e.muted, modifier = Modifier.size(24.dp))
-                }
-            }
             if (menu.isNotEmpty()) Box {
                 var open by remember { mutableStateOf(false) }
                 IconButton(onClick = { open = true }, modifier = Modifier.testTag("page-menu")) { Icon(Icons.Rounded.MoreVert, "More", tint = e.muted) }
@@ -587,7 +582,35 @@ fun CollectionHeader(
                 PlayButton({ if (shuffleOn) onShuffle() else onPlay() }, size = 52.dp, description = if (shuffleOn) "Play in shuffle" else "Play")
             }
         }
+        if (tools != null && canPlay) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SortButton(tools.sort, defaultSortLabel, sortOptions) { tools.sort = it }
+            ActionPill(Icons.Rounded.Search, "Find", tools.finding, { if (tools.finding) tools.endFind() else { tools.endSelect(); tools.finding = true } },
+                Modifier.testTag("find"), description = "Find in this list")
+            ActionPill(Icons.Rounded.Checklist, "Select", tools.selecting, { if (tools.selecting) tools.endSelect() else { tools.endFind(); tools.selecting = true } },
+                Modifier.testTag("select"), description = "Select songs")
+        }
         if (tools?.finding == true) FindField(tools.find, { tools.find = it }, findHint, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("list-find"))
+    }
+}
+
+/** A named button in a page's row of list tools (Sort, Find, Select); tinted while it's on. */
+@Composable
+fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit,
+               modifier: Modifier = Modifier, description: String = label) {
+    val e = LocalEcho.current
+    val fg = if (active) e.mustard else e.text
+    Row(
+        modifier.clip(CircleShape).background(if (active) e.mustard.copy(alpha = 0.16f) else e.elev).clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description; role = androidx.compose.ui.semantics.Role.Button }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -598,10 +621,11 @@ fun SortButton(key: String, defaultLabel: String, options: List<Pair<String, Str
     var open by remember { mutableStateOf(false) }
     val opts = options ?: listOf("default" to defaultLabel, "reverse" to "$defaultLabel, reversed", "title" to "Title", "artist" to "Artist", "album" to "Album", "duration" to "Length")
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag("sort")) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, "Sort: " + (opts.firstOrNull { it.first == key }?.second ?: defaultLabel),
-                tint = if (key == opts.first().first) e.muted else e.mustard, modifier = Modifier.size(24.dp))
-        }
+        val current = opts.firstOrNull { it.first == key }?.second ?: defaultLabel
+        val sorted = key != opts.first().first
+        // "Sort" in the list's own order; the order's name once another is picked, so the page says how it's sorted
+        ActionPill(Icons.AutoMirrored.Rounded.Sort, if (sorted) current else "Sort", sorted, { open = true },
+            Modifier.testTag("sort"), description = "Sort: $current")
         DropdownMenu(open, onDismissRequest = { open = false }, containerColor = e.panel) {
             Text("Sort by", color = e.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             for ((k, label) in opts) DropdownMenuItem(

@@ -1,5 +1,6 @@
 package com.abinaavk.songs.ui
 
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.shadow
 
@@ -447,6 +448,7 @@ fun ListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     titleColor: Color? = null,
+    downloaded: Boolean = false,
     cover: @Composable (Modifier) -> Unit,
 ) {
     val e = LocalEcho.current
@@ -459,8 +461,14 @@ fun ListRow(
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 16.sp), color = titleColor ?: e.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            if (!subtitle.isNullOrBlank()) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                // a playlist that downloads its songs by themselves: a small mark before its line, as Spotify shows
+                if (downloaded) {
+                    Icon(Icons.Rounded.DownloadForOffline, "Downloaded", tint = e.accent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = e.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

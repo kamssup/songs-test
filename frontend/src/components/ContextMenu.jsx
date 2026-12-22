@@ -25,7 +25,7 @@ export function openMenu(e, items, opts = {}) {
     const r = e.currentTarget.getBoundingClientRect();
     x = opts.alignRight ? r.right - 220 : r.left; y = r.bottom;
   }
-  uiStore.set({ menu: { x, y, items, song: items.song || null, title: items.song ? null : (opts.title || null), returnFocus: document.activeElement } });
+  uiStore.set({ menu: { x, y, items, song: items.song || null, profile: opts.profile || null, title: items.song || opts.profile ? null : (opts.title || null), returnFocus: document.activeElement } });
 }
 
 /** Opens a menu at a point, for a menu that follows another one (the first one's event is gone by then). */
@@ -160,6 +160,14 @@ export default function ContextMenu() {
       {it.icon && <Icon name={it.icon} size={18} />}<span>{it.label}</span>
     </button>
   ));
+  // the account menu starts with the person: picture, name and "View profile" (the "Account" row of before)
+  const profile = menu.profile ? (
+    <button role="menuitem" className="menu-profile" aria-label={`Account: ${menu.profile.name}, view profile`} data-testid="menu-profile"
+      onClick={() => { closeMenu(); menu.profile.onClick(); }}>
+      {menu.profile.node}
+      <span className="menu-profile-text"><b className="ell">{menu.profile.name}</b><small className="muted">{menu.profile.sub}</small></span>
+    </button>
+  ) : null;
   const song = menu.song ? (
     <div className="menu-song" data-testid="menu-song">
       <Cover id={menu.song.cover_id} color={menu.song.color} size={96} className="menu-song-cover" label={menu.song.title} />
@@ -173,7 +181,7 @@ export default function ContextMenu() {
         <div className="menu sheet" role="menu" aria-label={menu.title || (menu.song && menu.song.title) || 'Options'} ref={ref} data-testid="context-menu">
           <div className="menu-grab" aria-hidden="true" />
           {menu.title && <div className="menu-title ell">{menu.title}</div>}
-          {song}
+          {profile}{song}
           {items}
         </div>
       </>
@@ -181,7 +189,7 @@ export default function ContextMenu() {
   }
   return (
     <div className="menu" role="menu" aria-label={menu.title || (menu.song && menu.song.title) || undefined} ref={ref} style={{ left: pos.left, top: pos.top }} data-testid="context-menu">
-      {song}
+      {profile}{song}
       {items}
     </div>
   );
