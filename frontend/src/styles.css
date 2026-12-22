@@ -1141,3 +1141,39 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .cover.icon-tile .icon.heart-on, .cover.icon-tile .icon { color: var(--text); }
 /* "continue on this device": a quiet graphite bar, not a bright one */
 .connect-banner { background: var(--elev2); color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); border: 1px solid var(--line-strong); }
+
+/* ---------- the full player on phones, laid out like the app's ---------- */
+.np-extra-gap { display: none; }
+.player .range::-webkit-slider-runnable-track, .np .range::-webkit-slider-runnable-track { background: linear-gradient(90deg, #fff var(--p), var(--track, var(--elev2)) var(--p)); }
+.player .range::-moz-range-track, .np .range::-moz-range-track { background: linear-gradient(90deg, #fff var(--p), var(--track, var(--elev2)) var(--p)); }
+.player .range::-webkit-slider-thumb, .np .range::-webkit-slider-thumb { border-color: #fff; background: #fff; }
+@media (max-width: 759px) {
+  .np-from small { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .72); }
+  .np-from b { font-family: var(--font); font-size: 15px; }
+  .np-art h1 { font-size: 24px; font-weight: 800; }
+  .np-art .art-sub { font-size: 16px; }
+  /* times under the waveform, at its two ends */
+  .np .pl-seek { flex-wrap: wrap; row-gap: 2px; }
+  .np .pl-seek .seek-box { order: -1; flex-basis: 100%; }
+  .np .pl-seek .time { width: auto; font-size: 12px; }
+  .np .pl-seek .time:last-child { margin-left: auto; }
+  .np-ctl .pl-ctl { justify-content: space-between; }
+  .np-ctl .pl-play { width: 68px !important; height: 68px !important; }
+  /* Devices on the left, the other actions on the right, icons only */
+  .np-extra { justify-content: flex-start; gap: 0; }
+  .np-extra-gap { display: block; flex: 1; }
+  .np .np-act-label { display: none; }
+  .np-extra .icon-btn { width: 44px; height: 44px; border-radius: 50%; }
+  /* lyrics in a card of the song's colour, as in the app */
+  .np-lyr { margin-top: 18px; padding: 16px; border-radius: 12px; background: color-mix(in oklab, var(--npc, #3a3a40) 58%, #0b0b0c); }
+  .np-lyr-h { font-size: 16px; margin: 0 0 8px; }
+}
+@media (max-width: 759px) {
+  /* controls right under the title, then the lyrics card (no stretched gap), like the app */
+  .np-stage { min-height: 0 !important; }
+  .np-body { flex: none !important; }
+  .np-ctl { margin-top: 14px; }
+  .np-ctl .pl-ctl { gap: 0 !important; }
+  .np-ctl .pl-ctl .icon-btn { width: 44px; min-width: 44px; }
+  .np .icon-btn.shuf:not(.on) { border: 2px solid rgba(255, 255, 255, .45); border-radius: 50%; color: #fff; }
+}

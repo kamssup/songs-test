@@ -43,10 +43,12 @@ test.describe('playback', () => {
     await expect(rep).toHaveAttribute('aria-pressed', 'true');
     await rep.click(); await rep.click();
     await expect(rep).toHaveAttribute('aria-pressed', 'false');
-    // volume
-    const vol = c.getByTestId('volume');
-    await vol.fill('20');
-    await expect.poll(async () => (await audioState(page)).vol).toBeCloseTo(0.2, 1);
+    // volume (wide screens; the phone player has no slider, like the app: the phone's own buttons set it)
+    if (!isPhone(testInfo)) {
+      const vol = c.getByTestId('volume');
+      await vol.fill('20');
+      await expect.poll(async () => (await audioState(page)).vol).toBeCloseTo(0.2, 1);
+    } else await expect(c.getByTestId('volume')).toHaveCount(0);
     void title1;
   });
 

@@ -101,14 +101,15 @@ export function Transport({ big, skip = true }) {
     <div className="pl-ctl">
       <button className={`icon-btn shuf ${shuffleMode(s) !== 'off' ? 'on' : ''}`} aria-label="Shuffle" title={SHUFFLE_LABEL[shuffleMode(s)]}
         aria-pressed={shuffleMode(s) !== 'off'} onClick={cycleShuffle} data-testid="shuffle"><Icon name="shuffle" /></button>
-      <button className="icon-btn" aria-label="Previous track" onClick={prev} disabled={!s?.track || !ctl} data-testid="prev"><Icon name="prev" /></button>
+      {/* the app's order: shuffle, back 10, previous, play, next, forward 10, repeat */}
       {skip && <button className="icon-btn skip10" aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => seekBy(-10000)} disabled={!s?.track || !ctl} data-testid="back10"><Icon name="back10" size={big ? 26 : 20} /></button>}
+      <button className="icon-btn" aria-label="Previous track" onClick={prev} disabled={!s?.track || !ctl} data-testid="prev"><Icon name="prev" /></button>
       <button className="pl-play" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay} disabled={!s?.track} data-testid="play-pause" style={big ? { width: 56, height: 56 } : undefined}>
         <Icon name={playing ? 'pause' : 'play'} size={big ? 26 : 18} />
         {buffering && playing && <span className="sr-only">Buffering</span>}
       </button>
-      {skip && <button className="icon-btn skip10" aria-label="Forward 10 seconds" title="Forward 10 seconds" onClick={() => seekBy(10000)} disabled={!s?.track || !ctl} data-testid="fwd10"><Icon name="fwd10" size={big ? 26 : 20} /></button>}
       <button className="icon-btn" aria-label="Next track" onClick={next} disabled={!s?.track || !ctl} data-testid="next"><Icon name="next" /></button>
+      {skip && <button className="icon-btn skip10" aria-label="Forward 10 seconds" title="Forward 10 seconds" onClick={() => seekBy(10000)} disabled={!s?.track || !ctl} data-testid="fwd10"><Icon name="fwd10" size={big ? 26 : 20} /></button>}
       <button className={`icon-btn ${repeat !== 'off' ? 'on' : ''}`} aria-label={`Repeat: ${repeat}${off}`} aria-pressed={repeat !== 'off'} onClick={cycleRepeat} disabled={jam.active} data-testid="repeat"><Icon name={repeat === 'one' ? 'repeat1' : 'repeat'} /></button>
     </div>
   );
