@@ -29,6 +29,8 @@ MOODS = [
      ["dance", "party", "disco", "pop", "kuthu", "edm", "house", "bhangra"]),
     ("love", "Love Songs", "Romantic songs for slow evenings.",
      ["romance", "romantic", "love", "melody", "ballad"]),
+    ("devotional", "Devotional", "Bhakti, spiritual and devotional songs for a calm start.",
+     ["devotional", "spiritual", "bhakti", "gospel"]),
 ]
 
 DECADES = {1960: "60s Gold", 1970: "70s Classics", 1980: "80s Hits", 1990: "90s Rewind", 2000: "2000s Throwback",

@@ -146,16 +146,26 @@ describe('audio engine', () => {
     expect(eng.probe).toHaveBeenCalledTimes(1);
   });
 
-  it('network errors retry, then give up', async () => {
+  it('a weak connection never skips the song: it keeps retrying and says so', async () => {
     vi.useFakeTimers();
     const { eng, h } = setup();
+    const status = [];
+    eng.h.onStatus = (st) => status.push(!!st.weak);
     await eng.load(T(1));
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       eng.el.error = { code: 2 };
       eng.el.emit('error');
       await vi.runAllTimersAsync();
     }
-    expect(h.unplayable).toEqual([{ id: 1, why: 'network' }]);
+    expect(h.unplayable).toEqual([]);
+    expect(eng.track.id).toBe(1);
+    expect(status).toContain(true);
+    // other errors still give up after a few tries
+    eng.probe = vi.fn(async () => 'format');
+    eng.el.error = { code: 4 };
+    eng.el.emit('error');
+    await vi.runAllTimersAsync();
+    expect(h.unplayable).toEqual([{ id: 1, why: 'format' }]);
   });
 
   it('unlock plays silence muted on both elements inside a tap and leaves them empty', async () => {

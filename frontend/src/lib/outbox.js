@@ -21,7 +21,7 @@ export const pendingCount = () => read().length;
 /** Sends a change, or keeps it to send later when there's no connection. Resolves with the server's answer, or
  *  `{ queued: true }` when it was kept. Other errors (not allowed, not found) still throw. */
 export async function sendOrQueue(method, path, body) {
-  if (read().length) { enqueue(method, path, body); flushSoon(); return { queued: true }; }   // keep the order
+  if (read().length && queueable(method, path)) { enqueue(method, path, body); flushSoon(); return { queued: true }; }   // keep the order
   try {
     return await api(path, { method, body });
   } catch (e) {
