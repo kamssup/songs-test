@@ -251,7 +251,7 @@ export default function Settings() {
 
       <Section id="playback" title="Playback">
         <div className="set-row">
-          <label htmlFor="set-xfade" className="set-label"><span>Crossfade</span><span className="hint muted">Blend the end of a track into the next</span></label>
+          <label htmlFor="set-xfade" className="set-label"><span>Fade between songs</span><span className="hint muted">Each song fades out at the end and the next fades in; songs never overlap</span></label>
           <div className="row" style={{ gap: 10 }}>
             <input id="set-xfade" type="range" min="0" max="12" step="1" value={s.crossfade} className="range"
               aria-valuetext={s.crossfade ? `${s.crossfade} seconds` : 'Off'} onChange={(e) => set({ crossfade: Number(e.target.value) })} data-testid="settings-crossfade" />

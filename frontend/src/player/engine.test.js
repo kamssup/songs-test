@@ -187,6 +187,20 @@ describe('probeSource', () => {
     expect(eng.el.currentTime).toBe(90);
   });
 
+  it('with the 12 s fade on, the next song does not start before this one ends; the end only gets quieter', async () => {
+    const { eng, h } = setup();
+    eng.settings.crossfade = 12;
+    eng.setVolume(1);
+    await playAt(eng, T(1), 196);   // 4 s left of a 200 s song
+    eng.other.attrs.src = 'next'; eng.nextTrack = T(2); eng.nextReady = true;
+    eng._tick();
+    expect(eng.track.id).toBe(1);
+    expect(h.advances).toEqual([]);
+    expect(eng.fading).toBeFalsy();
+    expect(eng.el.volume).toBeLessThan(0.5);
+    expect(eng.el.volume).toBeGreaterThan(0);
+  });
+
   it('muting during a crossfade silences both songs at once', async () => {
     const { eng } = setup();
     eng.setVolume(0.8);
