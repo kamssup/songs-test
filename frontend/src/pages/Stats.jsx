@@ -8,7 +8,7 @@ import { Async, Skeleton, Empty } from '../components/States';
 import TrackTable from '../components/TrackTable';
 import './pages.css';
 
-const RANGES = [['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['all', 'All time']];
+export const RANGES = [['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['all', 'All time']];
 const arr = (x) => (Array.isArray(x) ? x : x && Array.isArray(x.items) ? x.items : []);
 
 export function normTracks(list) {
@@ -117,14 +117,14 @@ function Donut({ genres }) {
   );
 }
 
-function StatsBody({ data, range }) {
+export function StatsBody({ data, range, empty = 'Play some music and your listening stats will appear here.', tracksTitle = 'Your top tracks' }) {
   const days = useMemo(() => arr(data.by_day), [data]);
   const genres = useMemo(() => normGenres(data.top_genres), [data]);
   const tracks = useMemo(() => normTracks(data.top_tracks), [data]);
   const artists = useMemo(() => normArtists(data.top_artists), [data]);
   const total = data.total_ms || 0;
   if (!total && !tracks.length && !days.length) {
-    return <Empty icon="chart" title="Nothing to show yet">Play some music and your listening stats will appear here.</Empty>;
+    return <Empty icon="chart" title="Nothing to show yet">{empty}</Empty>;
   }
   return (
     <>
@@ -165,12 +165,14 @@ function StatsBody({ data, range }) {
       {tracks.length > 0 && (
         <section aria-labelledby="st-tracks">
           <h2 className="h-sec" id="st-tracks">Top tracks</h2>
-          <TrackTable tracks={tracks} context={{ type: 'stats', id: range, title: 'Your top tracks' }} columns={['num', 'title', 'album', 'duration']} />
+          <TrackTable tracks={tracks} context={{ type: 'stats', id: range, title: tracksTitle }} columns={['num', 'title', 'album', 'duration']} />
         </section>
       )}
     </>
   );
 }
+
+export const statsSkeleton = <div role="status" aria-label="Loading stats"><Skeleton h={90} r={8} /><Skeleton h={220} r={8} style={{ marginTop: 16 }} /></div>;
 
 export default function Stats() {
   useDocTitle('Your stats');
@@ -180,7 +182,7 @@ export default function Stats() {
     <div className="page stats-page">
       <h1 className="h-page">Your listening stats</h1>
       <Tabs tabs={RANGES} value={range} onChange={setRange} label="Time range" />
-      <Async state={state} skeleton={<div role="status" aria-label="Loading stats"><Skeleton h={90} r={8} /><Skeleton h={220} r={8} style={{ marginTop: 16 }} /></div>}>
+      <Async state={state} skeleton={statsSkeleton}>
         {(data) => <StatsBody data={data} range={range} />}
       </Async>
     </div>

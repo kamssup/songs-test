@@ -75,6 +75,30 @@ test.describe('admin upload and moderation', () => {
     }
   });
 
+  test("Users shows every listener's plays, and each user's full stats", async ({ page, context, loginAs, freshUser }) => {
+    const H = { 'X-Request': 'GaiaSongs' };
+    for (const ms of [120000, 60000]) expect((await context.request.post('/api/history', { data: { track_id: 1, ms_played: ms, completed: true }, headers: H })).ok()).toBe(true);
+    await context.clearCookies();
+    await loginAs('admin@example.com');
+    await page.goto('/admin/users?range=week');
+    const row = page.getByTestId('users-table').locator('tr').filter({ hasText: freshUser.email });
+    await expect(row.locator('td.num').first()).toHaveText('2');
+    await expect(row.locator('td.num').nth(1)).toHaveText('3 min');
+    await page.getByRole('columnheader', { name: 'Listening' }).getByRole('button').click();
+    await expect(page.getByRole('columnheader', { name: 'Listening' })).toHaveAttribute('aria-sort', 'descending');
+    await axe(page);
+    await row.getByRole('link').click();
+    await expect(page).toHaveURL(/\/admin\/users\/\d+\?range=week$/);
+    await expect(page.getByTestId('admin-user-stats').getByRole('heading', { name: freshUser.name })).toBeVisible();
+    await expect(page.getByTestId('stats-total')).toHaveText('3 min');
+    await expect(page.getByRole('tab', { name: 'Week' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('admin-nav').locator('a[href="/admin/users"]')).toHaveClass(/active/);
+    await expect(page.locator('select[aria-label="Admin section"]')).toHaveValue('users');
+    await axe(page);
+    await page.getByTestId('admin-user-stats').getByRole('link', { name: 'Users' }).click();
+    await expect(page).toHaveURL(/\/admin\/users\?range=week$/);
+  });
+
   test('non-admins cannot reach admin', async ({ page, freshUser }) => {
     await page.goto('/admin/dashboard');
     await expect(page.getByText('Admins only')).toBeVisible();

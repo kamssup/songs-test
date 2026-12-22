@@ -65,13 +65,14 @@ def activity():
 
 
 # --------------------------------------------------------------------------- stats
-def _top_blocks(d, uid, since, until, vis, n_tracks=20, n_artists=10, n_genres=10):
-    """Aggregate play_history rows in [since, until) restricted to visible tracks."""
+def _top_blocks(d, uid, since, until, vis, n_tracks=20, n_artists=10, n_genres=10, viewer=None):
+    """Aggregate play_history rows in [since, until) restricted to visible tracks. `viewer` (default: uid) is whose likes
+    the track objects carry, so an admin looking at someone else's stats sees their own hearts."""
     args = (uid, since, until)
     base = f"FROM play_history p JOIN tracks t ON t.id=p.track_id WHERE p.user_id=? AND p.ts>=? AND p.ts<? AND {vis}"
     tot = d.one(f"SELECT COALESCE(SUM(p.ms_played),0) ms, COUNT(*) plays, COUNT(DISTINCT p.track_id) uniq {base}", args)
     top_rows = d.q(f"SELECT t.*, COUNT(*) pc, SUM(p.ms_played) pms {base} GROUP BY t.id ORDER BY pc DESC, pms DESC, t.id LIMIT ?", (*args, n_tracks))
-    outs = tracks_out(d, top_rows, uid)
+    outs = tracks_out(d, top_rows, uid if viewer is None else viewer)
     top_tracks = []
     for o, r in zip(outs, top_rows):
         o = dict(o)
@@ -88,22 +89,25 @@ def _top_blocks(d, uid, since, until, vis, n_tracks=20, n_artists=10, n_genres=1
     return tot, top_tracks, top_artists, top_genres
 
 
-@bp.get("/api/stats")
-@login_required
-def stats():
-    d, uid = db(), _uid()
-    rng = request.args.get("range", "month")
+def stats_payload(d, uid, rng, vis, viewer=None) -> dict:
+    """One user's listening stats for a range; shared by /api/stats and the admin's per-user view."""
     if rng not in RANGES and rng != "all":
         raise ApiError(422, "bad_value", "range must be week|month|year|all.")
     t = now()
     since = 0 if rng == "all" else t - RANGES[rng] * 86400
-    vis = visible_sql(is_admin())
-    tot, tt, ta, tg = _top_blocks(d, uid, since, t + 1, vis)
+    tot, tt, ta, tg = _top_blocks(d, uid, since, t + 1, vis, viewer=viewer)
     by_day = [{"day": r["day"], "ms": r["ms"] or 0, "plays": r["plays"]} for r in d.q(
         f"""SELECT date(p.ts,'unixepoch') day, SUM(p.ms_played) ms, COUNT(*) plays FROM play_history p JOIN tracks t ON t.id=p.track_id
             WHERE p.user_id=? AND p.ts>=? AND p.ts<? AND {vis} GROUP BY day ORDER BY day""", (uid, since, t + 1))]
-    return jsonify(range=rng, total_ms=tot["ms"], plays=tot["plays"], unique_tracks=tot["uniq"],
-                   top_tracks=tt, top_artists=ta, top_genres=tg, by_day=by_day)
+    return dict(range=rng, total_ms=tot["ms"], plays=tot["plays"], unique_tracks=tot["uniq"],
+                top_tracks=tt, top_artists=ta, top_genres=tg, by_day=by_day)
+
+
+@bp.get("/api/stats")
+@login_required
+def stats():
+    d = db()
+    return jsonify(stats_payload(d, _uid(), request.args.get("range", "month"), visible_sql(is_admin())))
 
 
 def _longest_streak(days: list[str]):

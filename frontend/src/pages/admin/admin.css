@@ -128,3 +128,20 @@
 .rc-song + .rc-song { border-top: 1px solid var(--line); }
 .rc-song.gone .dt-t b { text-decoration: line-through; text-decoration-color: var(--danger); }
 .rc-song .badge { white-space: nowrap; }
+
+/* Users: per-user listening stats */
+.adm-users-tools { gap: 10px; align-items: center; margin: 4px 0 10px; }
+.adm-users-tools .tabs { margin: 0; }
+.table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.adm-sort { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.adm-sort:hover { color: var(--text); }
+.adm-user-link { gap: 10px; align-items: center; color: inherit; text-decoration: none; border-radius: 6px; }
+.adm-user-link:hover strong { text-decoration: underline; }
+.adm-user-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.adm-back { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; margin-bottom: 10px; }
+.adm-back:hover { color: var(--text); }
+.adm-user-head { gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.adm-user-meta { overflow-wrap: anywhere; }
+.adm-user-sum { margin-top: 2px; font-weight: 600; }
+.adm-user-mini { display: none; }
+@media (max-width: 759px) { .adm-user-mini { display: block; } }
