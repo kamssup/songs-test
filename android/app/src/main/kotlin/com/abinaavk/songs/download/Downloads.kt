@@ -56,9 +56,12 @@ class Downloads(private val app: SongsApp, private val graph: AppGraph) : Offlin
     /** Songs streamed lately, and the next songs in the queue saved ahead ([com.abinaavk.songs.playback.PlayerHolder]),
      *  kept on the phone up to 2 GB (the oldest go first, never more than a quarter of the free space), so a song
      *  played again starts at once with no data and plays with no connection. Downloads stay in [cache], never trimmed. */
-    val streamCache = SimpleCache(File(app.filesDir, "played"), LeastRecentlyUsedCacheEvictor(playedLimit()), db)
+    val streamCache = SimpleCache(File(app.filesDir, "played"), LeastRecentlyUsedCacheEvictor(playedLimit), db)
 
-    private fun playedLimit(): Long {
+    /** How much the songs played lately may take on this phone (shown in Settings). */
+    val playedLimit: Long get() = playedLimitFor()
+
+    private fun playedLimitFor(): Long {
         val free = runCatching { app.filesDir.usableSpace }.getOrDefault(0L)
         return minOf(2048L * 1024 * 1024, maxOf(512L * 1024 * 1024, free / 4))
     }

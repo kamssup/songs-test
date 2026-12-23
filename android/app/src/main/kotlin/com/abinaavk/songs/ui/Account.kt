@@ -469,7 +469,7 @@ private fun DataSettings() {
             OutlinedButton(onClick = { removing = true }, enabled = saved.isNotEmpty()) { Text("Remove", color = e.text) }
         }
         SettingRow(Icons.Rounded.History, "Clear songs played lately",
-            "${Fmt.count(played.size, "song")} kept from playing, so they start at once and play offline. Up to 1 GB.") {
+            "${Fmt.count(played.size, "song")} kept from playing, so they start at once and play offline. Up to ${Fmt.bytes(graph.downloads.playedLimit)}.") {
             OutlinedButton(onClick = { graph.downloads.forgetPlayed(); graph.toast("Songs played lately cleared"); tick++ }, enabled = played.isNotEmpty()) { Text("Clear", color = e.text) }
         }
         SettingRow(Icons.Rounded.Image, "Space for saved covers", "Up to ${Fmt.bytes(coverMb.toLong() * 1024 * 1024)}. Takes effect next time Songs opens.")

@@ -12,6 +12,7 @@ All notable changes to this project are documented here. Format follows
 - **Top result (website).** The cover in Search's top result filled only part of its square (a rule for the text beside it also padded the cover).
 - **Playlist header on phones (website).** "Songs pick •" no longer ends in a lone dot: the description moved under the count line.
 - **Admin > Settings (website).** The Wrapped card is as wide as the settings cards under it.
+- **Settings > Data saving and offline (app).** "Clear songs played lately" shows this phone's real limit (up to 2 GB) instead of "Up to 1 GB".
 
 ### Changed (Dec 23, the Android app comes from the Gaia Store)
 - **Get it on Gaia Store (website).** The website no longer hands out the APK: the top bar's Get app pill, the profile menu, the install dialog and Settings > App all say "Get it on Gaia Store". On Android it opens Songs in the Gaia Store app; without that app the store's page says so and offers Gaia Store. A browser that opens the old APK address goes to the store page; only the app's own updater downloads the APK from this server. `POST /api/app/android/link` is gone (410).
