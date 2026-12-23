@@ -1,7 +1,10 @@
 {
-  "version": "1.7.13",
-  "date": "2026-12-22",
+  "version": "1.7.14",
+  "date": "2026-12-23",
   "whats_new": [
+    "The big Play button on a playlist, album or mix shows Pause while it's playing, and pauses it.",
+    "Songs picks and public playlists say who made them (\"By Songs\"), with the description under the title.",
+    "Website: song numbers in playlists count 1, 2, 3; the top search result's cover shows in full.",
     "Works offline first: likes, new playlists, renames and songs added or removed are kept on your phone and sync when you're back online. Playlists, All songs and lyrics open with no connection.",
     "A weak connection no longer stops the music: the song waits and carries on, in a lighter quality, and the next songs in the queue are saved ahead on Wi-Fi.",
     "Songs picks: Top Hits, Fresh Finds, Chill Vibes and more, made from the library. Add any public playlist or pick to Your Library, and make your own playlists public or private.",

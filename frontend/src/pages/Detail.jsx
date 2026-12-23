@@ -70,10 +70,10 @@ function AlbumView({ d }) {
           return (
             <section key={dc.disc_no} aria-label={`Disc ${dc.disc_no}`}>
               {discs.length > 1 && <h2 className="h-sec"><Icon name="album" size={18} /> Disc {dc.disc_no}</h2>}
-              <TrackTable tracks={dc.tracks} columns={['num', 'title', 'plays', 'duration']} onPlayIndex={(i) => playContext('album', a.id, start + i, a.title, all)} />
+              <TrackTable tracks={dc.tracks} columns={['num', 'title', 'plays', 'duration']} albumNumbers onPlayIndex={(i) => playContext('album', a.id, start + i, a.title, all)} />
             </section>
           );
-        }) : <TrackTable tracks={shown} columns={['num', 'title', 'plays', 'duration']} onPlayIndex={(i) => playTracks(shown, i)} />}
+        }) : <TrackTable tracks={shown} columns={['num', 'title', 'plays', 'duration']} albumNumbers onPlayIndex={(i) => playTracks(shown, i)} />}
       </div>
     </>
   );
@@ -238,11 +238,13 @@ function PlaylistView({ id }) {
     <>
       <PageHeader kind={p.featured ? 'Songs pick' : p.is_smart ? 'Smart playlist' : p.collaborative ? 'Collaborative playlist' : mine && p.is_public ? 'Public playlist' : 'Playlist'} title={p.name} onPlay={tracks.length ? play : null} playing={playing}
         color={nowC}
-        meta={<>{p.description ? <div>{p.description}</div> : null}{p.collaborative && (p.members || []).length > 0 && (
+        meta={<>{p.collaborative && (p.members || []).length > 0 && (
           <span className="av-stack" aria-label={`In this playlist: ${p.members.map((m) => m.name).join(', ')}`}>
             {p.members.slice(0, 5).map((m) => <Avatar key={m.id} user={{ display_name: m.name, avatar_id: m.avatar_id }} size={24} />)}
           </span>)}{p.owner_name && !mine ? `By ${p.owner_name} · ` : ''}{p.collaborative && p.member_count ? `${plural(p.member_count + 1, 'person', 'people')} · ` : ''}{plural(tracks.length, 'song')}{p.duration_ms ? ` · ${durLong(p.duration_ms)}` : ''}</>}
-        cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic size={160} ids={tracks.map((t) => t.cover_id)} label={p.name} />} />
+        cover={p.cover_id ? <Cover id={p.cover_id} size={300} icon="playlist" label={p.name} /> : <Mosaic size={160} ids={tracks.map((t) => t.cover_id)} label={p.name} />}>
+        {p.description ? <p className="pl-desc">{p.description}</p> : null}
+      </PageHeader>
       <div className="page">
         <ListActions onPlay={play} playing={playing} onShuffle={tracks.length > 1 ? () => (tools.plain ? shuffleTracks(tracks, { type: 'playlist', id: p.id, title: p.name }) : shuffleTracks(sorted)) : null}
           canPlay={tracks.length > 0} tools={tools} defaultSortLabel="Custom order" menu={menu}

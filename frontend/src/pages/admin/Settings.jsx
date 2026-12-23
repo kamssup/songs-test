@@ -28,7 +28,7 @@ function WrappedCard({ years, onSaved }) {
     } catch (e) { toastError(e); } finally { setBusy(false); }
   };
   return (
-    <section className="card" data-testid="settings-wrapped">
+    <section className="card adm-narrow" data-testid="settings-wrapped">
       <h3>Wrapped</h3>
       <p className="muted small" style={{ marginTop: 0 }}>Each listener's year in music: top songs, artists, albums, genres and minutes. It stays hidden until you open a year.</p>
       {[now, now - 1].map((y) => {

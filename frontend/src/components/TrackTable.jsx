@@ -16,6 +16,7 @@ import { useDownloads } from '../lib/offline';
  *  array mode : <TrackTable tracks={[T]} context={{type,id,title}} columns={[...]} />
  *  paged mode : <TrackTable total={n} getTrack={(i)=>T|undefined} onRange={(start,end)=>void} />
  * columns: num title artist album year plays added duration   (+ like/more always)
+ * num is the place in the list (1, 2, 3…); albumNumbers shows the album's own track numbers instead (album pages).
  * sorting: sort={{key,order}} onSort={(key)=>...}
  * reorder: reorderable onReorder={(from,to)=>...}   entries: entryIds={(i)=>id} playlistId
  */
@@ -35,7 +36,7 @@ function Row({ track, i, top, h, cols, cur, playing, onPlay, ctx, reorder, selec
     switch (c) {
       case 'num': return (
         <div className="tt-c tt-num" role="gridcell" key={c}>
-          <span className="n">{cur ? <Equalizer playing={playing} /> : (track.track_no || i + 1)}</span>
+          <span className="n">{cur ? <Equalizer playing={playing} /> : ((ctx.albumNumbers && track.track_no) || i + 1)}</span>
           <button className="pl icon-btn" style={{ width: 28, height: 28 }} aria-label={`${cur && playing ? 'Pause' : 'Play'} ${track.title}`} onClick={(e) => { e.stopPropagation(); onPlay(i); }}><Icon name={cur && playing ? 'pause' : 'play'} size={16} /></button>
         </div>);
       case 'title': return (
@@ -116,7 +117,7 @@ export function gridTemplate(cols, narrow) {
 }
 
 export default function TrackTable({
-  tracks, total, getTrack, onRange, columns = ['num', 'title', 'album', 'duration'], context = null, showCover = false,
+  tracks, total, getTrack, onRange, columns = ['num', 'title', 'album', 'duration'], context = null, showCover = false, albumNumbers = false,
   sort, onSort, reorderable = false, onReorder, menuCtx, onPlayIndex, emptyMessage = null, stickyTop = 0,
 }) {
   // With no connection, songs that aren't downloaded can't play: they are grayed out until the connection is back.
@@ -217,7 +218,7 @@ export default function TrackTable({
     } : {};
     rows.push(
       <Row key={t.id + ':' + i} track={t} i={i} top={i * rowH} h={rowH} cols={cols} cur={cur === t.id} playing={playing}
-        onPlay={onPlay} ctx={{ showCover, menuCtx }} reorder={reorderable} selected={sel === i} onSelect={(x) => { setSel(x); setFocusIdx(x); }}
+        onPlay={onPlay} ctx={{ showCover, menuCtx, albumNumbers }} reorder={reorderable} selected={sel === i} onSelect={(x) => { setSel(x); setFocusIdx(x); }}
         focused={focusIdx === i} ariaIndex={i + 2} rowProps={rowProps} saved={isDownloaded(t.id)} narrow={narrow} dim={offline} />,
     );
   }

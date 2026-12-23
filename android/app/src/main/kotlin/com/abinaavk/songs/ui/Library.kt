@@ -576,9 +576,16 @@ fun CollectionHeader(
     /** Someone else's playlist: whether it is in Your Library (null: no add button), and the button's action. */
     saved: Boolean? = null,
     onSave: () -> Unit = {},
+    /** What Play starts here: while it is the thing playing, the round button shows Pause and pauses it. */
+    context: PlayContext? = null,
+    /** A playlist's description, under the title and count. */
+    description: String? = null,
 ) {
     val app = LocalApp.current
     val e = LocalEcho.current
+    val playerUi by app.graph.player.ui.collectAsState()
+    val playingHere = context != null && playerUi.state?.is_playing == true &&
+        playerUi.state?.context?.let { it.type == context.type && it.id == context.id } == true
     val savedState = app.graph.downloads.songs.collectAsState()
     val autoSet by app.graph.downloads.auto.collectAsState()
     val autoOn = autoKey != null && autoKey in autoSet
@@ -596,6 +603,8 @@ fun CollectionHeader(
             Spacer(Modifier.height(4.dp))
             Text(listOfNotNull(kicker, subtitle.ifBlank { null }).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = e.muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!description.isNullOrBlank()) Text(description, style = MaterialTheme.typography.bodyMedium, color = e.muted,
+                modifier = Modifier.padding(top = 6.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         // Download and ⋮ on the left, shuffle and play on the right; under them, named buttons for sort, find and select.
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -646,7 +655,8 @@ fun CollectionHeader(
                 val shuffleOn = rememberShuffleOn(app)
                 ShuffleSwitch(shuffleOn, { toggleShuffle(app) }, Modifier.testTag("shuffle-switch"), size = 44.dp)
                 Spacer(Modifier.width(12.dp))
-                PlayButton({ if (shuffleOn) onShuffle() else onPlay() }, size = 52.dp, description = if (shuffleOn) "Play in shuffle" else "Play")
+                PlayButton({ if (playingHere) app.sync?.pause() else if (shuffleOn) onShuffle() else onPlay() }, size = 52.dp, playing = playingHere,
+                    description = if (playingHere) "Pause" else if (shuffleOn) "Play in shuffle" else "Play")
             }
         }
         if (tools != null && canPlay) Row(
@@ -863,7 +873,7 @@ fun AlbumScreen(id: Long) {
                 CollectionHeader(d.album.title, summary(tracks, listOfNotNull(d.album.album_artist?.ifBlank { null } ?: d.album.artist?.name, d.album.year?.toString()).joinToString(" · ").ifBlank { null }),
                     tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
                     { Cover(d.album.cover_id, id.toString(), it, size = 600, corner = 12.dp, label = d.album.title) }, kicker = "Album", coverId = d.album.cover_id,
-                    tools = tools, defaultSortLabel = "Album order", findHint = "Find in this album")
+                    context = ctx, tools = tools, defaultSortLabel = "Album order", findHint = "Find in this album")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, i -> "${t.id}-$i" })
                 NoMatch(tools, shown)
             }
@@ -908,7 +918,7 @@ fun ArtistScreen(id: Long) {
                 CollectionHeader(d.artist.name, Fmt.count(d.artist.track_count, "song"), d.top_tracks,
                     { playShown(app, tools, ctx, d.top_tracks, shown) }, { shuffleShown(app, tools, ctx, d.top_tracks, shown) },
                     { Cover(d.artist.image_id, "artist$id", it, size = 600, corner = 200.dp, label = d.artist.name) }, kicker = "Artist", coverId = d.artist.image_id,
-                    tools = tools, defaultSortLabel = "Most played", findHint = "Find in popular songs")
+                    context = ctx, tools = tools, defaultSortLabel = "Most played", findHint = "Find in popular songs")
                 if (!d.artist.bio.isNullOrBlank()) Text(d.artist.bio.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted,
                     maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, i -> "${t.id}-$i" })
@@ -981,7 +991,7 @@ fun PlaylistScreen(id: Long) {
         }
         CollectionPage(p.name, followSong = true) {
             item {
-                CollectionHeader(p.name, summary(tracks, p.owner_name?.takeIf { !p.mine }), tracks,
+                CollectionHeader(p.name, summary(tracks, p.owner_name?.takeIf { !p.mine }?.let { "By $it" }), tracks,
                     { if (local) app.sync?.playTracks(shown, 0) else playShown(app, tools, ctx, tracks, shown) },
                     { if (local) app.sync?.shuffleTracks(shown) else shuffleShown(app, tools, ctx, tracks, shown) },
                     { MosaicCover(mosaicOf(tracks, p.cover_id), "pl$pid", it, corner = 12.dp, label = p.name) },
@@ -993,10 +1003,10 @@ fun PlaylistScreen(id: Long) {
                         p.mine && p.public -> "Public playlist"
                         else -> "Playlist"
                     },
-                    followSong = true,
+                    followSong = true, description = p.description,
                     saved = if (canSave) p.saved else null,
                     onSave = { app.graph.edits.setSaved(p, !p.saved); app.graph.toast(if (p.saved) "Removed from Your Library" else "Added to Your Library") },
-                    autoKey = if (local) null else "playlist:$pid", tools = tools, defaultSortLabel = "Custom order", findHint = "Find in playlist", menu = menu)
+                    autoKey = if (local) null else "playlist:$pid", context = ctx, tools = tools, defaultSortLabel = "Custom order", findHint = "Find in playlist", menu = menu)
                 if (p.collaborative && p.members.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     // who's in it: a row of their pictures
                     for ((k, m) in p.members.take(6).withIndex()) {
@@ -1006,7 +1016,6 @@ fun PlaylistScreen(id: Long) {
                     Text(p.members.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall, color = LocalEcho.current.muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(x = (-8 * (p.members.take(6).size - 1) + 8).dp))
                 }
-                if (!p.description.isNullOrBlank()) Text(p.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = LocalEcho.current.muted, modifier = Modifier.padding(horizontal = 16.dp))
                 if (tools.selecting) ListSelectBar(app, tools, shown, ::keyOf, extra = if (canEdit) listOf("Remove" to { chosen: List<Track> ->
                     askFirst("Remove ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be taken out of \"${p.name}\".") {
                         app.graph.edits.removeEntries(pid, chosen.mapNotNull { it.entry_id })
@@ -1086,7 +1095,7 @@ fun LikedScreen() {
             item {
                 CollectionHeader("Liked Songs", summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
                     { m -> LikedCover(coverIds, m) }, kicker = "Playlist", tint = e.elev2, coverId = coverIds.firstOrNull(), followSong = true,
-                    autoKey = "liked", tools = tools, defaultSortLabel = "Recently added", findHint = "Find in Liked Songs")
+                    autoKey = "liked", context = ctx, tools = tools, defaultSortLabel = "Recently added", findHint = "Find in Liked Songs")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, _ -> "l${t.id}" }, extra = listOf("Unlike" to { chosen: List<Track> ->
                     askFirst("Unlike ${Fmt.count(chosen.size, "song")}?", "${Fmt.count(chosen.size, "song")} will be removed from Liked Songs.", "Unlike") {
                         for (t in chosen) app.like(t, false)
@@ -1156,7 +1165,7 @@ fun AllSongsScreen() {
                 { if (plain) app.sync?.playContext(ctx, 0) else app.sync?.playTracks(paged.items, 0) },
                 { if (plain) app.sync?.shuffleContext(ctx) else app.sync?.playTracks(paged.items.shuffled(), 0) },
                 { m -> MosaicCover(coverIds, "all", m, corner = 12.dp, label = "All songs") }, kicker = "Library", tint = e.elev2, coverId = coverIds.firstOrNull(), followSong = true,
-                tools = tools, canPlay = paged.items.isNotEmpty() || tools.query.isNotEmpty(), findHint = "Find in all songs",
+                context = ctx, tools = tools, canPlay = paged.items.isNotEmpty() || tools.query.isNotEmpty(), findHint = "Find in all songs",
                 sortOptions = listOf("default" to "Title", "reverse" to "Title, Z to A", "artist" to "Artist", "album" to "Album", "added" to "Recently added", "duration" to "Length"),
                 onDownload = { confirmDownload = true })
             if (tools.selecting) ListSelectBar(app, tools, paged.items, { t, i -> "${t.id}-$i" })
@@ -1209,7 +1218,7 @@ fun GenreScreen(name: String) {
                 CollectionHeader(title, summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
                     { m -> if (tracks.size >= 4) MosaicCover(mosaicOf(tracks), "genre$name", m, corner = 12.dp, label = title)
                         else IconTile(Icons.Rounded.LibraryMusic, modifier = m, corner = 12.dp) },
-                    kicker = "Genre", tint = color, tools = tools, defaultSortLabel = "Popular", findHint = "Find in $title")
+                    kicker = "Genre", tint = color, context = ctx, tools = tools, defaultSortLabel = "Popular", findHint = "Find in $title")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, i -> "${t.id}-$i" })
                 NoMatch(tools, shown)
             }
@@ -1234,7 +1243,7 @@ fun MixScreen(id: String) {
             item {
                 CollectionHeader(title, summary(tracks), tracks, { playShown(app, tools, ctx, tracks, shown) }, { shuffleShown(app, tools, ctx, tracks, shown) },
                     { MosaicCover(mosaicOf(tracks), id, it, corner = 12.dp, label = title) }, kicker = "Made for you", coverId = tracks.firstOrNull()?.cover_id,
-                    tools = tools, defaultSortLabel = "Mix order", findHint = "Find in this mix")
+                    context = ctx, tools = tools, defaultSortLabel = "Mix order", findHint = "Find in this mix")
                 if (tools.selecting) ListSelectBar(app, tools, shown, { t, i -> "${t.id}-$i" })
                 NoMatch(tools, shown)
             }

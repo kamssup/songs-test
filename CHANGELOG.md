@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 23, Songs 1.7.14: full check of the app and the website)
+- **Play shows Pause (app).** The round Play button on a playlist, album, artist, Liked Songs, All songs, genre or mix page shows Pause while that list is playing, and pauses it, like the website.
+- **Who made it (app).** Songs picks and other people's playlists say "By Songs" / "By <name>" (it read "Songs pick • Songs"), and the description sits under the title and count instead of below Sort, Find and Select.
+- **Song numbers (website).** In playlists, mixes, All songs, Liked Songs, search and the artist's Popular list the # column counts 1, 2, 3…; only album pages use the album's own track numbers.
+- **Top result (website).** The cover in Search's top result filled only part of its square (a rule for the text beside it also padded the cover).
+- **Playlist header on phones (website).** "Songs pick •" no longer ends in a lone dot: the description moved under the count line.
+- **Admin > Settings (website).** The Wrapped card is as wide as the settings cards under it.
+
 ### Changed (Dec 23, the Android app comes from the Gaia Store)
 - **Get it on Gaia Store (website).** The website no longer hands out the APK: the top bar's Get app pill, the profile menu, the install dialog and Settings > App all say "Get it on Gaia Store". On Android it opens Songs in the Gaia Store app; without that app the store's page says so and offers Gaia Store. A browser that opens the old APK address goes to the store page; only the app's own updater downloads the APK from this server. `POST /api/app/android/link` is gone (410).
 
