@@ -60,6 +60,7 @@
 
 /* Settings: grouped cards */
 .adm-settings { display: grid; gap: 16px; max-width: 760px; }
+.adm-narrow { max-width: 760px; }   /* the same width as the settings cards under it */
 .adm-settings h3 { margin: 0 0 12px; }
 .adm-settings .check { margin: 6px 0; }
 
