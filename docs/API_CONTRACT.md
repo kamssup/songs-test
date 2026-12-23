@@ -18,7 +18,7 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
 
 ## Android app (routes/app_android.py)
 - GET /api/app/android -> {version_code,version_name,size,sha256,notes,min_version_code,url} | 404 when the server has no APK (auth required). Read from android/release/latest.json.
-- GET /api/app/android/songs.apk (auth required; Range supported)
+- GET /api/app/android/songs.apk (auth required; Range supported). For the app's updater only: a browser (Accept: text/html) is redirected to the Gaia Store page. POST /api/app/android/link -> 410 (people install with the Gaia Store app). /api/auth/config android also has store_url, store_package.
 - GET /api/auth/app/start?challenge=<base64url sha256(verifier)>&scheme=songs|songs-debug -> 302 to /api/auth/app/done (signed in) or Google sign-in; Google's callback then returns there instead of "/"
 - GET /api/auth/app/done -> 302 songs://auth?code=... (or ?error=...)
 - POST /api/auth/app/exchange {code, verifier, device_name?} -> {user} + session cookie. Codes are single use and expire after 120 s.

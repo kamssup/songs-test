@@ -11,7 +11,7 @@ import Icon from '../components/Icon';
 import { Confirm } from '../components/Modal';
 import { askFirst } from '../components/ContextMenu';
 import { installStore, installMode, installSteps } from '../lib/install';
-import { startInstall, InstallSteps, ApkButton, useAndroidApp } from '../shell/InstallDialog';
+import { startInstall, InstallSteps, StoreButton, useAndroidApp } from '../shell/InstallDialog';
 import './pages.css';
 import { privateSession, privateUntil, setPrivateSession } from '../player/sync';
 
@@ -125,9 +125,9 @@ function AndroidRow() {
     <div className="set-row" data-testid="settings-apk">
       <span className="set-label">
         <span>Android app</span>
-        <span className="hint muted">Version {app.version_name}. Open the APK on your Android phone to install it; after that it updates itself.</span>
+        <span className="hint muted">Version {app.version_name}. Install it on your Android phone with the Gaia Store app; after that it updates itself.</span>
       </span>
-      <ApkButton className="btn btn-primary" testid="settings-apk-btn" />
+      <StoreButton className="btn btn-primary" testid="settings-apk-btn" />
     </div>
   );
 }

@@ -3,6 +3,8 @@
 Updates: CI builds the signed APK and commits it to android/release/ (songs.apk + latest.json). After a normal
 `git pull` and restart, signed-in apps see the new version at GET /api/app/android and download it from
 GET /api/app/android/songs.apk. These files live outside dist/, so only signed-in people can fetch them.
+People install Songs with the Gaia Store app (STORE_PAGE): the website never hands out the APK, and a browser that
+opens the APK address is sent to the store page. Only the app's own updater downloads it from here.
 
 Google sign-in for the app (Google refuses sign-in inside an app's web view, so the app uses the phone's browser):
   1. The app opens  GET /api/auth/app/start?challenge=<base64url sha256 of a secret>  in a browser tab.
@@ -32,6 +34,10 @@ bp = Blueprint("app_android", __name__)
 
 # Bump when the app needs something new from the server. The app checks it (android Compat.MIN_SERVER_API).
 API_VERSION = 1
+
+# Where people get the app: its page in the Gaia Store, which opens the Gaia Store app (or offers to install it).
+STORE_PACKAGE = "online.gaiasentinel.store"
+STORE_PAGE = "https://store.gaiasentinel.online/app/com.abinaavk.songs"
 
 APP_SCHEMES = ("songs", "songs-debug")     # release app, test build
 CHALLENGE_COOKIE = "gs_app_challenge"
@@ -70,7 +76,8 @@ def config_extra() -> dict:
     """Fields added to GET /api/auth/config so the app can check versions before signing in."""
     rel = latest_release()
     return {"api_version": API_VERSION,
-            "android": ({k: rel[k] for k in ("version_code", "version_name", "min_version_code")} if rel else None)}
+            "android": ({**{k: rel[k] for k in ("version_code", "version_name", "min_version_code")},
+                         "store_url": STORE_PAGE, "store_package": STORE_PACKAGE} if rel else None)}
 
 
 @bp.get("/api/app/android")
@@ -82,37 +89,19 @@ def android_latest():
     return jsonify(rel)
 
 
-LINK_TTL = 30 * 60
-
-
 @bp.post("/api/app/android/link")
-@login_required
 def android_link():
-    """A download link that works without the login cookie, for 30 minutes. The site's "Android app (APK)" button
-    uses it, because Android's download manager (and some browsers) fetch downloads without the site's cookies;
-    with a cookie-only address they saved the "Sign in required" error as the APK, which then wouldn't install."""
-    if not latest_release():
-        raise ApiError(404, "not_found", "This server has no Android app yet.")
-    d = db()
-    token = secrets.token_urlsafe(32)
-    d.x("DELETE FROM apk_links WHERE created_at<?", (now() - LINK_TTL,))
-    d.x("INSERT INTO apk_links(token_hash,user_id,created_at) VALUES (?,?,?)", (sha256_hex(token), g.user["id"], now()))
-    return jsonify(url=f"/api/app/android/songs.apk?t={token}", expires_in=LINK_TTL)
-
-
-def _link_ok(token: str) -> bool:
-    if not token or len(token) > 100:
-        return False
-    row = db().one("SELECT l.created_at, u.disabled FROM apk_links l JOIN users u ON u.id=l.user_id WHERE l.token_hash=?",
-                   (sha256_hex(token),))
-    return bool(row) and row["created_at"] >= now() - LINK_TTL and not row["disabled"]
+    """Gone: the website used to hand out a download link here. People install Songs with the Gaia Store app now."""
+    raise ApiError(410, "use_store", "Install Songs with the Gaia Store app.")
 
 
 @bp.get("/api/app/android/songs.apk")
 def android_apk():
-    if not g.get("user") and not _link_ok(request.args.get("t", "")):
-        if "text/html" in request.headers.get("Accept", ""):
-            return redirect("/login?next=/settings", 302)      # a person opened an old link: sign in first
+    """The APK, for the app's own updater only. A person opening this address in a browser (an old link or bookmark)
+    goes to the Songs page in the Gaia Store instead: the app is installed with the Gaia Store app."""
+    if "text/html" in request.headers.get("Accept", ""):
+        return redirect(STORE_PAGE, 302)
+    if not g.get("user"):
         raise ApiError(401, "unauthorized", "Sign in required.")
     rel = latest_release()
     if not rel:
