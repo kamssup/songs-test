@@ -50,18 +50,19 @@ class PatientLoadPolicy : DefaultLoadErrorHandlingPolicy() {
         fun kind(e: IOException): Kind {
             var c: Throwable? = e
             while (c != null) {
-                if (c is HttpDataSource.InvalidResponseCodeException) {
-                    val code = c.responseCode
-                    // 408 timeout, 429 busy, 5xx the server is restarting or overloaded: wait for it
-                    return if (code == 408 || code == 429 || code >= 500) Kind.CONNECTION else Kind.FINAL
-                }
+                if (c is HttpDataSource.InvalidResponseCodeException) return forStatus(c.responseCode)
                 if (c is HttpDataSource.CleartextNotPermittedException) return Kind.FINAL
-                if (c is SocketTimeoutException || c is UnknownHostException || c is ConnectException ||
-                    c is SocketException || c is SSLException) return Kind.CONNECTION
+                if (isConnection(c)) return Kind.CONNECTION
                 c = c.cause
             }
             // OkHttp's other read and connect failures arrive as a plain HttpDataSourceException
             return if (e is HttpDataSource.HttpDataSourceException) Kind.CONNECTION else Kind.OTHER
         }
+
+        /** 408 timeout, 429 busy, 5xx the server is restarting or overloaded: wait for it. Others can't play. */
+        fun forStatus(code: Int): Kind = if (code == 408 || code == 429 || code >= 500) Kind.CONNECTION else Kind.FINAL
+
+        private fun isConnection(c: Throwable) = c is SocketTimeoutException || c is UnknownHostException ||
+            c is ConnectException || c is SocketException || c is SSLException
     }
 }
