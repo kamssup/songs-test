@@ -400,7 +400,7 @@ class SmokeTest {
             onMain { controller.sendCustomCommand(heart()!!.sessionCommand!!, android.os.Bundle.EMPTY) }.get(10, java.util.concurrent.TimeUnit.SECONDS)
             waitFor("heart tapped again undoes it", 15_000) { runBlocking { graph.api.likes() }.items.any { it.id == playing.id } == wasLiked }
         } finally {
-            androidx.media3.session.MediaController.releaseFuture(future)
+            onMain { androidx.media3.session.MediaController.releaseFuture(future) }
         }
     }
 
