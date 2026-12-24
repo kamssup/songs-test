@@ -235,13 +235,7 @@ class AppUi(val graph: AppGraph, val activity: MainActivity, val nav: NavHostCon
         return false
     }
 
-    fun like(t: Track, liked: Boolean) {
-        likes[t.id] = liked
-        // offline first: kept on the phone and sent when there is a connection (LibraryEdits)
-        graph.edits.like(t, liked)
-        graph.downloads.likesChanged()
-        graph.toast(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
-    }
+    fun like(t: Track, liked: Boolean) = graph.like(t, liked)
 
     /** Song radio: the song, then songs like it. */
     fun startRadio(t: Track) {

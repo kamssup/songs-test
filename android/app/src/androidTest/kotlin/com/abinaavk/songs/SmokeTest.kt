@@ -55,7 +55,8 @@ class SmokeTest {
     private val args = InstrumentationRegistry.getArguments()
     private val server = args.getString("songsServer") ?: "http://10.0.2.2:8765"
     private val password = args.getString("songsPassword") ?: "e2e-password-123"
-    private val graph get() = ApplicationProvider.getApplicationContext<SongsApp>().graph
+    private val ctx: SongsApp get() = ApplicationProvider.getApplicationContext()
+    private val graph get() = ctx.graph
 
     private fun <T> onMain(f: () -> T): T {
         var out: Result<T>? = null
@@ -376,6 +377,31 @@ class SmokeTest {
         val sessions = device.executeShellCommand("dumpsys media_session")
         assertTrue("media session published", sessions.contains(ApplicationProvider.getApplicationContext<SongsApp>().packageName))
         assertTrue(runBlocking { graph.api.playerState() }.is_playing)
+        // Still a foreground service, so Android keeps the notification up and doesn't close Songs
+        val services = device.executeShellCommand("dumpsys activity services ${ctx.packageName}/com.abinaavk.songs.playback.PlaybackService")
+        assertTrue("media service runs in the foreground", services.contains("isForeground=true"))
+
+        // The notification's heart (what the lock screen and the notification show): it likes the song playing
+        val token = androidx.media3.session.SessionToken(ctx, android.content.ComponentName(ctx, com.abinaavk.songs.playback.PlaybackService::class.java))
+        val future = androidx.media3.session.MediaController.Builder(ctx, token).buildAsync()
+        val controller = future.get(15, java.util.concurrent.TimeUnit.SECONDS)
+        try {
+            val playing = onMain { graph.player.engine.track }!!
+            fun heart() = onMain { controller.mediaButtonPreferences.firstOrNull { it.sessionCommand?.customAction?.startsWith("songs.") == true } }
+            waitFor("heart in the notification", 10_000) { heart() != null }
+            val wasLiked = onMain { graph.isLiked(playing) }
+            assertEquals(if (wasLiked) "songs.unlike" else "songs.like", heart()!!.sessionCommand!!.customAction)
+            onMain { controller.sendCustomCommand(heart()!!.sessionCommand!!, android.os.Bundle.EMPTY) }.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            waitFor("heart in the notification likes the song on the server", 15_000) {
+                runBlocking { graph.api.likes() }.items.any { it.id == playing.id } == !wasLiked
+            }
+            waitFor("notification heart redrawn", 10_000) { heart()?.sessionCommand?.customAction == if (wasLiked) "songs.like" else "songs.unlike" }
+            // and back, so the server is as it was
+            onMain { controller.sendCustomCommand(heart()!!.sessionCommand!!, android.os.Bundle.EMPTY) }.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            waitFor("heart tapped again undoes it", 15_000) { runBlocking { graph.api.likes() }.items.any { it.id == playing.id } == wasLiked }
+        } finally {
+            androidx.media3.session.MediaController.releaseFuture(future)
+        }
     }
 
     /** System Back once the screen has settled: a Back pressed while a page is still sliding in can be dropped. */

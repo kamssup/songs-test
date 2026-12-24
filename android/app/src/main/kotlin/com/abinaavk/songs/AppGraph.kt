@@ -16,6 +16,7 @@ import com.abinaavk.songs.core.RecentSearches
 import com.abinaavk.songs.core.SongsApi
 import com.abinaavk.songs.core.SongsJson
 import com.abinaavk.songs.core.SyncEvent
+import com.abinaavk.songs.core.Track
 import com.abinaavk.songs.core.User
 import com.abinaavk.songs.core.normalizeServerUrl
 import com.abinaavk.songs.download.Downloads
@@ -134,6 +135,23 @@ class AppGraph(val app: SongsApp) {
      * heart shows the change at once.
      */
     val likes = mutableStateMapOf<Long, Boolean>()
+
+    /** Bumped whenever [likes] changes, for code outside the screens (the notification's heart). */
+    val likeVersion = MutableStateFlow(0)
+
+    fun isLiked(t: Track): Boolean = likes[t.id] ?: t.liked
+
+    /**
+     * Likes or unlikes a song, offline first: kept on the phone and sent when there is a connection ([LibraryEdits]).
+     * [quiet] skips the message, for the notification's heart (its icon shows the change).
+     */
+    fun like(t: Track, liked: Boolean, quiet: Boolean = false) {
+        likes[t.id] = liked
+        likeVersion.value++
+        edits.like(t, liked)
+        downloads.likesChanged()
+        if (!quiet) toast(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
+    }
 
     /** Likes and playlist changes, offline first (kept on the phone until the server has them). */
     val edits = LibraryEdits(this)
@@ -389,7 +407,7 @@ class AppGraph(val app: SongsApp) {
             "likes" -> if (!e.fromHere) {
                 val id = e.trackId
                 val liked = e.liked
-                if (id != null && liked != null) likes[id] = liked
+                if (id != null && liked != null) { likes[id] = liked; likeVersion.value++ }
                 libraryChangedSoon(600)
                 downloads.likesChanged()
             }
