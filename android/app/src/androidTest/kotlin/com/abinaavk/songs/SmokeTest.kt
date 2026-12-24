@@ -391,13 +391,13 @@ class SmokeTest {
             waitFor("heart in the notification", 10_000) { heart() != null }
             val wasLiked = onMain { graph.isLiked(playing) }
             assertEquals(if (wasLiked) "songs.unlike" else "songs.like", heart()!!.sessionCommand!!.customAction)
-            onMain { controller.sendCustomCommand(heart()!!.sessionCommand!!, android.os.Bundle.EMPTY) }.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            heart()!!.sessionCommand!!.let { cmd -> onMain { controller.sendCustomCommand(cmd, android.os.Bundle.EMPTY) } }.get(10, java.util.concurrent.TimeUnit.SECONDS)
             waitFor("heart in the notification likes the song on the server", 15_000) {
                 runBlocking { graph.api.likes() }.items.any { it.id == playing.id } == !wasLiked
             }
             waitFor("notification heart redrawn", 10_000) { heart()?.sessionCommand?.customAction == if (wasLiked) "songs.like" else "songs.unlike" }
             // and back, so the server is as it was
-            onMain { controller.sendCustomCommand(heart()!!.sessionCommand!!, android.os.Bundle.EMPTY) }.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            heart()!!.sessionCommand!!.let { cmd -> onMain { controller.sendCustomCommand(cmd, android.os.Bundle.EMPTY) } }.get(10, java.util.concurrent.TimeUnit.SECONDS)
             waitFor("heart tapped again undoes it", 15_000) { runBlocking { graph.api.likes() }.items.any { it.id == playing.id } == wasLiked }
         } finally {
             onMain { androidx.media3.session.MediaController.releaseFuture(future) }
