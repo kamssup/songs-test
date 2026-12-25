@@ -18,6 +18,11 @@ function Shell({ title, children }) {
   );
 }
 
+/** Links to the privacy and terms pages at the bottom of every sign-in page. */
+function LegalLinks() {
+  return <nav className="auth-legal" aria-label="Legal"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></nav>;
+}
+
 function Field({ id, label, hint, ...rest }) {
   return (
     <div className="field">
@@ -110,6 +115,7 @@ export function Login() {
       </form>}
       {showForm && <p className="muted" style={{ marginTop: 16 }}><Link to="/forgot-password">Forgot your password?</Link></p>}
       {canRegister && <div className="auth-switch"><span className="muted">Don't have an account?</span><Link to="/register">Sign up</Link></div>}
+      <LegalLinks />
     </Shell>
   );
 }
@@ -144,6 +150,7 @@ export function Register() {
       {closed && <p className="form-error" role="status">Registration is closed. Ask an admin for an invite.</p>}
       {waiting && <p className="auth-note" role="status" data-testid="auth-waiting">{waiting}</p>}
       {!closed && !waiting && cfg.registration === 'approval' && <p className="muted auth-hint">An admin approves new accounts before the first sign-in.</p>}
+      {!closed && !waiting && <p className="muted auth-consent" data-testid="auth-consent">By signing up you agree to the <Link to="/terms">Terms</Link> and the <Link to="/privacy">Privacy</Link> page.</p>}
       {cfg.google && !closed && !waiting && <GoogleButton label="Sign up with Google" />}
       {cfg.google && !closed && !waiting && !withEmail && (
         <button type="button" className="btn btn-ghost btn-block auth-alt" onClick={() => setWithEmail(true)}>Sign up with email instead</button>
@@ -158,12 +165,14 @@ export function Register() {
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Sign up'}</button>
       </form>}
       <div className="auth-switch"><span className="muted">Already have an account?</span><Link to="/login">Log in</Link></div>
+      <LegalLinks />
     </Shell>
   );
 }
 
 export function Forgot() {
   useDocTitle('Reset password');
+  const cfg = useStore(authStore, (s) => s.config);
   const [email, setEmail] = useState('');
   const [done, setDone] = useState(false);
   const [err, setErr] = useState('');
@@ -173,7 +182,13 @@ export function Forgot() {
   };
   return (
     <Shell title="Reset your password">
-      {done ? <p role="status">If that email is registered, a reset link has been sent. Ask an admin if you do not receive one.</p> : (
+      {cfg.mail === false ? (
+        // No mail service on this server: saying "a link was sent" would be untrue. The admin can make a link instead.
+        <p className="auth-note" role="status" data-testid="reset-no-mail">
+          This server can't send email. Ask the admin for a reset link: they can make one for you in Admin, Users.
+          {cfg.google && ' If you signed up with Google, just log in with Google.'}
+        </p>
+      ) : done ? <p role="status">If that email is registered, a reset link has been sent. Ask an admin if you do not receive one.</p> : (
         <form onSubmit={submit}>
           <Field id="email" label="Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           {err && <div className="form-error" role="alert">{err}</div>}

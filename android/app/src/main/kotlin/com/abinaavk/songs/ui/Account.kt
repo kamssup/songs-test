@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
@@ -330,6 +332,8 @@ private fun PrivacySettings() {
         NavRow(Icons.Rounded.BarChart, "Your stats", "What you've listened to most") { app.go("stats") }
         Group("Your data")
         SettingRow(Icons.Rounded.Language, "Export or delete your account", "On the Songs website, in Account", onClick = { app.openWeb("account") })
+        SettingRow(Icons.Rounded.Description, "Privacy policy", "What Songs keeps and who sees it", onClick = { app.openWeb("privacy") })
+        SettingRow(Icons.Rounded.Gavel, "Terms", "The rules for using Songs", onClick = { app.openWeb("terms") })
     }
 }
 

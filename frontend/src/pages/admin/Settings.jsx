@@ -61,7 +61,7 @@ export default function Settings() {
     delete out.wrapped_years;            // saved by its own card
     ['aac_bitrate_k', 'transcode_cache_mb', 'max_queue'].forEach((k) => { if (k in out) out[k] = out[k] === '' ? null : Number(out[k]); });
     setBusy(true);
-    try { await put('/api/admin/settings', out); toast('Settings saved', 'success'); state.reload(); } catch (er) { toastError(er); } finally { setBusy(false); }
+    try { await put('/api/admin/settings', out); toast('Settings saved', 'success'); state.reload(); refreshConfig(); } catch (er) { toastError(er); } finally { setBusy(false); }
   };
 
   return (
@@ -83,6 +83,15 @@ export default function Settings() {
                   <option value="closed">Closed to new people</option>
                 </select>
               </Field>
+              <div className="form-grid" style={{ marginTop: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+                <Field label="Your name (Privacy and Terms pages)" hint="Who runs this server. Leave empty to say “the person who runs this Songs server”.">
+                  <input className="input" maxLength={100} value={v.operator_name ?? ''} onChange={(e) => set({ operator_name: e.target.value })} data-testid="settings-operator" />
+                </Field>
+                <Field label="Contact email" hint="Shown on those pages for privacy questions and song removal requests.">
+                  <input className="input" type="email" maxLength={254} value={v.contact_email ?? ''} onChange={(e) => set({ contact_email: e.target.value })} data-testid="settings-contact" />
+                </Field>
+              </div>
+              <p className="muted small" style={{ margin: '4px 0 12px' }}><a href="/privacy" target="_blank" rel="noopener">See the Privacy page</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
               <Check label="Let listeners save song files (single songs, albums and playlists as ZIP)" checked={v.allow_downloads !== false} onChange={(x) => set({ allow_downloads: x })} />
               <p className="muted small" style={{ margin: '4px 0 0' }}>Offline listening inside the app works either way. Only allow saving files for music whose licence permits sharing copies.</p>
             </section>

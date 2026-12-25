@@ -26,7 +26,13 @@ def config():
     return jsonify(registration=core.registration_mode(d, c), google=c.google_enabled, setup_needed=(n == 0),
                    transcoding=core.transcoding(core.gs()), downloads=bool(core.get_setting(d, "allow_downloads")),
                    wrapped_years=core.wrapped_years(d), stream_formats=_stream_formats(),
+                   mail=bool(c.smtp_host), operator=operator(d),
                    **config_extra())
+
+
+def operator(d) -> dict:
+    """Who runs this server, for the privacy and terms pages (Admin > Settings). Empty strings when not filled in."""
+    return {"name": core.get_setting(d, "operator_name") or "", "email": core.get_setting(d, "contact_email") or ""}
 
 
 def _stream_formats() -> list[str]:
@@ -271,12 +277,23 @@ def delete_me():
         if not auth.verify_password(u["password_hash"], b.get("password") or ""):
             raise ApiError(403, "wrong_password", "Password is incorrect.")
     elif (b.get("confirm_email") or "").lower() != u["email"].lower():
-        raise ApiError(403, "confirm_required", "Send confirm_email matching your account email.")
+        raise ApiError(403, "confirm_required", "Type the email of this account to confirm.")
     if u["role"] == "admin" and d.one("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0")["c"] <= 1:
         raise ApiError(409, "last_admin", "You are the only admin; promote someone else first.")
-    core.audit(d, "account_deleted", u["id"], {"email": u["email"]}, user_id=u["id"])
+    # The admin log keeps that an account was deleted, with a masked email only: the account is meant to be gone.
+    core.audit(d, "account_deleted", u["id"], {"email": mask_email(u["email"])}, user_id=u["id"])
+    old = u["avatar_id"]
     d.x("DELETE FROM users WHERE id=?", (u["id"],))
+    if old:
+        workers.delete_image_files(_gs(), old)
+        d.x("DELETE FROM images WHERE id=?", (old,))
     return auth.clear_cookie(jsonify(ok=True))
+
+
+def mask_email(e: str) -> str:
+    """"anna@example.com" -> "a***@example.com"."""
+    name, _, dom = (e or "").partition("@")
+    return (name[:1] + "***@" + dom) if dom else "***"
 
 
 @bp.get("/api/me/sessions")
