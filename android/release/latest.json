@@ -1,8 +1,8 @@
 {
-  "version_code": 24,
-  "version_name": "1.7.14",
+  "version_code": 25,
+  "version_name": "1.7.15",
   "min_version_code": 1,
-  "sha256": "b666b277985b8d127e53457745fb95e0d2feb4f1d9c55102fa0d08caee8e3b9c",
+  "sha256": "a23477c729eb0d32aa779d1a70219cfda95452ec0ac2f9ac9396daf64efe00bf",
   "size": 3130066,
-  "notes": "\u2022 The big Play button on a playlist, album or mix shows Pause while it's playing, and pauses it.\n\u2022 Songs picks and public playlists say who made them (\"By Songs\"), with the description under the title.\n\u2022 Website: song numbers in playlists count 1, 2, 3; the top search result's cover shows in full.\n\u2022 Works offline first: likes, new playlists, renames and songs added or removed are kept on your phone and sync when you're back online. Playlists, All songs and lyrics open with no connection.\n\u2022 A weak connection no longer stops the music: the song waits and carries on, in a lighter quality, and the next songs in the queue are saved ahead on Wi-Fi.\n\u2022 Songs picks: Top Hits, Fresh Finds, Chill Vibes and more, made from the library. Add any public playlist or pick to Your Library, and make your own playlists public or private.\n\u2022 Black and white with a red heart. Only the song has a colour: the song playing and the playlist pages take the colour of its cover."
+  "notes": "\u2022 A heart in the notification and on the lock screen: like or unlike the song playing without opening Songs.\n\u2022 When the connection drops, Songs keeps waiting for the song instead of giving up: the notification stays, Android no longer closes the app in the background, and the music carries on by itself when the signal comes back.\n\u2022 A song stuck loading for a few seconds switches to the lighter quality from the same place, so a weak connection keeps up.\n\u2022 The big Play button on a playlist, album or mix shows Pause while it's playing, and pauses it.\n\u2022 Songs picks and public playlists say who made them (\"By Songs\"), with the description under the title.\n\u2022 Website: song numbers in playlists count 1, 2, 3; the top search result's cover shows in full."
 }

@@ -82,6 +82,8 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
                     .setCacheWriteDataSinkFactory(null)
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             )
+                // A weak or dropped connection keeps the song waiting (and the notification up) until it loads again.
+                .setLoadErrorHandlingPolicy(PatientLoadPolicy())
         )
         // Start a song once a second is buffered (the default waits for 2.5 s). After a stall, wait for 5 s before
         // going on, so a slow connection gives one short pause instead of stopping and starting every second. Keep up
@@ -455,7 +457,13 @@ class ExoEngine(
         // still waiting for the song after 8 s: say the connection is weak (it plays on as soon as it loads)
         val gen = ++stallGen
         if (playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
-            handler.postDelayed({ if (gen == stallGen && player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) { events?.onWeak(true); onWeakRetry() } }, 8_000)
+            handler.postDelayed({
+                if (gen == stallGen && player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
+                    events?.onWeak(true)
+                    onWeakRetry()
+                    lighten()
+                }
+            }, 8_000)
         } else if (playbackState == Player.STATE_READY && networkRetries == 0) events?.onWeak(false)
         if (playbackState == Player.STATE_ENDED) {
             val t = track ?: return
@@ -502,6 +510,31 @@ class ExoEngine(
             return
         }
         events?.onUnplayable(t, why)
+    }
+
+    /**
+     * The song has been waiting for data for a while: carry on from the same place in the lighter quality (or from a
+     * copy kept on the phone), which a weak connection can keep up with. The next song switches too. Nothing changes
+     * when the song already plays the lightest way; the player stays "loading" throughout, so the notification stays.
+     */
+    private fun lighten() {
+        val t = track ?: return
+        val idx = player.currentMediaItemIndex
+        if (idx < 0 || idx >= player.mediaItemCount) return
+        val cur = player.getMediaItemAt(idx)
+        val entry = cur.localConfiguration?.tag as? Entry ?: return
+        if (entry.track.id != t.id) return
+        val lighter = itemFor(t, entry.qid)
+        if (lighter.localConfiguration?.uri == cur.localConfiguration?.uri) return
+        val pos = player.currentPosition
+        player.replaceMediaItem(idx, lighter)
+        player.seekTo(idx, pos)
+        if (idx + 1 < player.mediaItemCount) {
+            val next = player.getMediaItemAt(idx + 1)
+            val ne = next.localConfiguration?.tag as? Entry ?: return
+            val nl = itemFor(ne.track, ne.qid)
+            if (nl.localConfiguration?.uri != next.localConfiguration?.uri) player.replaceMediaItem(idx + 1, nl)
+        }
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())

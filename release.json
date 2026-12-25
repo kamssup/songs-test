@@ -1,13 +1,12 @@
 {
-  "version": "1.7.14",
-  "date": "2026-12-23",
+  "version": "1.7.15",
+  "date": "2026-12-24",
   "whats_new": [
+    "A heart in the notification and on the lock screen: like or unlike the song playing without opening Songs.",
+    "When the connection drops, Songs keeps waiting for the song instead of giving up: the notification stays, Android no longer closes the app in the background, and the music carries on by itself when the signal comes back.",
+    "A song stuck loading for a few seconds switches to the lighter quality from the same place, so a weak connection keeps up.",
     "The big Play button on a playlist, album or mix shows Pause while it's playing, and pauses it.",
     "Songs picks and public playlists say who made them (\"By Songs\"), with the description under the title.",
-    "Website: song numbers in playlists count 1, 2, 3; the top search result's cover shows in full.",
-    "Works offline first: likes, new playlists, renames and songs added or removed are kept on your phone and sync when you're back online. Playlists, All songs and lyrics open with no connection.",
-    "A weak connection no longer stops the music: the song waits and carries on, in a lighter quality, and the next songs in the queue are saved ahead on Wi-Fi.",
-    "Songs picks: Top Hits, Fresh Finds, Chill Vibes and more, made from the library. Add any public playlist or pick to Your Library, and make your own playlists public or private.",
-    "Black and white with a red heart. Only the song has a colour: the song playing and the playlist pages take the colour of its cover."
+    "Website: song numbers in playlists count 1, 2, 3; the top search result's cover shows in full."
   ]
 }
