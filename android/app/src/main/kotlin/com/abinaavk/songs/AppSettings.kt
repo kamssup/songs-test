@@ -11,13 +11,13 @@ class AppSettings(private val store: PrefsStore) {
         val theme: String = "system",
         /** Streaming quality on Wi-Fi: high, normal or low */
         val wifiQuality: String = "high",
-        /** Streaming quality on mobile data: high, normal or low */
-        val cellQuality: String = "normal",
+        /** Streaming quality on mobile data: high, normal or low. Low by default (since 1.7.16): about 20 MB an hour. */
+        val cellQuality: String = "low",
         /** Quality of new downloads: high or normal */
         val downloadQuality: String = "high",
         val autoplay: Boolean = true,
-        /** Download songs only on Wi-Fi */
-        val wifiOnlyDownloads: Boolean = false,
+        /** Download songs only on Wi-Fi (on by default since 1.7.16, like most music apps) */
+        val wifiOnlyDownloads: Boolean = true,
         val checkUpdates: Boolean = true,
         /** Seconds to fade out the end and fade in the start of each song (0 = off) */
         val fadeSeconds: Int = 0,
@@ -48,10 +48,11 @@ class AppSettings(private val store: PrefsStore) {
         return Values(
             theme = store.get("set.theme") ?: "system",
             wifiQuality = store.get("set.wifiQuality") ?: oldQuality ?: "high",
-            cellQuality = store.get("set.cellQuality") ?: oldQuality ?: "normal",
+            // Mobile data defaults to Low: "normal" asked for the same 128 kbps copy as High, about 55 MB an hour.
+            cellQuality = store.get("set.cellQuality") ?: oldQuality ?: "low",
             downloadQuality = store.get("set.downloadQuality") ?: "high",
             autoplay = store.get("set.autoplay") != "false",
-            wifiOnlyDownloads = store.get("set.wifiOnly") == "true",
+            wifiOnlyDownloads = store.get("set.wifiOnly") != "false",
             checkUpdates = store.get("set.checkUpdates") != "false",
             fadeSeconds = store.get("set.fade")?.toIntOrNull()?.coerceIn(0, 12) ?: 0,
             skipSilence = store.get("set.skipSilence") == "true",

@@ -89,7 +89,7 @@ export function stampReport(body) { body.rs = reportSession; body.seq = ++report
 export function applyState(raw, { local = false } = {}) {
   if (!raw) return;
   const s = raw.state || raw;
-  if (!s || typeof s !== 'object' || !('queue' in s || 'track' in s || 'active_device_id' in s)) return;
+  if (!s || typeof s !== 'object' || s.unchanged || !('queue' in s || 'track' in s || 'active_device_id' in s)) return;
   const st = { ...s, server_ts: tsToMs(s.server_ts) };
   const old = ps().state;
   if (!local && typeof st.version === 'number' && old && typeof old.version === 'number' && st.version < old.version) return;
@@ -803,13 +803,16 @@ function setMediaPositionThrottled(pos, dur) {
   setMediaPosition(pos, dur);
 }
 
-export function reportNow(extra = {}) {
+export function reportNow(extra = {}, { routine = false } = {}) {
   const eng = getEngine();
   const { deviceId } = ps();
   if (!started || !deviceId || !isActive() || ps().local) return;
   const generation = sessionGeneration;
   // intendsPlay: a song still loading is about to play, not paused
   const body = { device_id: deviceId, cmd: 'report', position_ms: eng.getPosition(), is_playing: eng.intendsPlay, track_id: eng.track?.id, ...extra };
+  // The 5-second report names the state version this device has: when nothing changed the server answers in a few
+  // bytes ({unchanged: true}) instead of the whole queue, which is ignored below like any answer without a queue.
+  if (routine && ps().state?.version != null) body.known_version = ps().state.version;
   // the last seek, pause or resume this device has seen: a report made before a newer one is ignored by the server
   const ctl = ps().state?.control_id;
   if (body.control_id == null && ctl != null) body.control_id = ctl;
@@ -878,7 +881,7 @@ function startTimers() {
       await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
     } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
   }, 8000);
-  repTimer = setInterval(() => { if (!ps().local && isActive() && getEngine().playing) reportNow(); }, 5000);
+  repTimer = setInterval(() => { if (!ps().local && isActive() && getEngine().playing) reportNow({}, { routine: true }); }, 5000);
   watchdog = setInterval(() => { if (!ps().local && es && Date.now() - lastEvent > 30000) { es.close(); es = null; playerStore.set({ connected: false }); connect(); } }, 5000);
   addListeners();
 }

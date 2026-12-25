@@ -687,7 +687,19 @@ def command(gs, user, sender_id, cmd, a: dict) -> dict:
             if st["active"] and sender_id != st["active"] and cmd != "report":
                 gs.hub.publish(uid, "device_command", {"cmd": cmd, "args": {k: v for k, v in a.items() if k not in ("device_id", "cmd")},
                                                        "from_device_id": sender_id}, device_id=st["active"])
+        if cmd == "report" and not notify and not a.get("ended") and core.to_int(a.get("known_version")) == st["version"]:
+            # A routine progress report from a device that already has this state: answer with a few numbers instead
+            # of the whole queue. With a long queue the full answer is about half a kilobyte per song, and a phone
+            # reports every 5 seconds, which came to around 100 MB an hour of mobile data for a 300-song queue.
+            return report_ack(gs, st, t)
         return state_out(gs, uid, st, t, admin)
+
+
+def report_ack(gs, st, t) -> dict:
+    """The short answer to a progress report when nothing changed (see command)."""
+    return {"unchanged": True, "version": st["version"], "server_ts": t,
+            "position_ms": live_position(st, t, gs) if current_item(st) else 0, "is_playing": bool(st["playing"]),
+            "active_device_id": st["active"], "seek_id": int(st.get("seek_id") or 0), "control_id": int(st.get("control_id") or 0)}
 
 
 # --------------------------------------------------------------------------- autoplay
