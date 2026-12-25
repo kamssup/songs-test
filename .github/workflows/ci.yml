@@ -45,9 +45,10 @@ jobs:
       - name: New-screen pictures
         if: always()
         run: |
-          for f in test-results/shots/*.png; do
+          for d in test-results/*/; do [ -f "$d/error-context.md" ] && { echo "CTX-BEGIN $d"; cat "$d/error-context.md"; echo "CTX-END"; }; done
+          for f in test-results/shots/*.png test-results/*/test-failed-*.png; do
             [ -f "$f" ] || continue
-            n=$(basename "$f"); echo "SHOT-BEGIN $n"; base64 -w 0 "$f"; echo; echo "SHOT-END $n"
+            n=$(echo "$f" | tr / _); echo "SHOT-BEGIN $n"; base64 -w 0 "$f"; echo; echo "SHOT-END $n"
           done
       - run: npx playwright test e2e/screenshots.spec.js
         if: always()
