@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import ipaddress
 import smtplib
 import sqlite3
 import threading
@@ -63,7 +64,9 @@ class Config:
         self.port = int(g("PORT", 8004))
         self.data = Path(g("DATA", ROOT / "data")).expanduser().resolve()
         self.base_url = (g("BASE_URL", "") or "").rstrip("/")
-        self.secure_cookie = _bool(g("SECURE_COOKIE"), False)
+        # A site served over https gets Secure cookies (and HSTS) unless told otherwise: without it the login cookie
+        # could be sent over plain http.
+        self.secure_cookie = _bool(g("SECURE_COOKIE"), self.base_url.startswith("https://"))
         self.trust_proxy = _bool(g("TRUST_PROXY"), False)
         self.registration = (g("REGISTRATION", "invite") or "invite").lower()
         self.google_client_id = g("GOOGLE_CLIENT_ID", "") or ""
@@ -340,7 +343,29 @@ def page_args(default=50, maximum=200):
 
 
 def client_ip() -> str:
-    return request.remote_addr or "0.0.0.0"
+    """The visitor's address, for rate limits and the admin log.
+
+    Behind Cloudflare's tunnel every request reaches Songs from this machine (127.0.0.1), so without this all visitors
+    shared one address: one person's failed logins locked everyone out, and the sign-up limit was for the whole
+    internet. Cloudflare puts the visitor's address in CF-Connecting-IP. It is only believed when the request came
+    from this machine itself (a tunnel or proxy here), because anyone talking to Songs directly could send that header
+    with any value. With GSONGS_TRUST_PROXY on, ProxyFix has already put the forwarded address in remote_addr.
+    """
+    ip = request.remote_addr or "0.0.0.0"
+    fwd = (request.headers.get("CF-Connecting-IP") or "").strip()
+    if fwd and _loopback(ip):
+        try:
+            return str(ipaddress.ip_address(fwd))
+        except ValueError:
+            pass
+    return ip
+
+
+def _loopback(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip).is_loopback
+    except ValueError:
+        return False
 
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")

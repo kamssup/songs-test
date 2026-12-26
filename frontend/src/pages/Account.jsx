@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { authStore, refreshMe, logout, toast, toastError } from '../lib/stores';
 import { api, patch, post, del, coverUrl } from '../lib/api';
@@ -235,10 +236,12 @@ function DeleteAccount({ user }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // An account made with Google has no password: it is confirmed by typing the account's email instead.
+  const google = user.has_password === false;
   const go = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
-    try { await del('/api/me', { password: pw }); window.location.href = '/'; } catch (e2) { setErr(e2.message); setBusy(false); }
+    try { await del('/api/me', google ? { confirm_email: pw.trim() } : { password: pw }); window.location.href = '/'; } catch (e2) { setErr(e2.message); setBusy(false); }
   };
   return (
     <Section id="delete" title="Delete account">
@@ -247,8 +250,10 @@ function DeleteAccount({ user }) {
       {open && (
         <Modal title="Delete account" onClose={() => setOpen(false)}>
           <form onSubmit={go}>
-            <p>Are you sure you want to delete <b>{user.email}</b>? {user.has_password !== false ? 'Enter your password to confirm.' : ''}</p>
-            <label className="field">Password<input className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required={user.has_password !== false} data-testid="account-delete-password" /></label>
+            <p>Are you sure you want to delete <b>{user.email}</b>? {google ? 'Type your email to confirm.' : 'Enter your password to confirm.'}</p>
+            {google
+              ? <label className="field">Your email<input className="input" type="email" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} required data-testid="account-delete-email" /></label>
+              : <label className="field">Password<input className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required data-testid="account-delete-password" /></label>}
             {err && <p role="alert" style={{ color: 'var(--danger)' }}>{err}</p>}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
@@ -275,6 +280,7 @@ export default function Account() {
       <OtherApps />
       <Sessions />
       <DeleteAccount user={user} />
+      <nav className="auth-legal account-legal" aria-label="Legal"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></nav>
     </div>
   );
 }

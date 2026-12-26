@@ -162,9 +162,11 @@ import com.abinaavk.songs.core.Playlist
 import com.abinaavk.songs.core.SyncMath
 import com.abinaavk.songs.core.Track
 import com.abinaavk.songs.graph
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.util.Calendar
 
@@ -904,7 +906,11 @@ fun rememberPosition(app: AppUi, everyMs: Long = 500): Long {
     var pos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(ui.state, ui.isActive, everyMs) {
         while (true) {
-            pos = app.sync?.currentPosition() ?: SyncMath.livePosition(ui.state, System.currentTimeMillis(), ui.skewMs)
+            // ExoPlayer may only be read on the main thread; the app always runs this on main, but Compose tests
+            // can resume it on a worker, so make it explicit
+            pos = withContext(Dispatchers.Main.immediate) {
+                app.sync?.currentPosition() ?: SyncMath.livePosition(ui.state, System.currentTimeMillis(), ui.skewMs)
+            }
             delay(if (ui.state?.is_playing == true) everyMs else 500)
         }
     }

@@ -579,6 +579,24 @@ kbd { font: 600 11px var(--font); background: var(--panel); border: 1px solid va
 .auth-switch { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 24px; }
 .auth-switch a { font-weight: 700; color: var(--text); }
 .auth-note { background: var(--elev); border-radius: 14px; padding: 12px 14px; margin: 0 0 16px; }
+.auth-consent { font-size: 13px; text-align: center; margin: 0 0 16px; }
+.auth-consent a, .auth-legal a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.auth-legal { display: flex; justify-content: center; gap: 20px; margin-top: 20px; font-size: 13px; }
+.auth-legal a { color: var(--muted); padding: 12px 4px; }
+/* privacy and terms: the sign-in card, wider and left aligned for reading */
+.legal-card { width: min(720px, 100%); }
+.legal-card h1 { margin-bottom: 4px; }
+.legal-card h2 { font-size: 19px; margin: 28px 0 8px; }
+.legal-card p, .legal-card li { line-height: 1.6; }
+.legal-card ul { padding-left: 20px; margin: 0; }
+.legal-card li + li { margin-top: 8px; }
+.legal-card a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.legal-date { text-align: center; margin: 0 0 20px; font-size: 13px; }
+.legal-lead { font-size: 17px; }
+.legal-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--elev2); }
+.legal-foot a { padding: 12px 4px; text-decoration: none; color: var(--muted); }
+.legal-wrap { align-items: flex-start; }
+.legal-card > a:first-child { display: block; width: fit-content; margin: 0 auto; }
 .auth-hint { text-align: center; margin: -8px 0 16px; }
 .install-apk { margin: 14px 0; padding: 14px; border-radius: 16px; background: var(--elev); }
 .install-apk p { margin: 0 0 10px; }

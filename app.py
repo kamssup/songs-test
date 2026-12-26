@@ -20,6 +20,7 @@ import sys
 import threading
 from pathlib import Path
 
+from markupsafe import escape
 from flask import Flask, g, jsonify, make_response, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
@@ -210,12 +211,38 @@ def _install_frontend(app: Flask, dist_for):
                 return resp
             if "." in path.rsplit("/", 1)[-1]:   # missing asset: real 404, not the app shell
                 raise ApiError(404, "not_found", "File not found.")
-        resp = send_from_directory(dist, "index.html", max_age=0)
+        resp = make_response(_index_html(index, core.cfg()))
+        resp.mimetype = "text/html"
         resp.headers["Cache-Control"] = "no-cache"
         return resp
 
 
+def _index_html(index: Path, c) -> str:
+    """The app page with link-preview tags (WhatsApp, Telegram, Slack...). They need full addresses, which only the
+    server knows (GSONGS_BASE_URL, else the address the visitor used), so they are added here, not at build time.
+    Every page shows the same generic preview: songs and playlists need a login, so their names stay private."""
+    html = index.read_text(encoding="utf-8")
+    base = c.base_url or request.host_url.rstrip("/")
+    title = "Songs"
+    desc = "Your own music library, streamed anywhere."
+    tags = "".join([
+        '<meta property="og:type" content="website" />',
+        '<meta property="og:site_name" content="Songs" />',
+        '<meta property="og:title" content="%s" />' % title,
+        '<meta property="og:description" content="%s" />' % desc,
+        '<meta property="og:url" content="%s" />' % escape(base + request.path),
+        '<meta property="og:image" content="%s/og.png?v=1" />' % escape(base),
+        '<meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />',
+        '<meta property="og:image:alt" content="Songs: your own music library, streamed anywhere." />',
+        '<meta name="twitter:card" content="summary_large_image" />',
+    ])
+    return html.replace("</head>", tags + "</head>", 1)
+
+
 # --------------------------------------------------------------------------- background threads
+AUDIT_IP_DAYS = 365
+
+
 def maintenance_once(gs: GS):
     d, t = gs.db, core.now()
     d.x("DELETE FROM sessions WHERE expires_at<?", (t,))
@@ -224,6 +251,8 @@ def maintenance_once(gs: GS):
     d.x("DELETE FROM oauth_states WHERE created_at<?", (t - 3600,))
     d.x("DELETE FROM pending_links WHERE expires_at<?", (t,))
     d.x("DELETE FROM password_resets WHERE expires_at<?", (t - 86400,))
+    # The admin log keeps what happened, but the address it came from only for a year (the privacy page says so).
+    d.x("UPDATE audit_log SET ip=NULL WHERE ip IS NOT NULL AND ts<?", (t - AUDIT_IP_DAYS * 86400,))
     try:
         import workers
         workers.purge_deleted(gs)
