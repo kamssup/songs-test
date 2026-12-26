@@ -182,8 +182,21 @@ fun LoginScreen(activity: MainActivity) {
             Text(it, color = e.text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().background(e.elev, RoundedCornerShape(12.dp)).padding(14.dp))
         }
-        Spacer(Modifier.height(40.dp))
+        // Signing in (or signing up with Google) means agreeing to the terms: say so, with both pages a tap away.
+        Spacer(Modifier.height(28.dp))
+        Text("By continuing you agree to the Terms and the Privacy page.", color = e.muted, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("login-consent"))
+        Row {
+            TextButton(onClick = { openPage(activity, graph.api.url("terms").toString()) }) { Text("Terms", color = e.text) }
+            TextButton(onClick = { openPage(activity, graph.api.url("privacy").toString()) }) { Text("Privacy", color = e.text) }
+        }
+        Spacer(Modifier.height(24.dp))
     }
+}
+
+/** Opens a page of the Songs website in the phone's browser. */
+private fun openPage(activity: MainActivity, url: String) {
+    runCatching { activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
 }
 
 /** A pill-shaped "Continue with Google" button with the Google G. */

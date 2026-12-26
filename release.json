@@ -1,9 +1,10 @@
 {
-  "version": "1.7.16",
-  "date": "2026-12-25",
+  "version": "1.7.17",
+  "date": "2026-12-26",
   "whats_new": [
-    "Songs uses much less mobile data. While a song plays, the app and the website check in with the server every 5 seconds, and each answer used to carry the whole queue (about 100 MB an hour with a 300-song queue). Now the answer is a few bytes unless something changed.",
-    "On mobile data, songs stream at Low by default: the 48 kbps copy, about 20 MB an hour. Normal used the same 128 kbps copy as High (about 55 MB an hour), so Settings > Media quality now shows High and Low with what an hour costs. A quality you picked yourself stays.",
-    "Downloads wait for Wi-Fi unless you turn on Download over mobile data in Settings > Data saving and offline."
+    "Privacy and Terms pages, linked from sign-in, Account and the app's Privacy settings.",
+    "Accounts made with Google can be deleted now: type your email to confirm.",
+    "Safer sign-in: failed attempts are counted per person, so one visitor can no longer lock everyone out, and the login cookie is only sent over https.",
+    "Links to Songs show a proper preview card when shared."
   ]
 }

@@ -273,7 +273,7 @@ def test_config_endpoint(app, make_app, tmp_path, monkeypatch):
     cfg = app.test_client().get("/api/auth/config").get_json()
     assert cfg == {"registration": "invite", "google": False, "setup_needed": True, "transcoding": False, "downloads": True,
                    "wrapped_years": [], "stream_formats": ["opus"] if app.extensions["gs"].cfg.ffmpeg else [],
-                   "api_version": 1, "android": None}
+                   "api_version": 1, "android": None, "mail": False, "operator": {"name": "", "email": ""}}
     add_user(app, "a@example.com")
     assert app.test_client().get("/api/auth/config").get_json()["setup_needed"] is False
 

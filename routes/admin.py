@@ -1067,7 +1067,21 @@ def _setting_checks():
             _bad("wrapped_years must be a list of years.")
         return sorted(set(v), reverse=True)
 
-    return {"wrapped_years": years, "registration": reg, "process_audio": boolean, "stream_copies": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
+    def text(n):
+        def f(v):
+            if v is not None and (not isinstance(v, str) or len(v.strip()) > n):
+                _bad(f"Expected text of up to {n} characters.")
+            return (v or "").strip()
+        return f
+
+    def email(v):
+        v = (v or "").strip().lower() if isinstance(v, str) or v is None else _bad("Expected an email address.")
+        if v and not core.valid_email(v):
+            _bad("Enter a valid contact email.")
+        return v
+
+    return {"operator_name": text(100), "contact_email": email,
+            "wrapped_years": years, "registration": reg, "process_audio": boolean, "stream_copies": boolean, "keep_original": boolean, "make_opus": boolean, "make_flac": boolean,
             "aac_bitrate_k": intr(64, 512), "transcode_cache_mb": intr(0, 1_000_000), "allow_contribute": boolean,  # accepted from older admin pages, no longer used
             "allow_downloads": boolean, "max_queue": intr(10, 100000), "tidy_names": boolean, "lookup_online": boolean,
             "navidrome_enabled": boolean, "navidrome_write_tags": boolean, "downtify_enabled": boolean}

@@ -23,6 +23,7 @@ import Dialogs from './components/Dialogs';
 import Toasts from './components/Toasts';
 import { Empty, SkeletonRows } from './components/States';
 import { Login, Register, Forgot, ResetPassword } from './pages/Auth';
+import { Privacy, Terms } from './pages/Legal';
 import Home from './pages/Home';
 import Search from './pages/Search';
 import Library, { SongsPage } from './pages/Library';
@@ -163,6 +164,8 @@ export default function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<Forgot />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="/*" element={<Gate />} />
       </Routes>
       <Toasts />
