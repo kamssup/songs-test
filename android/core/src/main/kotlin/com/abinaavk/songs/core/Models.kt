@@ -336,6 +336,8 @@ data class PlayerState(
     /** Raised on every seek, play, skip, pause or resume; sent back in progress reports so a late one can't undo them.
      *  Null on older servers. */
     val control_id: Long? = null,
+    /** The short answer to a routine progress report: nothing changed, so it carries no queue. Never apply it. */
+    val unchanged: Boolean = false,
 )
 
 @Serializable

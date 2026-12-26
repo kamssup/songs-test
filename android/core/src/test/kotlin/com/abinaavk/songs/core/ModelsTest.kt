@@ -19,6 +19,15 @@ class ModelsTest {
         assertEquals(Compat.Status.SERVER_TOO_OLD, Compat.check(c, 1))
     }
 
+    @Test fun shortReportAnswerIsMarkedUnchanged() {
+        val s = SongsJson.decodeFromString(PlayerState.serializer(),
+            """{"unchanged":true,"version":12,"server_ts":1797747500.2,"position_ms":5000,"is_playing":true,"active_device_id":"p1","seek_id":3,"control_id":4}""")
+        assertTrue(s.unchanged)
+        assertTrue(s.queue.isEmpty())
+        val full = SongsJson.decodeFromString(PlayerState.serializer(), """{"version":12,"queue":[]}""")
+        assertTrue(!full.unchanged)
+    }
+
     @Test fun otherApps() {
         val o = SongsJson.decodeFromString(OtherApps.serializer(),
             """{"available":true,"ready":true,"state":"running","url":"https://songs.abinaavk.com/navidrome","username":"abi","password_set_at":1797747500.2}""")

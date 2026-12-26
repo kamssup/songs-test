@@ -436,7 +436,7 @@ class PlayerSync(
             launch {
                 while (isActive) {
                     delay(5000)
-                    if (!ps.local && this@PlayerSync.isActive && engine.playing) reportNow()
+                    if (!ps.local && this@PlayerSync.isActive && engine.playing) reportNow(routine = true)
                 }
             }
             launch {
@@ -454,6 +454,7 @@ class PlayerSync(
 
     // ------------------------------------------------------------------ state
     fun applyState(s: PlayerState, local: Boolean = false) {
+        if (s.unchanged) return    // a short "nothing changed" answer carries no queue
         val old = ps.state
         if (!local && old != null && s.version < old.version) return
         set { it.copy(state = s, devices = s.devices.ifEmpty { it.devices }) }
@@ -691,18 +692,25 @@ class PlayerSync(
         if (ended) put("ended", true)
     }
 
-    fun reportNow(extra: JsonObject? = null) {
+    /**
+     * Tells the server where this phone is in the song. A [routine] report (the one every 5 seconds) names the state
+     * version this phone has, and the server then answers in a few bytes when nothing changed, instead of sending the
+     * whole queue back every time (about 100 MB an hour of mobile data with a 300-song queue).
+     */
+    fun reportNow(extra: JsonObject? = null, routine: Boolean = false) {
         val id = ps.deviceId ?: return
         if (!started || !isActive || ps.local) return
         val gen = generation
         val t = engine.track
+        val known = ps.state?.version
         val base = buildJsonObject {
             put("position_ms", engine.position()); put("is_playing", engine.playing)
             if (t != null) put("track_id", t.id)
+            if (routine && extra == null && known != null) put("known_version", known)
         }
         val body = withQid(JsonObject(base + (extra ?: JsonObject(emptyMap()))))
         scope.launch {
-            runCatching { api.command(id, "report", body) }.getOrNull()?.let { if (gen == generation) applyState(it) }
+            runCatching { api.command(id, "report", body) }.getOrNull()?.let { if (gen == generation && !it.unchanged) applyState(it) }
         }
     }
 

@@ -1,12 +1,9 @@
 {
-  "version": "1.7.15",
-  "date": "2026-12-24",
+  "version": "1.7.16",
+  "date": "2026-12-25",
   "whats_new": [
-    "A heart in the notification and on the lock screen: like or unlike the song playing without opening Songs.",
-    "When the connection drops, Songs keeps waiting for the song instead of giving up: the notification stays, Android no longer closes the app in the background, and the music carries on by itself when the signal comes back.",
-    "A song stuck loading for a few seconds switches to the lighter quality from the same place, so a weak connection keeps up.",
-    "The big Play button on a playlist, album or mix shows Pause while it's playing, and pauses it.",
-    "Songs picks and public playlists say who made them (\"By Songs\"), with the description under the title.",
-    "Website: song numbers in playlists count 1, 2, 3; the top search result's cover shows in full."
+    "Songs uses much less mobile data. While a song plays, the app and the website check in with the server every 5 seconds, and each answer used to carry the whole queue (about 100 MB an hour with a 300-song queue). Now the answer is a few bytes unless something changed.",
+    "On mobile data, songs stream at Low by default: the 48 kbps copy, about 20 MB an hour. Normal used the same 128 kbps copy as High (about 55 MB an hour), so Settings > Media quality now shows High and Low with what an hour costs. A quality you picked yourself stays.",
+    "Downloads wait for Wi-Fi unless you turn on Download over mobile data in Settings > Data saving and offline."
   ]
 }

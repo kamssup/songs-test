@@ -366,14 +366,20 @@ private fun QualitySettings() {
     val s by graph.settings.values.collectAsState()
     val cfg by graph.config.collectAsState()
     val converts = cfg?.transcoding == true
+    // The server's small streaming copies come in two sizes (Opus 128 and 48 kbps), so Normal would play the same
+    // copy as High: show the two real choices with what an hour of listening costs.
+    val copies = cfg?.stream_formats?.contains("opus") == true
     val labels = listOf("high" to ("High" to "Best sound"), "normal" to ("Normal" to "Good sound, less data"), "low" to ("Low" to "Uses the least data"))
+    val streamLabels = if (copies && !converts) listOf("high" to ("High" to "Best sound, about 55 MB an hour"), "low" to ("Low" to "Good sound, about 20 MB an hour"))
+        else labels
+    fun shown(v: String) = if (copies && !converts && v == "normal") "high" else v
     Page {
-        if (!converts) Note("Your Songs server plays the original files, so these choices take effect once audio conversion is turned on in Admin > Settings on the website.")
+        if (!converts && !copies) Note("Your Songs server plays the original files, so these choices take effect once audio conversion is turned on in Admin > Settings on the website.")
         if (s.dataSaver) Note("Data saver is on, so songs stream at Low quality.")
         Group("Streaming on Wi-Fi")
-        for ((k, l) in labels) RadioRow(l.first, l.second, s.wifiQuality == k) { graph.settings.setWifiQuality(k) }
+        for ((k, l) in streamLabels) RadioRow(l.first, l.second, shown(s.wifiQuality) == k) { graph.settings.setWifiQuality(k) }
         Group("Streaming on mobile data")
-        for ((k, l) in labels) RadioRow(l.first, l.second, s.cellQuality == k) { graph.settings.setCellQuality(k) }
+        for ((k, l) in streamLabels) RadioRow(l.first, l.second, shown(s.cellQuality) == k) { graph.settings.setCellQuality(k) }
         Group("Downloads")
         for ((k, l) in labels.take(2)) RadioRow(l.first, l.second, s.downloadQuality == k) { graph.settings.setDownloadQuality(k) }
         Note("New downloads use this quality. Songs already downloaded keep theirs.")
