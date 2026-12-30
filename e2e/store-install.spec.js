@@ -1,7 +1,7 @@
 import { test, expect, isPhone } from './fixtures.js';
 
 // People install the Android app with the Gaia Store app: the website never hands out the APK.
-const STORE_PAGE = 'https://store.gaiasentinel.online/app/com.abinaavk.songs';
+const STORE_PAGE = 'https://store.gaiake.com/app/com.abinaavk.songs';
 
 test.beforeEach(async ({ freshUser }) => { void freshUser; });
 

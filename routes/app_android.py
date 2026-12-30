@@ -37,7 +37,7 @@ API_VERSION = 1
 
 # Where people get the app: its page in the Gaia Store, which opens the Gaia Store app (or offers to install it).
 STORE_PACKAGE = "online.gaiasentinel.store"
-STORE_PAGE = "https://store.gaiasentinel.online/app/com.abinaavk.songs"
+STORE_PAGE = "https://store.gaiake.com/app/com.abinaavk.songs"
 
 APP_SCHEMES = ("songs", "songs-debug")     # release app, test build
 CHALLENGE_COOKIE = "gs_app_challenge"
