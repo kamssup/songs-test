@@ -163,7 +163,7 @@ The table mirrors `frontend/src/lib/shortcuts.js`, which also drives the in-app 
 
 A native Android app lives in [`android/`](android/README.md): background playback with lock screen and Bluetooth
 controls, offline downloads, uploads, device switching and the same layout as the website. It updates itself from this
-server. Install it with the Gaia Store app (https://store.gaiasentinel.online/app/com.abinaavk.songs); the website
+server. Install it with the Gaia Store app (https://store.gaiake.com/app/com.abinaavk.songs); the website
 sends people there and never hands out the APK itself.
 See [android/README.md](android/README.md) for the one-time signing key setup and how releases work.
 

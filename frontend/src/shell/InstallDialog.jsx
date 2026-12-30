@@ -7,7 +7,7 @@ import { installStore, installMode, installSteps, promptInstall, detectPlatform 
 import { authStore } from '../lib/stores';
 
 // People install the Android app with the Gaia Store app; the website never hands out the APK.
-export const STORE_PAGE = 'https://store.gaiasentinel.online/app/com.abinaavk.songs';
+export const STORE_PAGE = 'https://store.gaiake.com/app/com.abinaavk.songs';
 const STORE_PACKAGE = 'online.gaiasentinel.store';
 
 /** The published Android app ({version_code, version_name, store_url}), or null when the server has none. */
