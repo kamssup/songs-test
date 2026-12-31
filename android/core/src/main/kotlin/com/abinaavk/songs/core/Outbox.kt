@@ -274,7 +274,16 @@ class Outbox(private val store: KeyValueStore, private val key: String = "outbox
     /** What one [flush] did: changes sent, and messages for changes the server refused (they were dropped). */
     data class Result(val sent: Int, val refused: List<String>, val waiting: Int)
 
-    /** Sends the waiting changes in order. Stops at the first network failure (they stay for the next try). */
+    /** Counts a failed try of [o]. False once it failed [MAX_TRIES] times, so one bad change can't hold up the rest. */
+    private fun keepFor(o: JsonObject): Boolean = synchronized(lock) {
+        val tries = (o["tries"]?.jsonPrimitive?.longOrNull ?: 0) + 1
+        val i = ops.indexOfFirst { it === o }
+        if (i >= 0) { ops[i] = JsonObject(o + ("tries" to JsonPrimitive(tries))); save() }
+        tries < MAX_TRIES
+    }
+
+    /** Sends the waiting changes in order. Stops at the first network failure or passing fault on the server (they stay
+     *  for the next try). */
     suspend fun flush(api: SongsApi): Result = sending.withLock {
         var sent = 0
         val refused = mutableListOf<String>()
@@ -286,10 +295,11 @@ class Outbox(private val store: KeyValueStore, private val key: String = "outbox
             } catch (e: ApiException) {
                 if (e.isNetwork) break
                 if (e.isAuth) throw e
+                if (e.isPassing && keepFor(o)) break
                 // gone or not allowed any more: the server's answer wins
                 if (!(opOf(o) == "delete" && e.status == 404)) refused.add(e.message)
             }
-            synchronized(lock) { if (ops.firstOrNull() === o) ops.removeAt(0); save() }
+            synchronized(lock) { if (ops.firstOrNull()?.minus("tries") == o.minus("tries")) ops.removeAt(0); save() }
         }
         Result(sent, refused, size)
     }
@@ -323,4 +333,6 @@ class Outbox(private val store: KeyValueStore, private val key: String = "outbox
             "save" -> if (id!! > 0) api.savePlaylist(id, o["on"]?.jsonPrimitive?.booleanOrNull == true)
         }
     }
+
+    private companion object { const val MAX_TRIES = 10 }
 }

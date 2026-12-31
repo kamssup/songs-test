@@ -42,6 +42,8 @@ class ApiException(
 ) : IOException(message) {
     val isNetwork: Boolean get() = status == 0
     val isAuth: Boolean get() = status == 401
+    /** Not an answer to the request itself: too many at once, a timeout or a fault on the server. Worth trying again. */
+    val isPassing: Boolean get() = status == 408 || status == 429 || status >= 500
 }
 
 /** Where the app keeps small strings (the session cookie). Android backs it with private SharedPreferences. */
@@ -191,6 +193,9 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
             val text = runCatching { res.body?.string() }.getOrNull().orEmpty()
             res.close()
             val err = runCatching { SongsJson.decodeFromString(ApiErrorBody.serializer(), text) }.getOrNull()
+            // A stopped or restarting server is answered for by the proxy in front of it (nginx 502 to 504, Cloudflare
+            // 520 to 530), without the server's own error message: that is no connection, like on the website.
+            if (err?.error == null && (res.code in 502..504 || res.code in 520..530)) throw ApiException(0, "network", "The server can't be reached right now.")
             throw ApiException(res.code, err?.error ?: "http_${res.code}", err?.message ?: defaultMessage(res.code), err)
         }
         return res

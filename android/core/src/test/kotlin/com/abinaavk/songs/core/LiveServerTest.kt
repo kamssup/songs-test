@@ -392,6 +392,81 @@ class LiveServerTest {
         a.command(dev, "pause")
     }
 
+    /** Two devices of one listener, both running the app's real sync code against the server. */
+    private inner class TwoDevices(email: String) {
+        val a = runBlocking { signedIn(email) }
+        val phoneEngine = FakeEngine()
+        val phone = PlayerSync(a, phoneEngine, scope, MemoryStore(), { false }, "Phone", "phone").also { phoneEngine.events = it }
+        val otherEngine = FakeEngine()
+        val other = PlayerSync(runBlocking { signedIn(email) }, otherEngine, scope, MemoryStore(), { false }, "Tablet", "tablet").also { otherEngine.events = it }
+        val songs = runBlocking { a.tracks(limit = 6).items }
+        fun server() = runBlocking { a.playerState() }
+
+        init {
+            onMain { phone.start(); other.start() }
+            waitFor("both ready") { phone.ui.value.ready && phone.ui.value.connected && other.ui.value.ready && other.ui.value.connected }
+            onMain { runBlocking {
+                phone.cmd("shuffle", buildJsonObject { put("mode", JsonPrimitive("off")) })
+                phone.cmd("repeat", buildJsonObject { put("value", JsonPrimitive("off")) })
+                phone.cmd("pause")
+            } }
+        }
+
+        /** The phone plays songs[0] and both devices know it. */
+        fun playOnPhone() {
+            onMain { phone.playTracks(songs.take(3), 0) }
+            waitFor("the phone plays") { phoneEngine.playing && phoneEngine.track?.id == songs[0].id && phone.isActive && phone.ui.value.state?.track?.id == songs[0].id }
+            waitFor("the other device sees it") { other.ui.value.state?.let { it.track?.id == songs[0].id && it.is_playing && it.active_device_id == phone.ui.value.deviceId } == true }
+        }
+
+        fun stop() = onMain { runBlocking { phone.cmd("pause") }; phone.stop(); other.stop() }
+    }
+
+    @Test fun aSongPickedOnAnotherDevicePlaysOnThePhone() {
+        val d = TwoDevices("remote@example.com")
+        d.playOnPhone()
+        // tapped in a list, on the device that isn't playing
+        onMain { d.other.playTracks(d.songs, 4) }
+        waitFor("the phone changes song") { d.phoneEngine.track?.id == d.songs[4].id && d.phoneEngine.playing }
+        assertEquals(d.phone.ui.value.deviceId, d.server().active_device_id, "the music stays on the phone")
+        assertNull(onMain { d.otherEngine.track }, "the other device stays silent")
+        // Shuffle on the other device: the same
+        onMain { d.other.shuffleTracks(d.songs) }
+        waitFor("shuffled on the phone") { d.phone.ui.value.state?.shuffle == true && d.phoneEngine.track?.id == d.phone.ui.value.state?.track?.id }
+        assertEquals(d.phone.ui.value.deviceId, d.server().active_device_id)
+        assertNull(onMain { d.otherEngine.track })
+        // Nothing playing any more: a tap plays where it is tapped
+        onMain { runBlocking { d.phone.cmd("pause") } }
+        waitFor("the pause is seen") { d.other.ui.value.state?.is_playing == false }
+        onMain { d.other.playTracks(d.songs, 1) }
+        waitFor("plays on the tapped device") { d.otherEngine.track?.id == d.songs[1].id && d.phoneEngine.track == null }
+        onMain { runBlocking { d.other.cmd("pause") } }
+        d.stop()
+    }
+
+    @Test fun previousOnAnotherDeviceRightAfterASongChangeReachesThePhone() {
+        val d = TwoDevices("remote@example.com")
+        d.playOnPhone()
+        onMain { d.phoneEngine.finishSong() }     // songs[0] ends, the phone moves on to songs[1]
+        waitFor("everyone is on the second song") { d.other.ui.value.state?.track?.id == d.songs[1].id }
+        onMain { d.other.prev() }
+        waitFor("the server goes back") { d.other.ui.value.state?.track?.id == d.songs[0].id }
+        waitFor("the phone goes back too", 3_000) { d.phoneEngine.track?.id == d.songs[0].id && d.phoneEngine.playing }
+        d.stop()
+    }
+
+    @Test fun thePhoneFollowsEverySkipFromAnotherDevice() {
+        val d = TwoDevices("remote@example.com")
+        d.playOnPhone()
+        for (want in listOf(1, 2)) {
+            onMain { d.other.next() }
+            waitFor("song $want on the phone", 3_000) { d.phoneEngine.track?.id == d.songs[want].id && d.phoneEngine.playing }
+        }
+        onMain { d.other.prev() }
+        waitFor("back to the second song", 3_000) { d.phoneEngine.track?.id == d.songs[1].id }
+        d.stop()
+    }
+
     @Test fun androidReleaseEndpoint() = runBlocking<Unit> {
         val a = signedIn("user@example.com")
         // The test server has no APK, so there is no release (and that's not an error).

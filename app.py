@@ -8,6 +8,7 @@ Usage:
 """
 from __future__ import annotations
 
+import gzip
 import importlib
 import logging
 import mimetypes
@@ -126,7 +127,27 @@ def _install_hooks(app: Flask):
             h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         if request.path.startswith("/api/") and "Cache-Control" not in h:
             h["Cache-Control"] = "no-store"
+        return _gzip_json(resp)
+
+
+GZIP_MIN = 1024
+
+
+def _gzip_json(resp):
+    """Compresses API answers. The player state carries the whole queue (about 220 KB with 500 songs, 6 % of that
+    compressed), and a phone on a weak connection waits for it at every skip. The event stream compresses itself
+    (routes/player.py); audio and images are already compressed."""
+    if (resp.mimetype != "application/json" or resp.is_streamed or resp.direct_passthrough or resp.status_code == 206
+            or "Content-Encoding" in resp.headers):
         return resp
+    resp.vary.add("Accept-Encoding")
+    if "gzip" not in request.accept_encodings:
+        return resp
+    data = resp.get_data()
+    if len(data) >= GZIP_MIN:
+        resp.set_data(gzip.compress(data, 5, mtime=0))
+        resp.headers["Content-Encoding"] = "gzip"
+    return resp
 
 
 GETTING_READY = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -5,6 +5,16 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed (Dec 30: the phone follows the song changed on another device)
+- **A song picked on another device plays where the music is (app and website).** Tapping a song on a laptop while the phone played moved the music to the laptop. While another device plays, this one is now its remote: the song changes there. With nothing playing, a tap still plays on the device it is made on, and to move the music use the device picker or "Resume here". Players send `follow_active` instead of naming themselves; the server plays on the tapping device when the playing one hasn't been heard from for 20 s, so a song is not sent to a tab that was just closed.
+- **Previous right after a song change is followed (app and website).** For 4 s after a song ended, going back to it from another device was taken for old news: every screen showed the first song while the phone played on with the second, until that ended. States now count by `control_id`/`seek_id`, not by the clock.
+- **Skips arrive quickly on weak connections.** API answers and the event stream are compressed (gzip) for clients that ask, as browsers and the app do: a state with 500 songs in the queue is 13 KB instead of 222 KB.
+- **A remote that loses its connection no longer stops the music (website).** Back online, a tab that was only the remote handed over its copy of the queue and paused the device playing.
+- **Skipping to a downloaded song plays it (website).** The player took its own stop of the old song for a pause made by the phone, and paused the new one.
+- **Changes made offline survive a server restart (app and website).** Likes and playlist edits waiting to be sent were dropped on a 429, a 500 or a sign-out, and in the app on the proxy's 502 too. They are now kept and tried again (10 times for a change the server can't take).
+- **Messages from the server aren't "You're offline" (website).** A 502 to 504 with Songs' own message (an import from a broken link) shows that message.
+- **Log in and Sign up wait for the server's sign-in methods (website).** On a slow connection the email form vanished while being filled in, and Sign up said "Registration is closed" for a moment.
+
 ### Fixed (Dec 23, Songs 1.7.14: full check of the app and the website)
 - **Play shows Pause (app).** The round Play button on a playlist, album, artist, Liked Songs, All songs, genre or mix page shows Pause while that list is playing, and pauses it, like the website.
 - **Who made it (app).** Songs picks and other people's playlists say "By Songs" / "By <name>" (it read "Songs pick • Songs"), and the description sits under the title and count instead of below Sort, Find and Select.

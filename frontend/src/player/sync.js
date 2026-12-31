@@ -80,7 +80,7 @@ function patchState(p) {
 
 // ---------------------------------------------------------------- state application
 let lastVersion = -1;
-let lastAdvance = { at: 0, prevId: null };
+let lastAdvance = { at: 0, prevId: null, base: null, waiting: false };
 // Heartbeats and progress reports are numbered within this page load (rs), so the server can drop one that arrives
 // after a newer one (a 5 s report after a 15 s one) instead of moving the position back.
 const reportSession = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
@@ -128,9 +128,10 @@ function reconcile(old, s) {
   const now = Date.now();
   const expected = livePosition(s, now, ps().skew);
   if (!eng.track || eng.track.id !== s.track.id) {
-    const justAdvanced = now - lastAdvance.at < 4000;
-    if (eng.track && justAdvanced && s.track.id === lastAdvance.prevId) return; // server has not caught up with our auto-advance yet
-    if (eng.track && now - eng.advancedAt < 4000 && s.track.id === eng.track.id) return;
+    // The server has not caught up with our auto-advance yet. A skip, seek or pause made since then (on another device)
+    // is newer than the song's end, so that state is followed even when it goes back to the song that ended.
+    const behind = (now - lastAdvance.at < 4000 || lastAdvance.waiting) && s.track.id === lastAdvance.prevId;
+    if (eng.track && behind && !commandedSince(lastAdvance.base, s)) return;
     logPlay(eng.track, eng.meter.current(), false);
     eng.load(s.track, { position: s.is_playing ? expected : s.position_ms || 0, autoplay: !!s.is_playing });
     return;
@@ -142,6 +143,11 @@ function reconcile(old, s) {
   const local = eng.getPosition();
   const want = s.is_playing ? expected : (s.position_ms || 0);
   if (shouldSeek(old, s, local, want, ps().buffering)) eng.seek(want);
+}
+
+/** Whether someone moved, paused or skipped the player after `base` (a song ending by itself raises only seek_id). */
+export function commandedSince(base, s) {
+  return !!base && ((s.control_id ?? 0) > (base.control_id ?? 0) || (s.seek_id ?? 0) > (base.seek_id ?? 0));
 }
 
 /**
@@ -198,10 +204,17 @@ export async function cmd(name, args = {}, offlineArgs = args) {
   const generation = sessionGeneration;
   const { deviceId } = ps();
   if (!deviceId) { toast('Player is still starting. Try again in a moment.'); return null; }
+  const mine = name === 'play' ? pending : null;   // the song this command started here (see startHere)
   try {
     const r = await post('/api/player/command', { device_id: deviceId, cmd: name, ...args });
     if (generation !== sessionGeneration) return null;
+    // The answer ends the wait for the server, whatever it says. When it is older than a state that came meanwhile
+    // (another device changed the song right after), follow that state: nothing else would bring it up again.
+    const held = mine && pending === mine;
+    if (held) pending = null;
+    const before = ps().state;
     if (r && (r.state || r.queue || 'is_playing' in r)) applyState(r);
+    if (held && before && ps().state === before) reconcile(before, before);
     return r;
   } catch (e) {
     if (generation !== sessionGeneration) return null;
@@ -363,7 +376,12 @@ async function tryLeaveLocal() {
     const s = ps().state;
     const eng = getEngine();
     let handoff;
-    if (s && s.track && s.queue?.length) {
+    const live = await get('/api/player/state');
+    if (generation !== sessionGeneration) return;
+    // A tab that was only the remote, or is paused while another device plays, has nothing to hand over: taking the
+    // player here would stop the music there. It follows the server again.
+    const elsewhere = !!live.is_playing && !!live.active_device_id && live.active_device_id !== ps().deviceId;
+    if (s && s.track && s.queue?.length && eng.track && (s.is_playing || !elsewhere)) {
       // keep_order: the offline queue is already in play order (shuffled or not), so the server must not mix it again
       handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'play', target_device_id: ps().deviceId, keep_order: true,
         track_ids: s.queue.map((e) => e.track.id), index: Math.max(0, s.queue_index), position_ms: eng.track ? eng.getPosition() : s.position_ms || 0,
@@ -373,7 +391,9 @@ async function tryLeaveLocal() {
       if (generation !== sessionGeneration) return;
       if (!s.is_playing) handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'pause' });
     } else {
-      handoff = await get('/api/player/state');
+      handoff = live;
+      // never start this tab by surprise
+      if (live.active_device_id === ps().deviceId && live.is_playing) handoff = await post('/api/player/command', { device_id: ps().deviceId, cmd: 'pause' });
     }
     if (generation !== sessionGeneration) return;
     // Keep the local queue until the complete handoff succeeds. A failed write must be retried.
@@ -523,8 +543,9 @@ export function addToQueue(tracks, nextUp = false) {
     return result;
   });
 }
-// Where a new "play" goes. A click on this device plays here, unless the person picked another device
-// from this one (the device picker) and that device is still the one playing: then this device is a remote.
+// Where a new "play" goes. While another device plays, this one is its remote: a song picked here changes the music
+// there (null: the server keeps it on the playing device, or plays here if that device just went away). A device
+// picked in the device picker is named outright. With nothing playing, a click plays on this device.
 const SSget = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
 const SSset = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch { /* ignore */ } };
 let remoteTarget = SSget('gs.remote');
@@ -537,8 +558,13 @@ export function playTarget() {
     if (!d || d.online !== false) return remoteTarget;
   }
   if (remoteTarget && s && s.active_device_id !== remoteTarget) setRemote(null);
+  if (s && s.is_playing && s.track && s.active_device_id && s.active_device_id !== me) {
+    const d = (s.devices || ps().devices || []).find((x) => x.id === s.active_device_id);
+    if (d && d.online !== false) return null;
+  }
   return me;
 }
+const targetArgs = (target) => (target ? { target_device_id: target } : { follow_active: true });
 
 /** Starts the tapped song on this device straight away, while the server is told. Skipped when another device
  *  plays, in a Jam (the server decides there) and when the song is not known yet. */
@@ -557,7 +583,7 @@ export function playTracks(tracks, index = 0, context = null) {
   if (ps().local) return localCmd('play', { track_ids: tracks.map((t) => t.id), index, context });
   const target = playTarget();
   startHere(tracks[index], target);
-  const base = { target_device_id: target };
+  const base = targetArgs(target);
   if (context && context.id != null && context.type) return cmd('play', { ...base, context: { type: context.type, id: context.id }, index }, { track_ids: tracks.map((t) => t.id), index, context });
   const [lo, hi] = playWindow(tracks.length, index);
   return cmd('play', { ...base, track_ids: tracks.slice(lo, hi).map((t) => t.id), index: index - lo, context: context || undefined });
@@ -576,7 +602,7 @@ export function playContext(type, id, index = 0, title, tracks, first) {
   if (ps().local) return localCmd('play', { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
   const target = playTarget();
   startHere(first || (tracks && tracks[index]), target);
-  return cmd('play', { target_device_id: target, context: { type, id, title }, index }, { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
+  return cmd('play', { ...targetArgs(target), context: { type, id, title }, index }, { track_ids: (tracks || []).map((t) => t.id), index, context: { type, id, title } });
 }
 /** Shuffle a list of tracks (used for "Shuffle" buttons): turns shuffle on and starts at a random song. */
 export async function shuffleTracks(tracks, context = null) {
@@ -586,14 +612,14 @@ export async function shuffleTracks(tracks, context = null) {
   const ids = tracks.map((t) => t.id);
   if (ps().local) return localCmd('play', { track_ids: ids, shuffle: true });
   // one command: shuffle on, a random first song, the rest mixed (the server picks, so every device agrees)
-  return cmd('play', { target_device_id: playTarget(), track_ids: ids, shuffle: true }, { track_ids: ids, shuffle: true });
+  return cmd('play', { ...targetArgs(playTarget()), track_ids: ids, shuffle: true }, { track_ids: ids, shuffle: true });
 }
 /** Shuffle a whole album, playlist, artist, Liked Songs or All songs by reference. Always returns a promise. */
 export async function shuffleContext(type, id, title, tracks) {
   if (tracks && tracks.length) remember(tracks);
   const offline = { track_ids: (tracks || []).map((t) => t.id), shuffle: true, context: { type, id, title } };
   if (ps().local) return localCmd('play', offline);
-  return cmd('play', { target_device_id: playTarget(), context: { type, id, title }, shuffle: true }, offline);
+  return cmd('play', { ...targetArgs(playTarget()), context: { type, id, title }, shuffle: true }, offline);
 }
 export function playTrackNow(track) { return playTracks([track], 0); }
 export function transferTo(id) { setRemote(id); return cmd('transfer', { target_device_id: id }); }
@@ -728,7 +754,7 @@ function wireEngine() {
     onAdvance: (info, o = {}) => {
       // `from` is the song that just finished. The server moves on only when told which song ended.
       const prev = o.from || lastTrackLogged;
-      lastAdvance = { at: Date.now(), prevId: prev?.id };
+      lastAdvance = { at: Date.now(), prevId: prev?.id, base: ps().state, waiting: true };
       if (prev) logPlay(prev, o.played, true);
       lastTrackLogged = info.track;
       skips = 0;
@@ -820,16 +846,18 @@ export function reportNow(extra = {}, { routine = false } = {}) {
   const cur = ps().state?.queue?.[ps().state?.queue_index];
   if (body.qid == null && cur && cur.track?.id === body.track_id && cur.qid != null) body.qid = cur.qid;
   stampReport(body);
+  const advance = body.ended ? lastAdvance : null;
   post('/api/player/command', body).then((r) => {
+    if (advance) advance.waiting = false;
     if (generation !== sessionGeneration || !r || !(r.queue || r.state)) return;
     if (body.ended && body.next_qid != null && advanceRefused(body, r)) {
       // The server didn't follow this song's end (a pause, seek or skip from another device came first): drop the
       // "server hasn't caught up yet" guards so the state below puts this device back on the server's song.
-      lastAdvance = { at: 0, prevId: null };
+      lastAdvance = { at: 0, prevId: null, base: null, waiting: false };
       eng.advancedAt = 0;
     }
     applyState(r);
-  }).catch(() => {});
+  }).catch(() => { if (advance) advance.waiting = false; });
 }
 
 export function setSleep(kind) {

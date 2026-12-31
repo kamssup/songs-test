@@ -559,3 +559,45 @@ def test_device_list_hides_offline_copies_and_old_devices(world, clock):
     clock.advance(ps.LIST_OFFLINE_S + 60)
     hb(c, app_dev)
     assert {d["id"] for d in state(c)["devices"]} == {app_dev}    # offline for over a week: not listed
+
+
+def test_a_song_picked_on_another_device_stays_on_the_playing_one(world, clock):
+    app, c, uid, ids = world
+    phone, laptop = reg(c, "Phone", "phone"), reg(c, "Laptop", "computer")
+    cmd(c, phone, "play", track_ids=ids[:2], target_device_id=phone)
+    clock.advance(8)
+    hb(c, phone, position_ms=8000, playing=True)
+    s = cmd(c, laptop, "play", track_ids=ids[2:], index=1, follow_active=True)
+    assert (s["active_device_id"], s["track"]["id"], s["is_playing"]) == (phone, ids[3], True)
+    # the phone's tab was closed: still "online" for a minute, but a song must not be sent there
+    clock.advance(ps.REACHABLE_S + 1)
+    s = cmd(c, laptop, "play", track_ids=ids[:2], follow_active=True)
+    assert (s["active_device_id"], s["track"]["id"]) == (laptop, ids[0])
+    # older apps name themselves: the song still plays where it was tapped
+    s = cmd(c, phone, "play", track_ids=ids[:2], target_device_id=phone)
+    assert s["active_device_id"] == phone
+
+
+def test_player_answers_and_events_are_compressed_when_asked(world):
+    import gzip
+    import json
+    import zlib
+    app, c, uid, ids = world
+    a = reg(c, "A")
+    cmd(c, a, "play", track_ids=ids * 60)
+    plain = c.get("/api/player/state")
+    assert "Content-Encoding" not in plain.headers
+    small = c.get("/api/player/state", headers={"Accept-Encoding": "gzip"})
+    assert small.headers["Content-Encoding"] == "gzip" and "Accept-Encoding" in small.headers["Vary"]
+    assert int(small.headers["Content-Length"]) == len(small.data) < len(plain.data) / 10
+    assert json.loads(gzip.decompress(small.data))["queue"] == plain.get_json()["queue"]
+
+    r = c.get(f"/api/realtime?device_id={a}", buffered=False, headers={"Accept-Encoding": "gzip"})
+    assert r.headers["Content-Encoding"] == "gzip"
+    it, z = iter(r.response), zlib.decompressobj(31)
+    assert z.decompress(next(it) + next(it)).decode().startswith("retry: 3000\n\nevent: state\n")
+    z.decompress(next(it))
+    cmd(c, a, "next")
+    assert z.decompress(next(it)).decode().endswith("\n\n")   # one whole event per flush, not held back
+    r.close()
+    assert app.extensions["gs"].hub.connected_devices(uid) == set()

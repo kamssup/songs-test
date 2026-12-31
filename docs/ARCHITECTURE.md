@@ -23,6 +23,7 @@ This follows the publicly described idea of "one device plays, the others are re
 ### Takeover
 - Explicit takeover: a play/resume command that names another device as target moves playback there (same as transfer) and continues from the live position.
 - Dead-device takeover: after the 20 s timeout there is no active device. The next `resume`/`toggle` from any device makes the sender the active device and continues from the last extrapolated position, so a crashed or closed player never strands the queue.
+- A song picked on a device that isn't playing (`play` with `follow_active` and no target) changes the song on the playing device. If that device hasn't been heard from for 20 seconds, the sender plays it instead.
 - Pause never transfers playback.
 
 ## Known limits of device sync

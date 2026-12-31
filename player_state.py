@@ -796,6 +796,16 @@ def _take_over(gs, st, uid, target, t):
     st["active"] = target
 
 
+REACHABLE_S = 20.0   # a playing device sends something every 5 to 8 s
+
+
+def _reachable(gs, uid, did, t) -> bool:
+    """The playing device was heard from lately. Stricter than online: a song picked on another device ("follow_active")
+    must not go to a tab that was just closed, which counts as online for a minute."""
+    dev = _device(gs, uid, did)
+    return bool(dev and t - dev["last_seen"] <= REACHABLE_S)
+
+
 def _valid_target(gs, uid, target, t, require_online=True):
     dev = _device(gs, uid, target)
     if not dev:
@@ -880,7 +890,7 @@ def _dispatch(gs, st, uid, admin, sender, cmd, a, t):
         if target:
             _valid_target(gs, uid, target, t)
             st["active"] = target
-        elif not st["active"]:
+        elif not st["active"] or (a.get("follow_active") and st["active"] != sender and not _reachable(gs, uid, st["active"], t)):
             st["active"] = sender
         return
     if cmd in ("resume", "toggle", "pause"):

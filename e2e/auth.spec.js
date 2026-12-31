@@ -16,6 +16,22 @@ test.describe('authentication', () => {
     await axe(page);
   });
 
+  test('on a slow connection the pages wait for the sign-in methods instead of guessing', async ({ page }) => {
+    let go;
+    const held = new Promise((r) => { go = r; });
+    await page.route('**/api/auth/config', async (route) => { await held; await route.continue(); });
+    await page.goto('/register');
+    await expect(page.getByTestId('auth-loading')).toBeVisible();
+    await expect(page.getByText(/Registration is closed/)).toHaveCount(0);
+    await page.goto('/login');
+    await expect(page.getByTestId('auth-loading')).toBeVisible();
+    await expect(page.getByLabel('Email')).toHaveCount(0);
+    go();
+    await expect(page.getByTestId('google-btn')).toBeVisible();
+    await page.getByTestId('use-email').click();
+    await expect(page.getByLabel('Email')).toBeVisible();
+  });
+
   test('email login with wrong then right password', async ({ page }) => {
     await page.goto('/login');
     await useEmail(page);
