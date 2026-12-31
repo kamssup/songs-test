@@ -55,6 +55,9 @@ export class AudioEngine {
         if (this.els[i] === this.el) this.meter.stop();
         if (this.els[i] !== this.el || this._internalPause || this._userPause || el.ended || !this.track) return;
         if (el.getAttribute('src') === silentUrl) return;
+        // The event comes a moment after the pause. Playing again by then (pause and play tapped quickly): old news, and
+        // taken as the phone's it stopped the song that was just resumed.
+        if (!el.paused) return;
         // load() stopped the old song and is still finding the new one (a downloaded copy takes a moment to read). The
         // browser reports that pause only now, after _internalPause is off; taken as the phone's it stopped the new song.
         if (this._pending && this._pending.token === this.loadToken) return;
