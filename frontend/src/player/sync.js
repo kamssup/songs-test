@@ -5,7 +5,8 @@ import { handleLibraryEvent } from '../lib/livesync';
 import { applyJam, loadJam, jamStore } from '../lib/jam';
 import { settingsStore, toast, toastError, announce, setOnline, getPrivateUntil, setPrivateUntil } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
-import { getEngine } from './engine';
+import { getEngine } from './output';
+import { onCast, resumeCast, stopCasting } from './cast-sdk';
 import { peekNextIndex } from './queue';
 import { numbered, addAt, shuffleTail, unshuffleTail } from './localqueue';
 import { livePosition, tsToMs, backoffMs } from './sync-math';
@@ -777,7 +778,12 @@ function wireEngine() {
     wantsPlay: () => !!ps().state?.is_playing,
     onPlayState: (playing, { external } = {}) => {
       setPlaybackState(playing, !!getEngine().track);
-      if (playing) { playerStore.set({ blocked: false }); return; }
+      if (playing) {
+        playerStore.set({ blocked: false });
+        // resumed on the speaker itself while casting
+        if (external && isActive() && ps().state?.is_playing === false) togglePlay();
+        return;
+      }
       // The phone paused us (headphones out, a call, another app): show it as paused everywhere, so nothing restarts
       // the song by surprise when the next update arrives.
       if (external && isActive() && ps().state?.is_playing) {
@@ -788,6 +794,23 @@ function wireEngine() {
     },
     onSleep: () => { playerStore.set({ sleep: null }); cmd('pause'); toast('Sleep timer: playback stopped'); },
   };
+  let ownVolume = null;   // this browser's own volume in Songs, put back when the speaker is let go
+  onCast({
+    connected: (picked) => {
+      const d = (ps().state?.devices || []).find((x) => x.id === ps().deviceId);
+      ownVolume = d?.volume ?? null;
+      // the speaker was picked while another device played: the music is meant to come here
+      if (picked && ps().state?.track && !isActive()) resumeHere();
+    },
+    disconnected: () => { if (ownVolume != null) setVolume(ownVolume, ps().deviceId); ownVolume = null; },
+    volume: (v) => { if (isActive()) setVolume(v * 100, ps().deviceId); },
+    // a casting tab in the background: its own timers run once a minute, too seldom for the server
+    tick: () => {
+      if (!hb || !document.hidden) return;
+      if (Date.now() - beatAt >= 8000) beatNow();
+      if (Date.now() - reportAt >= 5000) progress();
+    },
+  });
   bindMediaActions({
     play: () => { const s = ps().state; if (s && !s.is_playing) togglePlay(); },
     pause: () => { const s = ps().state; if (s && s.is_playing) togglePlay(); },
@@ -888,30 +911,38 @@ export async function startPlayer() {
   if (generation !== sessionGeneration) return;
   playerStore.set({ ready: true });
   startTimers();
+  resumeCast();
 }
 function startTimers() {
   clearInterval(hb); clearInterval(repTimer); clearInterval(watchdog);
-  hb = setInterval(async () => {
-    if (ps().local) return;
-    const eng = getEngine();
-    try {
-      // name the song (and queue entry) the position is about, so a heartbeat delivered late can't move the next song,
-      // and the last seek, pause or resume this device has seen, so a late one can't undo it
-      let beat = {};
-      if (isActive()) {
-        beat = { position_ms: eng.getPosition(), playing: eng.intendsPlay, track_id: eng.track?.id };
-        const cur = ps().state?.queue?.[ps().state?.queue_index];
-        if (cur && cur.track?.id === beat.track_id && cur.qid != null) beat.qid = cur.qid;
-        const ctl = ps().state?.control_id;
-        if (ctl != null) beat.control_id = ctl;
-        stampReport(beat);
-      }
-      await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
-    } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
-  }, 8000);
-  repTimer = setInterval(() => { if (!ps().local && isActive() && getEngine().playing) reportNow({}, { routine: true }); }, 5000);
+  hb = setInterval(beatNow, 8000);
+  repTimer = setInterval(progress, 5000);
   watchdog = setInterval(() => { if (!ps().local && es && Date.now() - lastEvent > 30000) { es.close(); es = null; playerStore.set({ connected: false }); connect(); } }, 5000);
   addListeners();
+}
+let beatAt = 0, reportAt = 0;
+function progress() {
+  reportAt = Date.now();
+  if (!ps().local && isActive() && getEngine().playing) reportNow({}, { routine: true });
+}
+async function beatNow() {
+  beatAt = Date.now();
+  if (ps().local) return;
+  const eng = getEngine();
+  try {
+    // name the song (and queue entry) the position is about, so a heartbeat delivered late can't move the next song,
+    // and the last seek, pause or resume this device has seen, so a late one can't undo it
+    let beat = {};
+    if (isActive()) {
+      beat = { position_ms: eng.getPosition(), playing: eng.intendsPlay, track_id: eng.track?.id };
+      const cur = ps().state?.queue?.[ps().state?.queue_index];
+      if (cur && cur.track?.id === beat.track_id && cur.qid != null) beat.qid = cur.qid;
+      const ctl = ps().state?.control_id;
+      if (ctl != null) beat.control_id = ctl;
+      stampReport(beat);
+    }
+    await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
+  } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
 }
 function addListeners() {
   if (listenersOn) return;
@@ -939,6 +970,7 @@ export function stopPlayer() {
   clearInterval(hb); clearInterval(repTimer); clearInterval(watchdog);
   hb = null;
   getEngine().stop();
+  stopCasting();
   if (ps().deviceId) post(`/api/devices/${ps().deviceId}/heartbeat`, {}).catch(() => {});
   updateMediaSession(null, false);
   playerStore.set({ state: null, connected: false, ready: false, devices: [], blocked: false, buffering: false, sleep: null });

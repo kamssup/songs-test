@@ -643,7 +643,11 @@ class PlayerSync(
     }
 
     override fun onPlayState(playing: Boolean, external: Boolean) {
-        if (playing) return
+        if (playing) {
+            // resumed on the speaker itself while casting
+            if (external && isActive && ps.state?.is_playing == false) play()
+            return
+        }
         // The phone paused us: show it as paused everywhere so nothing restarts the song by surprise.
         val s = ps.state ?: return
         if (external && isActive && s.is_playing) {

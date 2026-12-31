@@ -116,9 +116,17 @@ class AppGraph(val app: SongsApp) {
     data class RemoteVolume(val device: String, val volume: Int, val at: Long = System.nanoTime())
     val remoteVolume = MutableStateFlow<RemoteVolume?>(null)
 
-    /** The volume keys turn the playing device up or down when it's another device. True when they did. */
+    /** The volume keys turn the playing device up or down when it's another device or a speaker. True when they did. */
     fun remoteVolumeKey(up: Boolean): Boolean {
-        val (d, v) = player.sync?.nudgeRemoteVolume(if (up) 6 else -6) ?: return false
+        val speaker = player.cast.ui.value.connected
+        val s = player.sync
+        if (speaker != null && s != null && s.remoteDevice() == null) {
+            val v = (s.deviceVolume() + if (up) 6 else -6).coerceIn(0, 100)
+            s.setVolume(v)
+            remoteVolume.value = RemoteVolume(speaker, v)
+            return true
+        }
+        val (d, v) = s?.nudgeRemoteVolume(if (up) 6 else -6) ?: return false
         remoteVolume.value = RemoteVolume(d.name, v)
         return true
     }

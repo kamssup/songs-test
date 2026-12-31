@@ -5,7 +5,8 @@ import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
 import { playerStore, togglePlay, resumeHere, next, prev } from '../player/sync';
 import { useSwipe } from '../lib/swipe';
-import { getEngine } from '../player/engine';
+import { getEngine } from '../player/output';
+import { castStore, stopCasting } from '../player/cast-sdk';
 import JamButton from './JamButton';
 import { JamPill } from './Jam';
 import { openJam } from '../lib/jam';
@@ -39,6 +40,15 @@ function Banner({ s, me, blocked, local }) {
   const activeDev = s && (s.devices || []).find((d) => d.id === s.active_device_id);
   const orphan = !local && s && t && (!s.active_device_id || (activeDev && activeDev.online === false));
   const remote = !local && s && s.active_device_id && s.active_device_id !== me && !orphan;
+  const speaker = useStore(castStore, (x) => (x.state === 'connected' ? x.name : null));
+  if (speaker && t && s.active_device_id === me) {
+    return (
+      <div className="connect-banner" role="status" data-testid="cast-banner">
+        <Icon name="devices" size={16} /><span>Playing on {speaker}</span>
+        <button onClick={() => stopCasting()}>Stop casting</button>
+      </div>
+    );
+  }
   if (!remote && !orphan && !blocked) return null;
   return (
     <div className="connect-banner" role="status" data-testid="connect-banner">

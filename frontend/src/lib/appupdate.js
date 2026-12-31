@@ -2,7 +2,7 @@
    is updated it would go on running the old version. When the app comes back to the screen it asks the server which
    build is current; if it changed, it reloads straight away when nothing would be cut off, or offers a Reload button (a song playing, an upload or
    download running, a dialog open). */
-import { getEngine } from '../player/engine';
+import { getEngine } from '../player/output';
 import { isUploading } from './upload';
 import { downloadsBusy } from './offline';
 import { uiStore, toast } from './stores';
@@ -28,7 +28,7 @@ function currentBuild() {
 function busyHere() {
   try {
     const e = getEngine();
-    if (e && e.track && e.el && !e.el.paused) return true;
+    if (e && e.track && ((e.el && !e.el.paused) || (e.casting && e.playing))) return true;
   } catch { /* no player yet */ }
   const u = uiStore.get();
   // .modal-back also covers dialogs that pages open themselves, like the admin song editor with unsaved changes.

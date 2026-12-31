@@ -13,3 +13,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Google's Cast library finds this class by the name in the manifest
+-keep class com.abinaavk.songs.playback.SongsCastOptions { *; }

@@ -3,8 +3,26 @@ import Icon, { Equalizer } from './Icon';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
 import { playerStore, transferTo, setVolume, renameDevice, resumeHere } from '../player/sync';
+import { castStore, castSupported, castTo, stopCasting } from '../player/cast-sdk';
 
 const typeIcon = (t) => (t === 'phone' || t === 'tablet' || t === 'mobile' ? 'phone' : t === 'speaker' || t === 'tv' ? 'speaker' : 'laptop');
+
+/** Chromecasts and Google speakers, in browsers that can reach them (Chrome and the ones built on it). */
+function CastRow() {
+  const { state, name } = useStore(castStore, (s) => s);
+  if (!castSupported()) return null;
+  const on = state === 'connected';
+  const note = { loading: 'Looking for speakers…', none: 'No speakers or TVs found on this Wi-Fi. Tap to look again', connecting: 'Connecting…', connected: 'Playing here. Tap to stop casting' }[state] || 'Chromecast, Google Nest, Google TV';
+  return (
+    <button className={`dev ${on ? 'active' : ''}`} disabled={state === 'loading' || state === 'connecting'} onClick={() => { if (on) stopCasting(); else castTo(); }} data-testid="cast-item">
+      <Icon name="speaker" />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span className="nm ell" style={{ display: 'block' }}>{on ? name : 'Cast to a speaker or TV'}</span>
+        <span className="muted" style={{ fontSize: 12 }}>{note}</span>
+      </span>
+    </button>
+  );
+}
 
 export default function DevicePicker() {
   const open = useStore(uiStore, (s) => s.deviceMenu);
@@ -49,6 +67,7 @@ export default function DevicePicker() {
         ))}
         {list.length === 0 && <li className="muted" style={{ padding: 8 }}>No other devices found. Open Songs on another device to control playback from here.</li>}
       </ul>
+      <CastRow />
       <form onSubmit={(e) => { e.preventDefault(); renameDevice(name.trim() || myName); }} className="row" style={{ marginTop: 8 }}>
         <label htmlFor="devname" className="sr-only">This device name</label>
         <input id="devname" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />

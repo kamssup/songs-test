@@ -5,6 +5,11 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added (Dec 31: Chromecast)
+- **Play on a Chromecast, Google Nest speaker or Google TV (app and website).** The Connect sheet lists the speakers and TVs on the Wi-Fi; the website offers "Cast to a speaker or TV" in Chrome. The song carries on there from the same place, the next one starts by itself, and every other device keeps controlling it. Pausing on the speaker, by touch or voice, shows everywhere; the volume keys and the notification control the speaker. It keeps its own volume when it connects. When it is unplugged, the music pauses on the phone instead of starting out loud.
+- **Links for speakers (server).** `POST /api/cast/links` gives links that each open one song without a login, for 12 hours or until you sign out.
+- **Privacy page.** Says what Google sees when you look for or use a speaker.
+
 ### Fixed (Dec 30: the phone follows the song changed on another device)
 - **A song picked on another device plays where the music is (app and website).** Tapping a song on a laptop while the phone played moved the music to the laptop. While another device plays, this one is now its remote: the song changes there. With nothing playing, a tap still plays on the device it is made on, and to move the music use the device picker or "Resume here". Players send `follow_active` instead of naming themselves; the server plays on the tapping device when the playing one hasn't been heard from for 20 s, so a song is not sent to a tab that was just closed.
 - **Previous right after a song change is followed (app and website).** For 4 s after a song ended, going back to it from another device was taken for old news: every screen showed the first song while the phone played on with the second, until that ended. States now count by `control_id`/`seek_id`, not by the clock.

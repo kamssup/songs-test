@@ -30,7 +30,7 @@ import core
 import library_sync
 from core import ApiError, Config, GS
 
-BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android", "integrations", "jam"]
+BLUEPRINTS = ["auth", "library", "stream", "player", "me", "playlists", "admin", "uploads", "contribute", "api_v1", "downloads", "app_android", "integrations", "jam", "cast"]
 # Every open tab or phone keeps one live-update stream (one thread) open, and songs stream on more threads, so 16 ran out
 # with a few devices and the site froze. Threads are cheap; raise GSONGS_THREADS for a bigger household.
 THREADS = max(8, int(os.environ.get("GSONGS_THREADS") or 64))
@@ -39,7 +39,11 @@ REALTIME_POLL = 0.25
 JAM_TICK = 2.0
 MAINTENANCE_INTERVAL = 3600.0
 
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+# Google's Cast script, loaded only when someone asks to cast (frontend/src/player/cast-sdk.js).
+# Only its own folders: the rest of gstatic.com hosts libraries that would weaken this policy. Without a scheme it is the
+# page's own (https on a real server); the script loads its parts that way, so https here broke it on http://localhost.
+CAST_SRC = "www.gstatic.com/cv/js/sender/ www.gstatic.com/cast/sdk/ www.gstatic.com/eureka/clank/"
+CSP = (f"default-src 'self'; script-src 'self' {CAST_SRC}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; "
        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com")
 

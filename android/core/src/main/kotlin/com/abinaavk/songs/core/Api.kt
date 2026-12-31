@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -463,6 +464,11 @@ class SongsApi(val base: HttpUrl, val client: OkHttpClient) {
     } catch (e: ApiException) {
         if (e.status == 404) null else throw e
     }
+
+    /** Links to songs that a Chromecast can play without signing in. */
+    suspend fun castLinks(trackIds: List<Long>): CastLinks = call("POST", "api/cast/links", CastLinks.serializer(), buildJsonObject {
+        put("track_ids", JsonArray(trackIds.map { JsonPrimitive(it) }))
+    })
 
     // ------------------------------------------------------------------ uploads
     suspend fun uploadLimits() = call("GET", "api/uploads/limits", UploadLimits.serializer())
