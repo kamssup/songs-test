@@ -150,6 +150,18 @@ class Hub:
             self._deliver(uid, event, data)
         self._share(None, event, data, None)
 
+    def close_device(self, uid, device_id):
+        """Ends this process's streams for a device that said it is leaving (see leave): its stream would otherwise
+        count as connected (online) until the next write to the closed socket failed."""
+        with self.lock:
+            targets = [s for s in self.subs.get(uid, []) if s.device_id == device_id]
+        for s in targets:
+            s.closed = True
+            try:
+                s.q.put_nowait(("ping", {"ts": now()}))    # wakes the stream, which then ends
+            except queue.Full:
+                pass
+
     def connected_devices(self, uid) -> set:
         with self.lock:
             return {s.device_id for s in self.subs.get(uid, []) if not s.closed}
@@ -432,7 +444,8 @@ def leave(gs, uid, did) -> dict:
             st["ts"] = t
             save(gs, uid, st)
         gs.db.x("UPDATE devices SET last_seen=MIN(last_seen, ?) WHERE id=?", (t - DEVICE_TIMEOUT + LEAVE_GRACE_S, did))
-        return {"ok": True}
+    gs.hub.close_device(uid, did)
+    return {"ok": True}
 
 
 def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None, control_id=None, rs=None, seq=None) -> dict:

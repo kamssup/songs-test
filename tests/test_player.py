@@ -643,3 +643,16 @@ def test_leave_only_touches_your_own_devices(world, clock):
     assert other.post(f"/api/devices/{web}/leave").status_code == 200
     clock.advance(ps.LEAVE_GRACE_S + 5)
     assert state(c)["active_device_id"] == web
+
+
+def test_a_closing_tab_stops_counting_as_connected(world, clock):
+    # its realtime stream would keep it "online" (offered in Connect) until a write to the closed socket failed
+    app, c, uid, ids = world
+    gs = app.extensions["gs"]
+    web = reg(c, "Chrome on Windows")
+    sub = gs.hub.subscribe(uid, web)
+    assert web in gs.hub.connected_devices(uid)
+    c.post(f"/api/devices/{web}/leave")
+    assert sub.closed and web not in gs.hub.connected_devices(uid)
+    clock.advance(ps.LEAVE_GRACE_S + 1)
+    assert {d["id"]: d for d in state(c)["devices"]}.get(web, {"online": False})["online"] is False
