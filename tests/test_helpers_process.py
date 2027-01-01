@@ -60,6 +60,10 @@ def test_every_web_process_shows_the_helpers_state(app):
     h.last_sync = 123.0
     h.write_status()
     web = addons.Addons(gs)
+    # Nothing answers: without this the probes reach whatever Navidrome or Downtify runs on this machine's default ports
+    # (a live Songs on the same server), and the helpers look "running" after they stopped.
+    web.nd_client.alive = lambda: False
+    web.dt_client.health = lambda: None
     web._follow()
     assert web.dt.state == "installing" and web.dt.progress == 0.4 and web.dt.detail.startswith("Installing")
     assert web.last_sync == 123.0
