@@ -89,12 +89,19 @@ def _cond_sql(c, uid):
     col = {"year": "t.year", "duration": "t.duration_ms",
            "plays": "(SELECT COUNT(*) FROM play_history p WHERE p.track_id=t.id AND p.user_id=?)"}.get(f)
     pre = [uid] if f == "plays" else []
-    if f == "added_days":
-        n = _num(v)
-        return "t.published_at>=?", [now() - (n or 0) * 86400]
-    if f == "last_played_days":
-        n = _num(v)
-        return "(SELECT MAX(p.ts) FROM play_history p WHERE p.track_id=t.id AND p.user_id=?)>=?", [uid, now() - (n or 0) * 86400]
+    if f in ("added_days", "last_played_days"):
+        # "lte 30" = within the last 30 days; "gt 30" = longer ago than that (never played counts as long ago).
+        when, pre = (("t.published_at", []) if f == "added_days" else
+                     ("COALESCE((SELECT MAX(p.ts) FROM play_history p WHERE p.track_id=t.id AND p.user_id=?),0)", [uid]))
+        if op == "between":
+            lo, hi = (v if isinstance(v, (list, tuple)) and len(v) == 2 else (None, None))
+            a, b = _num(lo), _num(hi)
+            if a is None or b is None:
+                return "0", []
+            a, b = min(a, b), max(a, b)
+            return f"{when} BETWEEN ? AND ?", [*pre, now() - b * 86400, now() - a * 86400]
+        cutoff = now() - (_num(v) or 0) * 86400
+        return (f"{when}<?" if op in ("gt", "gte", "not") else f"{when}>=?"), [*pre, cutoff]
     if op == "between":
         lo, hi = (v if isinstance(v, (list, tuple)) and len(v) == 2 else (None, None))
         a, b = _num(lo), _num(hi)
