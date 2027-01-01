@@ -1,0 +1,41 @@
+name: Desktop
+# Builds the Songs app for Windows (desktop/). The installer comes out as the "songs-windows" artifact with its
+# latest.json; committing both to desktop/release/ puts it on the website's "Download for Windows" link.
+on:
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  push:
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Build the Windows app
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "desktop/src-tauri -> target" }
+      - run: npm install --no-audit --no-fund
+      - run: npx tauri build
+      - name: Collect the installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe.FullName out/Songs-Setup.exe
+          $sha = (Get-FileHash out/Songs-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $ver = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          @{ version = $ver; sha256 = $sha; size = (Get-Item out/Songs-Setup.exe).Length } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM out/latest.json
+          Get-Content out/latest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: songs-windows
+          path: desktop/out/
+          retention-days: 14

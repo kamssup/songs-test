@@ -9,6 +9,7 @@ import { coverUrl } from '../lib/api';
 import { useDownloadJobs } from '../lib/offline';
 import { installStore, installMode, detectPlatform } from '../lib/install';
 import { startInstall, useAndroidApp, storeLink, openStore } from './InstallDialog';
+import { inDesktopApp, onWindowsBrowser } from '../lib/desktop';
 
 export function Avatar({ user, size = 36 }) {
   const [bad, setBad] = useState(false);
@@ -35,7 +36,8 @@ export function accountItems(user) {
     // no keyboard on a phone: the shortcuts would only be noise there
     ...(touch ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', onClick: () => setUi({ shortcutsOpen: true }) }]),
     // on Android with the app available, the APK is the one way to install (two download rows looked the same)
-    ...(!android && installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
+    ...(!android && !inDesktopApp() && installMode() !== 'installed' && installMode() !== 'none' ? [{ label: 'Install app', icon: 'download', onClick: () => startInstall() }] : []),
+    ...(authStore.get().config.windows && onWindowsBrowser() ? [{ label: 'Get the Windows app', icon: 'download', onClick: () => { window.location.href = authStore.get().config.windows.url; } }] : []),
     ...(authStore.get().config.android ? [{ label: 'Get the Android app', icon: 'download', onClick: () => { openStore(); } }] : []),
     { hr: true },
     { label: 'Log out', icon: 'logout', onClick: async () => { await logout(); go('/login'); } });

@@ -270,10 +270,11 @@ def reg(c, email="new@example.com", password=PASSWORD, invite=None, name="New"):
 def test_config_endpoint(app, make_app, tmp_path, monkeypatch):
     from routes import app_android
     monkeypatch.setattr(app_android, "release_dir", lambda: tmp_path)   # no published APK
+    monkeypatch.setattr(app_android, "windows_dir", lambda: tmp_path)   # no Windows app
     cfg = app.test_client().get("/api/auth/config").get_json()
     assert cfg == {"registration": "invite", "google": False, "setup_needed": True, "transcoding": False, "downloads": True,
                    "wrapped_years": [], "stream_formats": ["opus"] if app.extensions["gs"].cfg.ffmpeg else [],
-                   "api_version": 1, "android": None, "mail": False, "operator": {"name": "", "email": ""}}
+                   "api_version": 1, "android": None, "windows": None, "mail": False, "operator": {"name": "", "email": ""}}
     add_user(app, "a@example.com")
     assert app.test_client().get("/api/auth/config").get_json()["setup_needed"] is False
 

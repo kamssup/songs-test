@@ -1,0 +1,13 @@
+{
+  "name": "songs-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Songs for Windows: a window onto the Songs website (see README.md)",
+  "scripts": {
+    "icons": "tauri icon ../frontend/public/icons/icon-512.png",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

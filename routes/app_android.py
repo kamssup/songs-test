@@ -39,7 +39,7 @@ API_VERSION = 1
 STORE_PACKAGE = "online.gaiasentinel.store"
 STORE_PAGE = "https://store.gaiake.com/app/com.abinaavk.songs"
 
-APP_SCHEMES = ("songs", "songs-debug")     # release app, test build
+APP_SCHEMES = ("songs", "songs-debug", "songs-desktop")     # Android app, its test build, the Windows app (desktop/)
 CHALLENGE_COOKIE = "gs_app_challenge"
 CODE_TTL = 120
 CHALLENGE_TTL = 600
@@ -77,7 +77,57 @@ def config_extra() -> dict:
     rel = latest_release()
     return {"api_version": API_VERSION,
             "android": ({**{k: rel[k] for k in ("version_code", "version_name", "min_version_code")},
-                         "store_url": STORE_PAGE, "store_package": STORE_PACKAGE} if rel else None)}
+                         "store_url": STORE_PAGE, "store_package": STORE_PACKAGE} if rel else None),
+            "windows": windows_public()}
+
+
+# --------------------------------------------------------------------------- the Windows app (desktop/)
+# CI (.github/workflows/desktop.yml) builds the installer; it is committed to desktop/release/ with latest.json, like
+# the APK. Anyone may download it: the app is only a window onto this website and needs a Songs account to do anything.
+def windows_dir() -> Path:
+    return Path(core.ROOT) / "desktop" / "release"
+
+
+def windows_release() -> dict | None:
+    """The Windows installer on this server, from desktop/release/latest.json; None when there is none."""
+    d = windows_dir()
+    try:
+        meta = json.loads((d / "latest.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    exe = d / "Songs-Setup.exe"
+    if not isinstance(meta, dict) or not exe.is_file():
+        return None
+    sha = str(meta.get("sha256") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        return None
+    return {"version": str(meta.get("version") or ""), "size": exe.stat().st_size, "sha256": sha,
+            "url": "/download/windows"}
+
+
+def windows_public() -> dict | None:
+    rel = windows_release()
+    return {k: rel[k] for k in ("version", "size", "url")} if rel else None
+
+
+@bp.get("/api/app/windows")
+def windows_latest():
+    rel = windows_release()
+    if not rel:
+        raise ApiError(404, "not_found", "This server has no Windows app yet.")
+    return jsonify(rel)
+
+
+@bp.get("/download/windows")
+def windows_download():
+    rel = windows_release()
+    if not rel:
+        raise ApiError(404, "not_found", "This server has no Windows app yet.")
+    name = "Songs-Setup-" + (rel["version"] or "latest") + ".exe"
+    resp = send_file(windows_dir() / "Songs-Setup.exe", mimetype="application/vnd.microsoft.portable-executable",
+                     as_attachment=True, download_name=name, conditional=True, max_age=0)
+    resp.headers["Cache-Control"] = "public, no-cache"
+    return resp
 
 
 @bp.get("/api/app/android")
@@ -199,8 +249,8 @@ def _confirm_page(nonce: str):
 main{{max-width:360px;padding:28px;text-align:center}}h1{{font-size:22px;margin:0 0 8px}}p{{color:#b3b3b3;margin:0 0 24px}}
 a.b{{display:block;padding:14px;border-radius:999px;background:#ff5e7e;color:#fff;font-weight:700;text-decoration:none;margin-bottom:12px}}
 a.c{{color:#b3b3b3}}</style></head><body><main>
-<h1>Sign in to the Songs app?</h1><p>The Songs app on this phone will be signed in as <strong>{who}</strong> ({email}).
-Only continue if you just tapped Continue with Google in the Songs app.</p>
+<h1>Sign in to the Songs app?</h1><p>The Songs app will be signed in as <strong>{who}</strong> ({email}).
+Only continue if you just chose Continue with Google in the Songs app on this phone or computer.</p>
 <a class="b" href="{html.escape(go)}" data-testid="app-confirm">Continue to the app</a><a class="c" href="/">Not now</a></main></body></html>"""
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
@@ -226,6 +276,6 @@ def app_exchange():
     if not u or u["disabled"]:
         raise ApiError(403, "account_disabled", "This account is disabled.")
     name = clean_str(b.get("device_name"), 60) or "Songs app on Android"
-    core.log_activity(d, u["id"], "login", {"via": "android_app"})
+    core.log_activity(d, u["id"], "login", {"via": "windows_app" if "Windows" in name else "android_app"})
     resp = jsonify(user=auth.user_public(u))
     return auth.set_cookie(resp, auth.create_session(u["id"], name))
