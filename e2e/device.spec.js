@@ -130,3 +130,28 @@ test('a remote that loses its connection and comes back leaves the music where i
   await expect(b.getByTestId('connect-banner')).toBeVisible();
   await ctxB.close();
 });
+
+test('a tab closed while playing lets go within seconds, so a pick on another device plays there', async ({ page, browser, baseURL, account, external }) => {
+  const HDR = { 'X-Request': 'GaiaSongs' };
+  const state = async () => (await (await page.request.get('/api/player/state', { headers: HDR })).json());
+  // B plays, A watches.
+  const ctxB = await secondDevice(browser, baseURL, account, external);
+  const b = await ctxB.newPage();
+  await playRow(b, 0);
+  await expect.poll(async () => (await audioState(b))?.paused, { timeout: 15000 }).toBe(false);
+  const bId = (await state()).active_device_id;
+  await page.goto('/library?tab=songs');
+  await expect(page.getByTestId('connect-banner')).toBeVisible({ timeout: 15000 });
+
+  // B's tab closes (pagehide). Before, the server kept it "playing" for a whole minute.
+  await b.close();
+  await expect.poll(async () => (await state()).active_device_id, { timeout: 25000, intervals: [1000] }).toBeNull();
+  const st = await state();
+  expect(st.is_playing).toBe(false);
+  // offline now (and left out of the list, since the open tab has the same browser name)
+  expect(st.devices.some((d) => d.id === bId && d.online)).toBe(false);
+  // Now a pick on A plays on A.
+  await pick(page, 1);
+  await expect.poll(async () => (await audioState(page))?.paused, { timeout: 15000 }).toBe(false);
+  await ctxB.close();
+});

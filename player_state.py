@@ -15,6 +15,7 @@ from core import ApiError, jdump, jload, now
 DEVICE_TIMEOUT = 60.0     # active device without heartbeat for this long -> pause + unset (phones on patchy mobile data miss a few)
 DRIFT_MS = 4000           # accepted divergence between server-extrapolated and reported position (a song still loading lags)
 MAX_DEVICES = 50
+LEAVE_GRACE_S = 10.0      # a website tab that says it is closing counts as gone this long after, unless it comes back
 STALE_DEVICE_S = 14 * 86400   # devices unseen this long are forgotten when a new one registers
 # The web app sends phone / tablet / computer; API clients may use the older web / mobile / desktop names.
 DEVICE_TYPES = ("web", "mobile", "desktop", "phone", "tablet", "computer", "tv", "speaker", "other")
@@ -148,6 +149,18 @@ class Hub:
         for uid in uids:
             self._deliver(uid, event, data)
         self._share(None, event, data, None)
+
+    def close_device(self, uid, device_id):
+        """Ends this process's streams for a device that said it is leaving (see leave): its stream would otherwise
+        count as connected (online) until the next write to the closed socket failed."""
+        with self.lock:
+            targets = [s for s in self.subs.get(uid, []) if s.device_id == device_id]
+        for s in targets:
+            s.closed = True
+            try:
+                s.q.put_nowait(("ping", {"ts": now()}))    # wakes the stream, which then ends
+            except queue.Full:
+                pass
 
     def connected_devices(self, uid) -> set:
         with self.lock:
@@ -411,6 +424,28 @@ def delete_device(gs, uid, did):
             broadcast(gs, uid, st)
         gs.db.x("DELETE FROM devices WHERE id=?", (did,))
         broadcast_devices(gs, uid, st)
+
+
+def leave(gs, uid, did) -> dict:
+    """The device is going away (a website tab closing or reloading). It is treated as last seen long ago, so the usual
+    timeout (check_timeout, which the sweeper runs every few seconds) pauses and unsets it LEAVE_GRACE_S from now
+    instead of a whole DEVICE_TIMEOUT. Until then other screens kept showing music "playing" on a closed tab, and a
+    song picked on the phone was sent to it. A page that is only reloading registers again within the grace time, which
+    counts as seen, so its music carries on."""
+    with user_lock(uid):
+        dev = _device(gs, uid, did)
+        if not dev:
+            return {"ok": True}
+        t = now()
+        st = load(gs, uid)
+        if st["active"] == did and st["playing"]:
+            # check_timeout freezes the position at the last sign of life; make that now, not the last report
+            st["pos"] = live_position(st, t, gs)
+            st["ts"] = t
+            save(gs, uid, st)
+        gs.db.x("UPDATE devices SET last_seen=MIN(last_seen, ?) WHERE id=?", (t - DEVICE_TIMEOUT + LEAVE_GRACE_S, did))
+    gs.hub.close_device(uid, did)
+    return {"ok": True}
 
 
 def heartbeat(gs, uid, did, pos=None, playing=None, track_id=None, qid=None, control_id=None, rs=None, seq=None) -> dict:
