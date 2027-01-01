@@ -1,8 +1,8 @@
 {
-  "version_code": 27,
-  "version_name": "1.7.17",
+  "version_code": 28,
+  "version_name": "1.7.18",
   "min_version_code": 1,
-  "sha256": "37553cef8a950e72c901829584c793f66a4ded38fa96ed121fd4b8b36c01d1f7",
-  "size": 3130066,
-  "notes": "\u2022 Privacy and Terms pages, linked from sign-in, Account and the app's Privacy settings.\n\u2022 Accounts made with Google can be deleted now: type your email to confirm.\n\u2022 Safer sign-in: failed attempts are counted per person, so one visitor can no longer lock everyone out, and the login cookie is only sent over https.\n\u2022 Links to Songs show a proper preview card when shared."
+  "sha256": "cddb04424392d1ddd8b4dd19c78ca041c3db1c4b6cf70eecb0785ecca1f7e5f6",
+  "size": 4410228,
+  "notes": "\u2022 Play on a Chromecast, Google Nest speaker or Google TV from the Connect sheet.\n\u2022 A song picked on another device now changes the music on the phone that is playing, instead of moving the music away.\n\u2022 Previous right after a song change works on the phone.\n\u2022 Likes and playlist changes made offline are kept if the server has a problem, and sent again later.\n\u2022 Steadier connection to the server: changes from other devices arrive straight away and use less data."
 }
