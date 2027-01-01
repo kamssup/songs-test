@@ -20,3 +20,30 @@ keepalive = 5
 # gunicorn 24+ opens a control socket in ~/.gunicorn, which the service can't write (ProtectHome=read-only): it logged
 # "Control server error: Read-only file system" at every worker start. Songs doesn't use it. Older gunicorn ignores this.
 control_socket_disable = True
+
+
+# Options on the command line beat this file, and the live unit still says "--workers 5 --worker-class sync
+# --max-requests 1000" (ATS keeps a unit it didn't write itself). With several processes two taps from different
+# devices saved over each other and each process saw the others' events up to a quarter of a second late; recycling
+# a worker every ~1000 requests dropped every open player's live stream. So these hooks put Songs' own values back,
+# at start and again at each reload (a reload reads the command line again). threads > 1 already turns "sync" into
+# gthread by itself.
+_OWN = {"workers": 1, "max_requests": 0, "max_requests_jitter": 0}
+
+
+def _keep_own(server):
+    changed = {k: server.cfg.settings[k].get() for k, v in _OWN.items() if server.cfg.settings[k].get() != v}
+    for k, v in _OWN.items():
+        server.cfg.set(k, v)
+    server.num_workers = _OWN["workers"]
+    if changed:
+        server.log.warning("Songs runs as one process with threads; ignoring %s from the command line (see gunicorn.conf.py)",
+                           ", ".join(f"{k}={v}" for k, v in changed.items()))
+
+
+def on_starting(server):
+    _keep_own(server)
+
+
+def on_reload(server):
+    _keep_own(server)
