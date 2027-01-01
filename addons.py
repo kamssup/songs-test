@@ -293,7 +293,7 @@ class Addons:
         c, d = self.gs.cfg, self.gs.db
         st = self.read_status() or {}
         self.last_sync, self.last_sync_result = st.get("last_sync"), st.get("last_sync_result")
-        for part, on, probe in ((self.nd, navidrome.enabled(d, c), lambda: self.nd_client.ping() is not None),
+        for part, on, probe in ((self.nd, navidrome.enabled(d, c), lambda: self.nd_client.alive()),
                                 (self.dt, downtify.enabled(d, c), lambda: self.dt_client.health() is not None)):
             if not on:
                 part.ready = False
@@ -421,7 +421,7 @@ class Addons:
                                         port=navidrome.port(c), marker=str(bundled.root(c) / "navidrome-"))
         part.set("starting", "Starting Navidrome")
         part.child.start()
-        if not self._wait_ready(lambda: part.child.running and self.nd_client.ping() is not None, part, 120):
+        if not self._wait_ready(lambda: part.child.running and self.nd_client.alive(), part, 120):
             raise navidrome.NavidromeError(part.child.error or "Navidrome did not start. Its log is in Admin > Navidrome.")
         self.nd_client.ensure_admin()
         part.ready = True

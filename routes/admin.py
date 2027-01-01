@@ -271,8 +271,8 @@ def recheck_apply():
     groups = body().get("groups")
     if not isinstance(groups, list) or not groups or len(groups) > 1000:
         raise ApiError(422, "bad_value", "groups must be a list of 1-1000 groups from the preview.")
-    for g in groups:
-        if not isinstance(g, dict) or core.to_int(g.get("keep")) is None or not isinstance(g.get("remove"), list):
+    for grp in groups:
+        if not isinstance(grp, dict) or core.to_int(grp.get("keep")) is None or not isinstance(grp.get("remove"), list):
             raise ApiError(422, "bad_value", "Each group needs keep and remove from the preview.")
     res = dedupe.apply(gs(), groups, user_id=_uid())
     core.log_activity(db(), _uid(), "admin_recheck_songs", {"removed": res["removed"]})

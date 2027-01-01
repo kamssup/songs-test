@@ -131,11 +131,25 @@ class Client:
             raise NavidromeError(f"Navidrome is not answering: {e.__class__.__name__}")
 
     def ping(self) -> dict | None:
+        """The Subsonic ping, which says the server's version. Navidrome logs two warnings for each one (it has no user),
+        so health checks use alive() instead."""
         try:
             r = self._req("GET", "/rest/ping", params={"f": "json", "v": SUBSONIC_API, "c": CLIENT}, timeout=4)
             return r.json().get("subsonic-response")
         except (NavidromeError, ValueError):
             return None
+
+    def alive(self) -> bool:
+        """Whether Navidrome answers, from its health check at /ping (outside the base path), which it doesn't log.
+        Every Songs web process asks every few seconds: /rest/ping wrote ~150,000 warning lines a day to navidrome.log."""
+        import requests
+        try:
+            r = requests.get(f"http://127.0.0.1:{port(self.c)}/ping", timeout=4)
+        except requests.RequestException:
+            return False
+        if r.status_code == 200:
+            return True
+        return self.ping() is not None        # a Navidrome without /ping
 
     # admin account ------------------------------------------------------------
     def admin_creds(self) -> dict | None:
