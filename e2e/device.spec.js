@@ -148,7 +148,8 @@ test('a tab closed while playing lets go within seconds, so a pick on another de
   await expect.poll(async () => (await state()).active_device_id, { timeout: 25000, intervals: [1000] }).toBeNull();
   const st = await state();
   expect(st.is_playing).toBe(false);
-  expect(st.devices.find((d) => d.id === bId)?.online).toBe(false);
+  // offline now (and left out of the list, since the open tab has the same browser name)
+  expect(st.devices.some((d) => d.id === bId && d.online)).toBe(false);
   // Now a pick on A plays on A.
   await pick(page, 1);
   await expect.poll(async () => (await audioState(page))?.paused, { timeout: 15000 }).toBe(false);
