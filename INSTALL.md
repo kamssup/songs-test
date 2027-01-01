@@ -82,5 +82,7 @@ npm run test:e2e        # Playwright; needs a running server
 `python app.py` (Waitress) is the supported launcher. gunicorn works too, with one worker and many threads. Keep it to one worker: each player's changes are saved one at a time inside a process, so two workers could save over each other's player changes. Navidrome and Downtify run under one separate helpers process that the worker starts. A worker that exits, times out or is recycled doesn't stop them, so downloads carry on; the helpers stop with the Songs service.
 
 ```
-gunicorn -w 1 --threads 64 -b 127.0.0.1:8004 app:app
+gunicorn -b 127.0.0.1:8004 app:app
 ```
+
+gunicorn reads `gunicorn.conf.py` from the Songs folder: one worker, 32 threads, no worker recycling. Each open player holds one thread for its live stream, so raise `threads` for more listeners at once. Don't pass `--workers` or `--worker-class sync`: a sync worker serves one request at a time, so every open player's live stream would hold a whole worker until gunicorn kills it.

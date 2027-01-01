@@ -331,6 +331,9 @@ class FakeND:
     def ping(self):
         return {"status": "ok", "serverVersion": "fake"}
 
+    def alive(self):
+        return True
+
     def scan_status(self):
         return {"scanning": False, "count": 0}
 
@@ -767,3 +770,28 @@ def test_the_helper_log_says_when_and_why_songs_stopped_it(tmp_path):
     assert "kid's last run ended with the Songs process that ran it" in text
     assert "Songs started kid" in text and "Songs stopped kid: Restart was pressed in Admin" in text
     assert text.rstrip().endswith("Songs stopped kid: Songs is stopping")
+
+
+def test_health_checks_use_navidromes_quiet_ping(app, monkeypatch):
+    """/rest/ping without a user makes Navidrome log two warnings each time: the health check asks /ping instead."""
+    import requests
+    seen = []
+
+    class R:
+        def __init__(self, code):
+            self.status_code = code
+
+        def json(self):
+            return {"subsonic-response": {"status": "failed", "serverVersion": "0.58"}}
+    from urllib.parse import urlsplit
+    answers = {"/ping": 200}
+    monkeypatch.setattr(requests, "get", lambda url, **kw: seen.append(url) or R(answers.get(urlsplit(url).path, 404)))
+    monkeypatch.setattr(requests, "request", lambda method, url, **kw: seen.append(url) or R(200))
+    client = navidrome.Client(app.extensions["gs"].cfg)
+    assert client.alive() is True
+    assert len(seen) == 1 and seen[0].endswith("/ping") and "/rest/" not in seen[0]
+    answers.clear()                                         # an old Navidrome without /ping: fall back to the Subsonic ping
+    seen.clear()
+    assert client.alive() is True and "/rest/ping" in seen[-1]
+    monkeypatch.setattr(requests, "get", lambda url, **kw: (_ for _ in ()).throw(requests.ConnectionError()))
+    assert client.alive() is False
