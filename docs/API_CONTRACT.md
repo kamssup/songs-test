@@ -55,6 +55,10 @@ Cover image: `GET /api/covers/<id>?size=96|300|800`. Artist image: `/api/covers/
   A song-ended report (`ended`) with a `control_id` older than the server's is refused: the queue stays put and the response shows the server's song, which the device then plays (or holds paused) instead of the one it had started. Repeating the same report after a dropped answer moves the queue once.
   **Older clients.** Apps that don't send `control_id` (before 1.7.6) keep the old rules: their song-ended reports always move the queue, and their progress is ignored only for 3 s after a seek, pause, resume, restart or stop of the same song; a report older than that can still move the position. Apps that don't send `rs`/`seq` (before 1.7.7) have their progress taken in arrival order. Only clients that send `control_id`, `rs` and `seq` get guaranteed ordering.
 
+## Chromecast (routes/cast.py)
+- POST /api/cast/links {track_ids: [1-20]} -> {links: {"<id>": {url, type, cover|null}}, refused: {"<id>": "missing"|"format"}, expires_in}. `url` and `cover` are paths on this server that open without a login, for 12 h or until the session that asked ends.
+- GET /api/cast/track/<id>?s&e&k (byte ranges, CORS open), GET /api/cast/cover/<id>?s&e&k -> 403 bad_link when wrong, expired or signed out.
+
 ## Jam (listen together, jam.py)
 - GET /api/jam -> `{active:false}` or `{active:true,code,link:"/jam/CODE",control:'host'|'everyone',host_user_id,you_are_host,can_control,members:[{id,name,host,online,you}],max_members,version}`
 - POST /api/jam {device_id} starts a Jam from your queue; POST /api/jam/join {device_id,code} (422 bad_code, 404 no_jam, 409 jam_full, 429); POST /api/jam/leave; POST /api/jam/control {control} (host only, 403 not_host).

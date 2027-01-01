@@ -36,6 +36,7 @@ import com.abinaavk.songs.AppGraph
 import com.abinaavk.songs.SongsApp
 import com.abinaavk.songs.core.AudioEngine
 import com.abinaavk.songs.core.EngineEvents
+import com.abinaavk.songs.core.OutputSwitch
 import com.abinaavk.songs.core.PlayerSync
 import com.abinaavk.songs.core.SyncEvent
 import com.abinaavk.songs.core.SyncUi
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Owns the ExoPlayer (for the life of the app) and the device sync (while signed in). */
 class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
@@ -103,7 +105,19 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     val engine = ExoEngine(exo, ::mediaItem) { ensureService() }.also { it.onWeakRetry = { recentStalls = 4 } }
 
     /** What lock screens, Bluetooth and the notification control: commands go through the sync. */
-    val sessionPlayer: Player = SessionPlayer(exo, this)
+    private val phoneSession: Player = SessionPlayer(exo, this)
+
+    /** Chromecasts and Google speakers. */
+    val cast = CastHub(app, graph) { ensureService() }
+    private val castView = CastPlayerView(cast.engine, { mediaItem(it, null) }, { ui.value.buffering }, { sync?.deviceVolume() ?: 0 }, { sync?.setVolume(it) })
+    private val castSession: Player = SessionPlayer(castView, this)
+
+    /** Where the sound comes out: this phone, or the speaker it is connected to. The sync talks to this. */
+    val output = OutputSwitch(engine, { engine.events = it }, cast.engine, { cast.engine.events = it })
+    private val _sessionPlayer = MutableStateFlow(phoneSession)
+    val sessionPlayer: StateFlow<Player> = _sessionPlayer.asStateFlow()
+    /** This phone's own volume in Songs, put back when the speaker is let go. */
+    private var ownVolume: Int? = null
 
     var sync: PlayerSync? = null
         private set
@@ -112,6 +126,20 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
     private var jobs: List<Job> = emptyList()
 
     init {
+        cast.engine.onVolume = { v -> sync?.let { if (it.isActive) it.setVolume((v * 100).roundToInt()) } }
+        cast.onChange = { castView.refresh() }
+        cast.onSwitch = { on ->
+            if (on) {
+                ownVolume = sync?.ui?.value?.let { u -> u.state?.devices?.firstOrNull { it.id == u.deviceId }?.volume }
+                output.toCast()
+            } else {
+                output.toPhone()
+                ownVolume?.let { v -> sync?.setVolume(v, ui.value.deviceId) }
+                ownVolume = null
+            }
+            castView.refresh()
+            _sessionPlayer.value = if (on) castSession else phoneSession
+        }
         // count stalls (playing, then waiting for data); each new song forgets one, so a good connection recovers
         exo.addListener(object : Player.Listener {
             private var last = Player.STATE_IDLE
@@ -164,7 +192,7 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
             delay(3_000)
             val st = s.ui.value
             val state = st.state ?: return@launch
-            if (!st.isActive || !graph.online.value || graph.settings.current.dataSaver) return@launch
+            if (!st.isActive || output.casting || !graph.online.value || graph.settings.current.dataSaver) return@launch
             val metered = app.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true
             val n = if (metered) 1 else 3
             val next = state.queue.drop(state.queue_index + 1).take(n).map { it.track }
@@ -199,12 +227,12 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
 
     fun start() {
         if (sync != null) return
-        val s = PlayerSync(graph.api, engine, graph.scope, graph.prefs, graph.downloads, deviceName(), deviceType(),
+        val s = PlayerSync(graph.api, output, graph.scope, graph.prefs, graph.downloads, deviceName(), deviceType(),
             recordPlays = { !graph.settings.current.privateSession })
-        engine.events = s
+        output.events = s
         sync = s
         jobs = listOf(
-            graph.scope.launch { s.ui.collect { _ui.value = it } },
+            graph.scope.launch { s.ui.collect { _ui.value = it; if (output.casting) castView.refresh() } },
             // the song or the queue changed: save the next songs ahead
             graph.scope.launch {
                 s.ui.map { u -> Triple(u.state?.track?.id, u.state?.queue?.size, u.isActive) }.distinctUntilChanged().collect { saveAhead() }
@@ -226,10 +254,11 @@ class PlayerHolder(private val app: SongsApp, private val graph: AppGraph) {
         sync?.stop()
         jobs.forEach { it.cancel() }
         jobs = emptyList()
-        engine.events = null
+        output.events = null
         sync = null
         _ui.value = SyncUi()
-        engine.stop()
+        output.stop()
+        cast.disconnect()
     }
 
     /** How fast songs have been arriving lately (ExoPlayer's own estimate), for choosing a quality. */

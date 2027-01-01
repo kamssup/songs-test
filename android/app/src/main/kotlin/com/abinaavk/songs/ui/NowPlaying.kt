@@ -2,6 +2,9 @@
 
 package com.abinaavk.songs.ui
 
+import com.abinaavk.songs.playback.CastUi
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.foundation.lazy.items
 import com.abinaavk.songs.core.shuffleMode
 import com.abinaavk.songs.core.QueueEntry
@@ -289,11 +292,12 @@ fun NowPlaying(app: AppUi) {
                     Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { openSheet("devices") }.padding(vertical = 8.dp).testTag("devices-btn"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (other) deviceIcon(ui.activeDevice?.type ?: "computer") else Icons.Rounded.Devices, "Devices",
-                        tint = if (other) e.teal else WhiteMuted, modifier = Modifier.size(22.dp))
-                    if (other) {
+                    val speaker = app.graph.player.cast.ui.collectAsState().value.connected.takeIf { !other }
+                    Icon(if (other) deviceIcon(ui.activeDevice?.type ?: "computer") else if (speaker != null) Icons.Rounded.CastConnected else Icons.Rounded.Devices, "Devices",
+                        tint = if (other || speaker != null) e.teal else WhiteMuted, modifier = Modifier.size(22.dp))
+                    if (other || speaker != null) {
                         Spacer(Modifier.width(8.dp))
-                        Text(ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(speaker ?: ui.activeDevice?.name ?: "Another device", color = e.teal, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (ui.sleep != null) IconButton(onClick = { openSheet("sleep") }) { Icon(Icons.Rounded.Bedtime, "Sleep timer on", tint = e.teal) }
@@ -762,6 +766,10 @@ internal fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
     val me = online.firstOrNull { it.id == ui.deviceId }
     val others = online.filter { it.id != ui.deviceId }
     val playingHere = ui.state?.active_device_id == null || ui.state?.active_device_id == ui.deviceId
+    val hub = app.graph.player.cast
+    val cast by hub.ui.collectAsState()
+    DisposableEffect(Unit) { hub.look(true); onDispose { hub.look(false) } }
+    val onPhone = playingHere && cast.connected == null
     DarkSheet(onClose) {
         Text("Connect", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = e.text, modifier = Modifier.padding(horizontal = 20.dp))
         if (ui.local) Text("You're offline, so playback stays on this phone.", color = e.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
@@ -769,21 +777,28 @@ internal fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
         // This phone, as a card with what it's playing.
         Row(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(e.elev)
-                .clickable(enabled = !playingHere) { app.graph.scope.launch { sync.resumeHere() }; onClose() }.padding(16.dp),
+                .clickable(enabled = !onPhone) {
+                    // back from a speaker: the music carries on here, as it was asked for
+                    val was = sync.livePlaying
+                    if (cast.connected != null) hub.disconnect()
+                    if (!playingHere || was) app.graph.scope.launch { sync.resumeHere() }
+                    onClose()
+                }.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text("This phone", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = e.text)
                 val t = ui.state?.track
                 Text(
-                    if (playingHere && t != null) listOf(t.title, artistLine(t)).filter { it.isNotBlank() }.joinToString(" • ") else (me?.name ?: ui.deviceName),
-                    color = if (playingHere && t != null) e.mustard else e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (onPhone && t != null) listOf(t.title, artistLine(t)).filter { it.isNotBlank() }.joinToString(" • ") else (me?.name ?: ui.deviceName),
+                    color = if (onPhone && t != null) e.mustard else e.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename this phone", tint = e.muted) }
-            Icon(Icons.Rounded.PhoneAndroid, null, tint = if (playingHere) e.mustard else e.text, modifier = Modifier.size(32.dp))
+            Icon(Icons.Rounded.PhoneAndroid, null, tint = if (onPhone) e.mustard else e.text, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(8.dp))
+        CastRows(app, cast, onClose)
         // "signed in" read wrong above a list of devices that are signed in but not connected: say online instead
         if (others.isEmpty()) Text(if (offline.isEmpty()) "No other devices are signed in to Songs right now. Open Songs on a computer or another phone to play there."
             else "No other devices are online right now. Open Songs on one of them to play there.",
@@ -817,6 +832,49 @@ internal fun DevicesSheet(app: AppUi, onClose: () -> Unit) {
             confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { renaming = false; sync.renameDevice(name) }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Chromecasts, Google speakers and TVs on this Wi-Fi. */
+@Composable
+private fun CastRows(app: AppUi, cast: CastUi, onClose: () -> Unit) {
+    val e = LocalEcho.current
+    val ui by app.graph.player.ui.collectAsState()
+    val sync = app.sync ?: return
+    val hub = app.graph.player.cast
+    val connected = cast.connected
+    // the connected one stays listed even when the search hasn't found it (again) yet
+    val rows = (if (connected != null && cast.speakers.none { it.name == connected }) listOf(CastUi.Speaker("", connected, false)) else emptyList()) + cast.speakers
+    if (rows.isEmpty()) return
+    Text("Speakers and TVs", color = e.muted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    for (s in rows) {
+        val on = s.name == connected
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = !on && cast.connecting == null) { hub.connect(s); onClose() }
+                .padding(horizontal = 20.dp, vertical = 12.dp).testTag("cast-row"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (on) Icons.Rounded.CastConnected else if (s.tv) Icons.Rounded.Cast else Icons.Rounded.Speaker, null,
+                tint = if (on) e.mustard else e.text, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(s.name, color = if (on) e.mustard else e.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(when { s.name == cast.connecting -> "Connecting…"; on -> "Connected"; else -> "Ready" }, color = e.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            if (on) TextButton(onClick = { hub.disconnect(); onClose() }) { Text("Disconnect") }
+        }
+        if (on && ui.isActive) {
+            val v = ui.state?.devices?.firstOrNull { it.id == ui.deviceId }?.volume ?: 0
+            var vol by remember(v) { mutableStateOf(v.toFloat()) }
+            Row(Modifier.padding(start = 64.dp, end = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = e.muted, modifier = Modifier.size(18.dp))
+                Slider(
+                    vol, { vol = it; sync.setVolume(it.toInt()) }, valueRange = 0f..100f,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "Volume for ${s.name}" },
+                    colors = SliderDefaults.colors(thumbColor = e.text, activeTrackColor = e.mustard, inactiveTrackColor = e.line),
+                )
+            }
+        }
     }
 }
 
