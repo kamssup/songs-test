@@ -134,6 +134,19 @@ describe('audio engine', () => {
     expect(h.states.filter((s) => !s.p && s.external).length).toBe(1);
   });
 
+  it('play pressed right after pause keeps playing, though the browser reports the pause late', async () => {
+    const { eng, h } = setup();
+    await eng.load(T(1));
+    h.states.length = 0;
+    eng.el.emit = () => {};               // a real browser sends the event a moment after pause() returns
+    eng.pause();
+    await eng.play();
+    delete eng.el.emit;
+    eng.el.emit('pause');
+    expect(eng.el.paused).toBe(false);
+    expect(h.states.filter((x) => !x.p)).toEqual([]);
+  });
+
   it('a file this browser cannot play is skipped at once, without retrying', async () => {
     vi.useFakeTimers();
     const { eng, h } = setup();

@@ -4,7 +4,8 @@ import Icon from './Icon';
 import { useStore } from '../lib/store';
 import { uiStore, setUi } from '../lib/stores';
 import { playerStore, togglePlay, next, prev, seekTo, seekBy, cycleShuffle, shuffleMode, SHUFFLE_LABEL, cycleRepeat, setVolume, toggleMute, deviceVolume, currentPosition, isActive, setSleep } from '../player/sync';
-import { getEngine } from '../player/engine';
+import { getEngine } from '../player/output';
+import { castStore } from '../player/cast-sdk';
 import { dur } from '../lib/fmt';
 import { useLiked, toggleLike } from '../lib/likes';
 import { openMenu } from './ContextMenu';
@@ -136,8 +137,9 @@ export function ConnectButton({ children, testId = 'connect-btn' }) {
   const s = useStore(playerStore, (x) => x.state);
   const me = useStore(playerStore, (x) => x.deviceId);
   const remote = s && s.active_device_id && s.active_device_id !== me;
+  const speaker = useStore(castStore, (x) => (x.state === 'connected' ? x.name : null));
   return (
-    <button className={`icon-btn ${remote ? 'on' : ''}`} aria-label="Devices: connect to a device" aria-haspopup="dialog" aria-expanded={open} data-testid={testId} onClick={(e) => { e.stopPropagation(); setUi({ deviceMenu: !open }); }}>
+    <button className={`icon-btn ${remote || speaker ? 'on' : ''}`} aria-label={speaker ? `Devices: playing on ${speaker}` : 'Devices: connect to a device'} aria-haspopup="dialog" aria-expanded={open} data-testid={testId} onClick={(e) => { e.stopPropagation(); setUi({ deviceMenu: !open }); }}>
       <Icon name="devices" />{children}
     </button>
   );

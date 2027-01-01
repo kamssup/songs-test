@@ -75,9 +75,14 @@ function useRedirect() {
   } catch { return '/'; }
 }
 
+/** Until the server has said how people sign in here, neither the form nor a refusal is shown: the email form used to
+ *  appear first and vanish under the person typing, and Sign up said "Registration is closed" for a moment. */
+const Asking = ({ title }) => <Shell title={title}><p className="muted" role="status" data-testid="auth-loading">Loading…</p></Shell>;
+
 export function Login() {
   useDocTitle('Log in');
   const cfg = useStore(authStore, (s) => s.config);
+  const ready = useStore(authStore, (s) => s.configReady);
   const user = useStore(authStore, (s) => s.user);
   const nav = useNavigate();
   const next = useRedirect();
@@ -96,6 +101,7 @@ export function Login() {
       nav(next, { replace: true });
     } catch (er) { setErr(er.message); } finally { setBusy(false); }
   };
+  if (!ready) return <Asking title="Welcome back" />;
   const canRegister = cfg.registration && cfg.registration !== 'closed' && cfg.registration !== 'off';
   const showForm = !cfg.google || withEmail;
   return (
@@ -123,6 +129,7 @@ export function Login() {
 export function Register() {
   useDocTitle('Sign up');
   const cfg = useStore(authStore, (s) => s.config);
+  const ready = useStore(authStore, (s) => s.configReady);
   const user = useStore(authStore, (s) => s.user);
   const nav = useNavigate();
   const [sp] = useSearchParams();
@@ -143,6 +150,7 @@ export function Register() {
       nav('/', { replace: true });
     } catch (er) { setErr(er.message); } finally { setBusy(false); }
   };
+  if (!ready) return <Asking title="Sign up to start listening" />;
   const closed = cfg.registration === 'closed' || cfg.registration === 'off' || cfg.registration === false;
   const showForm = !closed && !waiting && (!cfg.google || withEmail);
   return (

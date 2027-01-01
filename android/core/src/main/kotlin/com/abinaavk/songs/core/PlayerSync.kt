@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
@@ -150,12 +151,10 @@ class PlayerSync(
     private var leaveLocalJob: Job? = null
     private var sleepJob: Job? = null
     private var leaving = false
-    private var lastAdvanceAt = 0L
     /** Heartbeats and progress reports are numbered within this app start ([reportSession]), so the server can drop one
      *  that arrives after a newer one instead of moving the position back. */
     private val reportSession = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
     private val reportSeq = java.util.concurrent.atomic.AtomicLong(0)
-    private var lastAdvancePrevId: Long? = null
     private var lastTrackLogged: Track? = null
     private var skips = 0
     private var remoteTarget: String? = null
@@ -472,20 +471,37 @@ class PlayerSync(
         if (n.queue != s.queue || n.queue_index != s.queue_index || n.repeat != s.repeat) engine.upcomingChanged()
     }
 
-    // A song tapped on this phone starts at once, before the server answers (see startHere). Until the server's
-    // state shows that song, older states (sent before the tap) must not stop it or switch back.
-    private var pendingId: Long? = null
+    /**
+     * A song this phone started before the server knew: tapped here (startHere), or the next one after a song ended
+     * (onAdvance). Until the server shows it, states from before must not stop it or switch back. The answer to the
+     * request that told the server ends the wait ([release]), whatever it says.
+     */
+    private class Pending(val id: Long, val at: Long, /** The state when a song ended here; null for a tap. */ val base: PlayerState?)
+    private var pending: Pending? = null
+
+    /** Another device did something after the song ended here (skip, seek, pause, moved playback): that one counts. */
+    private fun commandedSince(base: PlayerState?, s: PlayerState): Boolean = base != null && (
+        s.active_device_id != base.active_device_id ||
+            (s.control_id ?: 0) > (base.control_id ?: 0) || (s.seek_id ?: 0) > (base.seek_id ?: 0))
+
+    /** The server answered the request that started [p]: apply the answer, or the newer state that came before it. */
+    private fun release(p: Pending?, answer: PlayerState?) {
+        val held = p != null && pending === p
+        if (held) pending = null
+        val before = ps.state
+        answer?.let { applyState(it) }
+        if (held && before != null && ps.state === before) reconcile(before, before)
+    }
     /** The state version when this phone was paused here; until the server shows a newer state, it can't resume us. */
     private var pausedHere: Long? = null
     private var pauseResentAt = 0L
-    private var pendingAt = 0L
 
     private fun reconcile(old: PlayerState?, s: PlayerState) {
         val me = ps.deviceId ?: return
-        pendingId?.let { pid ->
-            if (s.track?.id == pid && s.active_device_id == me) pendingId = null
-            else if (clock() - pendingAt < PENDING_MS) return
-            else pendingId = null
+        pending?.let { p ->
+            val shown = s.track?.id == p.id && s.active_device_id == me
+            if (!shown && clock() - p.at < PENDING_MS && !commandedSince(p.base, s)) return
+            pending = null
         }
         if (s.active_device_id != me) {
             if (engine.track != null) engine.stop()
@@ -499,9 +515,6 @@ class PlayerSync(
         val expected = SyncMath.livePosition(s, now, ps.skewMs)
         val et = engine.track
         if (et == null || et.id != t.id) {
-            val justAdvanced = now - lastAdvanceAt < 4000
-            if (et != null && justAdvanced && t.id == lastAdvancePrevId) return   // server has not caught up with our auto-advance
-            if (et != null && now - engine.advancedAt < 4000 && t.id == et.id) return
             val done = newPlay(t)
             if (et != null) logPlay(et, done, false)
             engine.load(t, if (s.is_playing) expected else s.position_ms, s.is_playing)
@@ -562,8 +575,6 @@ class PlayerSync(
 
     override fun onAdvance(from: Track?, to: Upcoming) {
         val prev = from ?: lastTrackLogged
-        lastAdvanceAt = clock()
-        lastAdvancePrevId = prev?.id
         val done = newPlay(to.track)
         if (prev != null) logPlay(prev, done, true)
         lastTrackLogged = to.track
@@ -571,8 +582,8 @@ class PlayerSync(
         if (ps.local) return
         // Keep playing the song we moved on to while the server catches up: on a slow connection its older state
         // (still showing the song that ended) used to arrive late and send the phone back to that song.
-        pendingId = to.track.id
-        pendingAt = clock()
+        val mine = Pending(to.track.id, clock(), ps.state)
+        pending = mine
         val body = withQid(buildJsonObject {
             put("track_id", prev?.id ?: to.track.id)
             put("position_ms", 0)
@@ -589,16 +600,9 @@ class PlayerSync(
             for (attempt in 0 until 4) {
                 val r = runCatching { api.command(id, "report", body) }
                 if (r.isSuccess) {
-                    r.getOrNull()?.let { st ->
-                        if (gen != generation) return@let
-                        if (SyncMath.advanceRefused(st, to.qid)) {
-                            // The server didn't follow this song's end (a pause, seek or skip from another device came
-                            // first): drop the "server hasn't caught up yet" guards so this phone goes back to its song.
-                            pendingId = null
-                            lastAdvanceAt = 0L
-                        }
-                        applyState(st)
-                    }
+                    // When the server didn't follow this song's end (a pause, seek or skip from another device came
+                    // first), this phone goes back to the server's song.
+                    if (gen == generation) release(mine, r.getOrNull())
                     return@launch
                 }
                 val e = r.exceptionOrNull()
@@ -639,7 +643,11 @@ class PlayerSync(
     }
 
     override fun onPlayState(playing: Boolean, external: Boolean) {
-        if (playing) return
+        if (playing) {
+            // resumed on the speaker itself while casting
+            if (external && isActive && ps.state?.is_playing == false) play()
+            return
+        }
         // The phone paused us: show it as paused everywhere so nothing restarts the song by surprise.
         val s = ps.state ?: return
         if (external && isActive && s.is_playing) {
@@ -716,19 +724,21 @@ class PlayerSync(
 
     // ------------------------------------------------------------------ commands
     /** Sends a player command. Offline (or when the server can't be reached) it runs on this phone instead. */
-    suspend fun cmd(name: String, args: JsonObject = JsonObject(emptyMap()), offlineArgs: LocalArgs? = null): PlayerState? {
-        if (!started) return null
+    suspend fun cmd(name: String, args: JsonObject = JsonObject(emptyMap()), offlineArgs: LocalArgs? = null): PlayerState? = cmd(name, args, offlineArgs, null)
+
+    private suspend fun cmd(name: String, args: JsonObject, offlineArgs: LocalArgs?, started: Pending?): PlayerState? {
+        if (!this.started) return null
         if (ps.local) return localCmd(name, offlineArgs ?: LocalArgs.from(args))
         val gen = generation
         val id = ps.deviceId ?: run { say("The player is still starting. Try again in a moment."); return null }
         return try {
             val r = cmdLock.withLock { api.command(id, name, args) }
             if (gen != generation) return null
-            r?.let { applyState(it) }
+            release(started, r)
             r
         } catch (e: ApiException) {
             if (gen != generation) return null
-            pendingId = null
+            pending = null
             when {
                 e.isNetwork -> { enterLocal(); localCmd(name, offlineArgs ?: LocalArgs.from(args)) }
                 e.isAuth -> { _events.tryEmit(SyncEvent.SignedOut); null }
@@ -767,11 +777,11 @@ class PlayerSync(
     fun next() {
         // When this phone plays, start the next song here at once; the server is told and catches up.
         val u = if (isActive && !ps.local && ps.jam == null && ps.state?.repeat != "one") peek() else null
+        val mine = if (u != null) startHere(u.track, ps.deviceId) else null
         if (u != null) {
-            startHere(u.track, ps.deviceId)
             patchState { it.copy(queue_index = u.index, track = u.track, position_ms = 0, server_ts = nowServerSec(), is_playing = true) }
         }
-        scope.launch { cmd("next") }
+        scope.launch { cmd("next", JsonObject(emptyMap()), null, mine) }
     }
 
     fun prev() {
@@ -902,7 +912,8 @@ class PlayerSync(
         }
     }
 
-    /** Where a new "play" goes: here, unless this phone picked another device that is still playing. */
+    /** Where a new "play" goes: the device this phone picked while it is the one playing, else null for "the device
+     *  playing now" (a song picked here changes the music there), else here. */
     private fun playTarget(): String? {
         val s = ps.state
         val rt = remoteTarget
@@ -911,18 +922,25 @@ class PlayerSync(
             if (d == null || d.online) return rt
         }
         if (rt != null && s != null && s.active_device_id != rt) remoteTarget = null
+        if (s != null && s.is_playing && s.track != null && remoteDevice() != null) return null
         return ps.deviceId
+    }
+
+    /** With follow_active the server keeps the music where it plays, or plays here if that device just went away. */
+    private fun JsonObjectBuilder.putTarget(target: String?) {
+        if (target != null) put("target_device_id", target) else put("follow_active", true)
     }
 
     /** Starts the tapped song on this phone straight away, while the server is told. Skipped when another device
      *  plays, in a Jam (the server decides there) and when the song is not known. */
-    private fun startHere(track: Track?, target: String?) {
+    private fun startHere(track: Track?, target: String?): Pending? {
         val me = ps.deviceId
-        if (track == null || me == null || target != me || ps.jam != null) return
+        if (track == null || me == null || target != me || ps.jam != null) return null
         engine.track?.let { if (it.id != track.id) logPlay(it, newPlay(track), false) }
-        pendingId = track.id
-        pendingAt = clock()
+        val p = Pending(track.id, clock(), null)
+        pending = p
         engine.load(track, 0, true)
+        return p
     }
 
     fun playTracks(tracks: List<Track>, index: Int = 0, context: PlayContext? = null) {
@@ -932,19 +950,19 @@ class PlayerSync(
         scope.launch {
             if (ps.local) { localCmd("play", offlineArgs); return@launch }
             val target = playTarget()
-            startHere(tracks.getOrNull(index), target)
+            val mine = startHere(tracks.getOrNull(index), target)
             if (context != null && context.id.isNotEmpty() && context.type.isNotEmpty()) {
                 cmd("play", buildJsonObject {
-                    target?.let { put("target_device_id", it) }
+                    putTarget(target)
                     put("context", ctxJson(context)); put("index", index)
-                }, offlineArgs)
+                }, offlineArgs, mine)
                 return@launch
             }
             val (lo, hi) = SyncMath.playWindow(tracks.size, index)
             cmd("play", buildJsonObject {
-                target?.let { put("target_device_id", it) }
+                putTarget(target)
                 put("track_ids", tracks.subList(lo, hi).map { it.id }.toJson()); put("index", index - lo)
-            }, offlineArgs)
+            }, offlineArgs, mine)
         }
     }
 
@@ -955,11 +973,11 @@ class PlayerSync(
         scope.launch {
             if (ps.local) { localCmd("play", offlineArgs); return@launch }
             val target = playTarget()
-            startHere(tracks.getOrNull(index), target)
+            val mine = startHere(tracks.getOrNull(index), target)
             cmd("play", buildJsonObject {
-                target?.let { put("target_device_id", it) }
+                putTarget(target)
                 put("context", ctxJson(context)); put("index", index)
-            }, offlineArgs)
+            }, offlineArgs, mine)
         }
     }
 
@@ -969,7 +987,7 @@ class PlayerSync(
         scope.launch {
             if (ps.local) { localCmd("play", offlineArgs); return@launch }
             cmd("play", buildJsonObject {
-                playTarget()?.let { put("target_device_id", it) }
+                putTarget(playTarget())
                 put("context", ctxJson(context)); put("shuffle", true)
             }, offlineArgs)
         }
@@ -983,7 +1001,7 @@ class PlayerSync(
         scope.launch {
             if (ps.local) { localCmd("play", offlineArgs); return@launch }
             cmd("play", buildJsonObject {
-                playTarget()?.let { put("target_device_id", it) }
+                putTarget(playTarget())
                 put("track_ids", ids.toJson()); put("shuffle", true)
             }, offlineArgs)
         }

@@ -37,6 +37,8 @@ import java.util.concurrent.Executors
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var heartJob: Job? = null
+    private var playerJob: Job? = null
+    private var watched: Player? = null
     /** The song in the notification, so the heart follows it. */
     private val trackId = MutableStateFlow<Long?>(null)
     private val songWatch = object : Player.Listener {
@@ -57,15 +59,23 @@ class PlaybackService : MediaSessionService() {
         val bitmaps = CacheBitmapLoader(
             DataSourceBitmapLoader(MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()), OkHttpDataSource.Factory(graph.http))
         )
-        session = MediaSession.Builder(this, holder.sessionPlayer)
+        session = MediaSession.Builder(this, holder.sessionPlayer.value)
             .setSessionActivity(open)
             .setBitmapLoader(bitmaps)
             .setCallback(Callback())
             .setMediaButtonPreferences(heartButton())
             .build()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_songs) })
-        holder.exo.addListener(songWatch)
-        trackId.value = currentTrack()?.id
+        // the speaker's player while casting, the phone's otherwise
+        playerJob = graph.scope.launch {
+            holder.sessionPlayer.collect { p ->
+                watched?.removeListener(songWatch)
+                watched = p
+                p.addListener(songWatch)
+                session?.player = p
+                trackId.value = currentTrack()?.id
+            }
+        }
         // a new song, or a like from the app, the website or another device: redraw the heart
         heartJob = graph.scope.launch {
             combine(trackId, graph.likeVersion) { id, _ -> id }.collect { session?.setMediaButtonPreferences(heartButton()) }
@@ -75,7 +85,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     /** The song this phone is playing (the notification shows it), if any. */
-    private fun currentTrack(): Track? = (graph.player.exo.currentMediaItem?.localConfiguration?.tag as? Entry)?.track
+    private fun currentTrack(): Track? = (graph.player.sessionPlayer.value.currentMediaItem?.localConfiguration?.tag as? Entry)?.track
 
     private fun heartButton(): List<CommandButton> {
         val t = currentTrack() ?: return emptyList()
@@ -120,7 +130,9 @@ class PlaybackService : MediaSessionService() {
         running = false
         heartJob?.cancel()
         heartJob = null
-        graph.player.exo.removeListener(songWatch)
+        playerJob?.cancel()
+        watched?.removeListener(songWatch)
+        watched = null
         session?.release()
         session = null
         super.onDestroy()

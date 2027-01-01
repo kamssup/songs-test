@@ -21,6 +21,7 @@ A small, self-hosted music server and web player for music you have the right to
 - Accounts: email and password, optional Google sign-in, invites, password reset, per-device sessions.
 - **Jam (listen together)**: start a Jam and share its 6-letter code or invite link; friends hear the same song at the same time on their own phones and computers. The host decides whether everyone can play, pause and skip; everyone can add songs.
 - **Waveform seek bar** in the full-screen player (worked out once per song with ffmpeg), **back and forward 10 seconds** buttons, and **recent searches** shared between the website and the app.
+- **Chromecast**: play on a Chromecast, Google Nest speaker or Google TV from the app or from Chrome (Connect button). The phone or browser stays the player for your other devices, so they keep controlling it. The speaker must be able to open your server's address, so it works with a public https address, not with `localhost`.
 - Device remote and volume control: any signed-in device can see your other devices, transfer playback, and play, pause, seek, skip and change volume on the active one.
 - Activity logs and Wrapped: a personal activity log, listening stats (week, month, year, all) and a yearly Wrapped summary. Admins get a global activity view and an audit log.
 - Agent API (`/api/v1`) with scoped bearer tokens for scripts and AI agents.

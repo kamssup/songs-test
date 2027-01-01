@@ -42,7 +42,11 @@ let flushing = false;
 let timer = 0;
 export function flushSoon(ms = 1500) { clearTimeout(timer); timer = setTimeout(flush, ms); }
 
-/** Sends what was kept, oldest first. Stops at the first network failure; drops a change the server refuses. */
+/** Not the server's answer to the change itself: signed out, too many requests, a timeout or a fault on the server. */
+const passing = (status) => status === 401 || status === 408 || status === 429 || status >= 500;
+const MAX_TRIES = 10;   // so one change the server can't take doesn't hold up the rest forever
+
+/** Sends what was kept, oldest first. Stops at the first failure that may pass; drops a change the server refuses. */
 export async function flush() {
   if (flushing || !netStore.get().online) return;
   flushing = true;
@@ -54,6 +58,8 @@ export async function flush() {
       const op = list[0];
       try { await api(op.path, { method: op.method, body: op.body ?? undefined }); sent++; } catch (e) {
         if (e.status === 0) break;           // still offline: try again later
+        const tries = (op.tries || 0) + (e.status === 401 ? 0 : 1);   // signed out: kept until the next sign-in
+        if (passing(e.status) && tries < MAX_TRIES) { write([{ ...op, tries }, ...read().slice(1)]); flushSoon(30000); break; }
       }
       write(read().slice(1));
     }
