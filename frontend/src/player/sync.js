@@ -5,6 +5,7 @@ import { handleLibraryEvent } from '../lib/livesync';
 import { applyJam, loadJam, jamStore } from '../lib/jam';
 import { settingsStore, toast, toastError, announce, setOnline, getPrivateUntil, setPrivateUntil } from '../lib/stores';
 import { isDownloaded } from '../lib/offline';
+import { inDesktopApp } from '../lib/desktop';
 import { getEngine } from './output';
 import { onCast, resumeCast, stopCasting } from './cast-sdk';
 import { peekNextIndex } from './queue';
@@ -21,6 +22,7 @@ const LSget = (k) => { try { return localStorage.getItem(k); } catch { return nu
 const LSset = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 export function guessDevice() {
+  if (inDesktopApp()) return { name: 'Songs app on Windows', type: 'computer' };
   const ua = navigator.userAgent || '';
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Device';
   const br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';

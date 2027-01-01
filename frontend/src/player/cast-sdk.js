@@ -10,7 +10,8 @@ const SDK = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFram
 const KEY = 'gs.casting';
 /** state: off (not loaded) | loading | none (no speaker found) | ready | connecting | connected */
 export const castStore = createStore({ state: 'off', name: '' });
-export const castSupported = () => !!(window.chrome && navigator.presentation && window.isSecureContext);
+// Not in the Windows app: its window (WebView2) has no Cast support, though it looks like Chrome.
+export const castSupported = () => !window.__SONGS_DESKTOP__ && !!(window.chrome && navigator.presentation && window.isSecureContext);
 
 let hooks = { connected() {}, disconnected() {}, volume() {}, tick() {} };
 export function onCast(h) { hooks = { ...hooks, ...h }; }

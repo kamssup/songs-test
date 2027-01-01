@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Logo } from '../components/Icon';
 import { useStore } from '../lib/store';
 import { authStore, loadAuth } from '../lib/stores';
 import { post } from '../lib/api';
 import { useDocTitle } from '../lib/hooks';
+import { inDesktopApp, onWindowsBrowser, startDesktopGoogle, finishDesktopGoogle } from '../lib/desktop';
 
 function Shell({ title, children }) {
   return (
@@ -20,7 +21,19 @@ function Shell({ title, children }) {
 
 /** Links to the privacy and terms pages at the bottom of every sign-in page. */
 function LegalLinks() {
-  return <nav className="auth-legal" aria-label="Legal"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></nav>;
+  return (
+    <>
+      <WindowsLink />
+      <nav className="auth-legal" aria-label="Legal"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></nav>
+    </>
+  );
+}
+
+/** "Get Songs for Windows", on Windows computers, when this server has the Windows app. */
+function WindowsLink() {
+  const win = useStore(authStore, (s) => s.config && s.config.windows);
+  if (!win || !onWindowsBrowser()) return null;
+  return <p className="auth-windows"><a href={win.url} download data-testid="windows-download">Get Songs for Windows</a></p>;
 }
 
 function Field({ id, label, hint, ...rest }) {
@@ -43,6 +56,17 @@ const GOOGLE_G = (
 );
 
 function GoogleButton({ label }) {
+  const [waiting, setWaiting] = useState(false);
+  if (inDesktopApp()) {
+    // The Windows app: Google signs in in the computer's browser (lib/desktop.js), which hands back to the app.
+    return (
+      <>
+        <button type="button" className="btn btn-block auth-google" data-testid="google-btn"
+          onClick={() => { setWaiting(true); startDesktopGoogle(); }}>{GOOGLE_G}<span>{label}</span></button>
+        {waiting && <p className="auth-note" role="status" data-testid="desktop-google-wait">Finish signing in in your browser. Songs opens again when you're done.</p>}
+      </>
+    );
+  }
   return <a className="btn btn-block auth-google" href="/api/auth/google/start" data-testid="google-btn">{GOOGLE_G}<span>{label}</span></a>;
 }
 
@@ -57,8 +81,17 @@ const LOGIN_ERRORS = {
   setup_needed: 'No admin exists yet. Create one on the server first.',
 };
 
+// Extra reasons the browser can hand back to the Windows app (songs-desktop://auth?error=...).
+const APP_ERRORS = {
+  expired: 'That sign-in took too long. Try again.',
+  signin_failed: 'Signing in with Google did not finish. Try again.',
+  google_off: 'Google sign-in is turned off on this server. Use your email and password.',
+};
+
 function GoogleNotice() {
   const [sp] = useSearchParams();
+  const app = sp.get('app_error');
+  if (app) return <p className="form-error" role="status" data-testid="auth-notice">{LOGIN_ERRORS[app] || APP_ERRORS[app] || 'Google sign-in did not work. Try again.'}</p>;
   const code = sp.get('error');
   if (!code) return null;
   const pending = code === 'approval_pending';
@@ -91,7 +124,22 @@ export function Login() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [withEmail, setWithEmail] = useState(false);
+  const [sp] = useSearchParams();
+  const appCode = sp.get('app_code');
+  const traded = useRef(false);
+  useEffect(() => {
+    // The Windows app, back from signing in with Google in the browser (lib/desktop.js)
+    if (!appCode || traded.current) return;
+    traded.current = true;
+    setBusy(true);
+    finishDesktopGoogle(appCode)
+      .then(() => loadAuth())
+      .then(() => nav('/', { replace: true }))
+      .catch((er) => { setErr(er.message); setWithEmail(false); nav('/login', { replace: true }); })
+      .finally(() => setBusy(false));
+  }, [appCode, nav]);
   if (user) return <Navigate to={next} replace />;
+  if (appCode && busy) return <Shell title="Welcome back"><p className="muted" role="status" data-testid="auth-loading">Signing in…</p></Shell>;
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
@@ -108,6 +156,7 @@ export function Login() {
     <Shell title="Welcome back">
       {cfg.setup_needed && <p className="form-error" role="status">No admin exists yet. Create one with <code>python app.py create-admin</code>.</p>}
       <GoogleNotice />
+      {err && !showForm && <div className="form-error" role="alert" data-testid="auth-error">{err}</div>}
       {cfg.google && <GoogleButton label="Continue with Google" />}
       {cfg.google && !withEmail && (
         <button type="button" className="btn btn-ghost btn-block auth-alt" onClick={() => setWithEmail(true)} data-testid="use-email">Use email and password instead</button>

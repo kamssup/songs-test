@@ -39,6 +39,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/api') return; // never cache or intercept the API
   if (url.pathname.startsWith('/navidrome/') || url.pathname === '/navidrome') return; // Navidrome's own pages
+  if (url.pathname.startsWith('/download/')) return; // app installers (the Windows app) come from the server
   if (req.mode === 'navigate') {
     // SPA navigation: the kept page at once (the app then shows what it kept too), refreshed behind it for next
     // time. Without a kept page, the network; and offline with nothing kept, a short note.

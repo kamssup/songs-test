@@ -1,0 +1,31 @@
+// The Songs app for Windows (desktop/) is a window onto this website. It sets window.__SONGS_DESKTOP__ before the
+// page's own scripts run, so the website can tell it is inside the app.
+import { post } from './api';
+
+export const inDesktopApp = () => typeof window !== 'undefined' && !!window.__SONGS_DESKTOP__;
+
+/** A Windows computer in an ordinary browser: where "Get Songs for Windows" is offered. */
+export const onWindowsBrowser = () => !inDesktopApp() && /Windows NT/.test(navigator.userAgent || '');
+
+const VERIFIER = 'gs.appVerifier';
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/**
+ * Google refuses to sign in inside an app's window, so the app signs in through the computer's browser, the same way
+ * the Android app does (routes/app_android.py): a secret stays here, the browser gets its hash, and the one-time code
+ * the browser hands back (songs-desktop://auth?code=...) only works together with the secret.
+ * The app opens /api/auth/app/start in the browser instead of following it in its window (desktop/src-tauri).
+ */
+export async function startDesktopGoogle() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  try { localStorage.setItem(VERIFIER, verifier); } catch { /* private window: the sign-in then can't finish */ }
+  window.location.href = `/api/auth/app/start?challenge=${challenge}&scheme=songs-desktop`;
+}
+
+/** Back from the browser with ?app_code=...: trade it (with the secret) for this window's own session. */
+export async function finishDesktopGoogle(code) {
+  let verifier = '';
+  try { verifier = localStorage.getItem(VERIFIER) || ''; localStorage.removeItem(VERIFIER); } catch { /* ignore */ }
+  await post('/api/auth/app/exchange', { code, verifier, device_name: 'Songs app on Windows' });
+}

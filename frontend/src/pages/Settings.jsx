@@ -11,7 +11,7 @@ import Icon from '../components/Icon';
 import { Confirm } from '../components/Modal';
 import { askFirst } from '../components/ContextMenu';
 import { installStore, installMode, installSteps } from '../lib/install';
-import { startInstall, InstallSteps, StoreButton, useAndroidApp } from '../shell/InstallDialog';
+import { startInstall, InstallSteps, StoreButton, useAndroidApp, WindowsButton, useWindowsApp } from '../shell/InstallDialog';
 import './pages.css';
 import { privateSession, privateUntil, setPrivateSession } from '../player/sync';
 
@@ -114,7 +114,22 @@ function AppSection() {
       {mode === 'steps' && <InstallSteps />}
       {mode === 'none' && <p className="muted">{installSteps()[0]}</p>}
       <AndroidRow />
+      <WindowsRow />
     </Section>
+  );
+}
+
+function WindowsRow() {
+  const win = useWindowsApp();
+  if (!win) return null;
+  return (
+    <div className="set-row" data-testid="settings-windows">
+      <span className="set-label">
+        <span>Windows app</span>
+        <span className="hint muted">Version {win.version}. Songs in its own window on Windows 10 and 11. The music and your library update by themselves.</span>
+      </span>
+      <WindowsButton className="btn btn-primary" testid="settings-windows-btn" />
+    </div>
   );
 }
 
