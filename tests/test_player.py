@@ -601,3 +601,58 @@ def test_player_answers_and_events_are_compressed_when_asked(world):
     assert z.decompress(next(it)).decode().endswith("\n\n")   # one whole event per flush, not held back
     r.close()
     assert app.extensions["gs"].hub.connected_devices(uid) == set()
+
+
+def test_a_closing_tab_is_let_go_within_seconds(world, clock):
+    # A website tab closed while playing: other screens showed "playing" there for a whole minute, and a song picked on
+    # the phone went to the closed tab. Now the tab says it is leaving and is let go after LEAVE_GRACE_S.
+    app, c, uid, ids = world
+    web, phone = reg(c, "Chrome on Windows"), reg(c, "Phone", "android")
+    cmd(c, web, "play", track_ids=ids)
+    clock.advance(7)
+    assert c.post(f"/api/devices/{web}/leave").status_code == 200
+    clock.advance(ps.LEAVE_GRACE_S - 2)
+    assert state(c)["active_device_id"] == web                    # a reload has this long to come back
+    clock.advance(4)
+    st = state(c)
+    assert st["active_device_id"] is None and st["is_playing"] is False
+    assert abs(st["position_ms"] - 7000) < 1000                   # stopped where the tab closed
+    assert {d["id"]: d for d in st["devices"]}[web]["online"] is False
+    st = cmd(c, phone, "play", track_ids=ids[1:])                 # a pick on the phone now plays on the phone
+    assert st["active_device_id"] == phone and st["is_playing"]
+
+
+def test_a_reloading_tab_keeps_playing(world, clock):
+    app, c, uid, ids = world
+    web = reg(c, "Chrome on Windows")
+    cmd(c, web, "play", track_ids=ids)
+    c.post(f"/api/devices/{web}/leave")
+    clock.advance(2)
+    reg(c, "Chrome on Windows", did=web)                          # the reloaded page registers again
+    clock.advance(ps.LEAVE_GRACE_S + 5)
+    st = state(c)
+    assert st["active_device_id"] == web and st["is_playing"]
+
+
+def test_leave_only_touches_your_own_devices(world, clock):
+    app, c, uid, ids = world
+    web = reg(c, "Chrome on Windows")
+    cmd(c, web, "play", track_ids=ids)
+    add_user(app, "other@example.com")
+    other = new_client(app, "other@example.com")
+    assert other.post(f"/api/devices/{web}/leave").status_code == 200
+    clock.advance(ps.LEAVE_GRACE_S + 5)
+    assert state(c)["active_device_id"] == web
+
+
+def test_a_closing_tab_stops_counting_as_connected(world, clock):
+    # its realtime stream would keep it "online" (offered in Connect) until a write to the closed socket failed
+    app, c, uid, ids = world
+    gs = app.extensions["gs"]
+    web = reg(c, "Chrome on Windows")
+    sub = gs.hub.subscribe(uid, web)
+    assert web in gs.hub.connected_devices(uid)
+    c.post(f"/api/devices/{web}/leave")
+    assert sub.closed and web not in gs.hub.connected_devices(uid)
+    clock.advance(ps.LEAVE_GRACE_S + 1)
+    assert {d["id"]: d for d in state(c)["devices"]}.get(web, {"online": False})["online"] is False

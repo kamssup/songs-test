@@ -48,6 +48,13 @@ def heartbeat(did):
                                 core.to_int(b.get("control_id")), b.get("rs"), core.to_int(b.get("seq"))))
 
 
+@bp.post("/api/devices/<did>/leave")
+@login_required
+def leave(did):
+    # sent with fetch keepalive from a closing tab (sync.js sayLeaving): no body, the answer is never read
+    return jsonify(ps.leave(core.gs(), g.user["id"], did))
+
+
 @bp.patch("/api/devices/<did>")
 @login_required
 def rename(did):

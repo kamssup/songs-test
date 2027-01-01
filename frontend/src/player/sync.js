@@ -954,11 +954,25 @@ async function beatNow() {
     await post(`/api/devices/${ps().deviceId}/heartbeat`, beat);
   } catch (e) { if (e.status === 404) { try { await register(); connect(); } catch { /* ignore */ } } }
 }
+// A closing (or reloading) tab tells the server, which then lets go of it within seconds (player_state.leave) instead of
+// a minute: until then the phone kept showing music "playing" on the closed tab and sent songs picked there to it.
+// Not while casting: the Chromecast keeps playing after the tab closes. keepalive lets the request outlive the page.
+export function sayLeaving() {
+  const id = ps().deviceId;
+  if (!started || ps().local || !id || getEngine()?.casting) return;
+  try {
+    fetch(`/api/devices/${encodeURIComponent(id)}/leave`, { method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: { 'X-Request': 'GaiaSongs' } }).catch(() => {});
+  } catch { /* the page is going away anyway */ }
+}
 function addListeners() {
   if (listenersOn) return;
   listenersOn = true;
   document.addEventListener('visibilitychange', () => { if (started && document.visibilityState === 'visible') { if (ps().local) tryLeaveLocal(); else resync(); } });
   window.addEventListener('online', () => { if (!started) return; if (ps().local) tryLeaveLocal(); else connect(); });
+  window.addEventListener('pagehide', sayLeaving);
+  // back to a page the browser kept in memory (back/forward cache): it said it was leaving, so say it is here again
+  window.addEventListener('pageshow', (e) => { if (e.persisted && started && !ps().local) { beatNow(); resync(); } });
   // Unlock both audio elements on the first real tap or key press (autoplay rules). Phones count a tap only when the
   // finger lifts (touchend/click), not on pointerdown, and iPhones unlock each element separately.
   const evs = ['click', 'touchend', 'keydown'];
