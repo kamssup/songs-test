@@ -1,10 +1,11 @@
 {
-  "version": "1.7.17",
-  "date": "2026-12-26",
+  "version": "1.7.18",
+  "date": "2027-01-01",
   "whats_new": [
-    "Privacy and Terms pages, linked from sign-in, Account and the app's Privacy settings.",
-    "Accounts made with Google can be deleted now: type your email to confirm.",
-    "Safer sign-in: failed attempts are counted per person, so one visitor can no longer lock everyone out, and the login cookie is only sent over https.",
-    "Links to Songs show a proper preview card when shared."
+    "Play on a Chromecast, Google Nest speaker or Google TV from the Connect sheet.",
+    "A song picked on another device now changes the music on the phone that is playing, instead of moving the music away.",
+    "Previous right after a song change works on the phone.",
+    "Likes and playlist changes made offline are kept if the server has a problem, and sent again later.",
+    "Steadier connection to the server: changes from other devices arrive straight away and use less data."
   ]
 }
