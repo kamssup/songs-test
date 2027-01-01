@@ -199,7 +199,17 @@ export function logPlay(track, played, completed, send = (b) => post('/api/histo
 }
 
 // ---------------------------------------------------------------- commands
-export async function cmd(name, args = {}, offlineArgs = args) {
+// Queue changes go to the server one after another, in the order they were made. Sent side by side, two quick
+// "Add to queue" taps could reach the server in either order and the songs landed the wrong way round.
+let queueEdits = Promise.resolve();
+export function cmd(name, args = {}, offlineArgs = args) {
+  if (!name.startsWith('queue_')) return sendCmd(name, args, offlineArgs);
+  const run = queueEdits.then(() => sendCmd(name, args, offlineArgs));
+  queueEdits = run.catch(() => null);
+  return run;
+}
+
+async function sendCmd(name, args, offlineArgs) {
   if (!started) return null;
   if (ps().local) return localCmd(name, offlineArgs);
   const generation = sessionGeneration;
