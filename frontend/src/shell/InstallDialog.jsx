@@ -5,6 +5,7 @@ import { useStore } from '../lib/store';
 import { setUi } from '../lib/stores';
 import { installStore, installMode, installSteps, promptInstall, detectPlatform } from '../lib/install';
 import { authStore } from '../lib/stores';
+import { inDesktopApp, onWindowsBrowser } from '../lib/desktop';
 
 // People install the Android app with the Gaia Store app; the website never hands out the APK.
 export const STORE_PAGE = 'https://store.gaiake.com/app/com.abinaavk.songs';
@@ -55,6 +56,25 @@ export function StoreButton({ className = 'btn', testid = 'store-btn' }) {
 }
 
 
+/** The Windows app on this server ({version, size, url}), or null. Not offered inside the Windows app itself. */
+export function useWindowsApp() {
+  const win = useStore(authStore, (s) => (s.config && s.config.windows) || null);
+  return inDesktopApp() ? null : win;
+}
+
+/** "Download for Windows": the installer, served by this server (desktop/release). */
+export function WindowsButton({ className = 'btn', testid = 'windows-btn' }) {
+  const win = useWindowsApp();
+  if (!win) return null;
+  return (
+    <a className={className} href={win.url} download data-testid={testid}>
+      <Icon name="download" size={18} /> Download for Windows
+    </a>
+  );
+}
+
+const mb = (n) => `${Math.max(1, Math.round((n || 0) / 1048576))} MB`;
+
 /** Opens the browser's install prompt when it can, and otherwise shows the steps for this browser. */
 export async function startInstall() {
   if (installMode() === 'prompt') {
@@ -81,6 +101,7 @@ export default function InstallDialog() {
           <span>Songs opens in its own window, with no browser bar, plays in the background and keeps working with your downloads when you're offline.</span>
         </p>
         <AndroidApk />
+        <WindowsApp />
         {mode === 'installed' ? (
           <p className="row" style={{ gap: 8 }}><Icon name="check" /> Songs is installed on this device.</p>
         ) : mode === 'prompt' ? (
@@ -92,6 +113,18 @@ export default function InstallDialog() {
         )}
       </div>
     </Modal>
+  );
+}
+
+function WindowsApp() {
+  const win = useWindowsApp();
+  if (!win || !onWindowsBrowser()) return null;
+  return (
+    <div className="install-apk" data-testid="install-windows">
+      <p><strong>Windows app.</strong> Songs in its own window on Windows 10 and 11 (version {win.version}, {mb(win.size)}), with media keys and sign-in through your browser.</p>
+      <WindowsButton className="btn btn-primary" testid="install-windows-btn" />
+      <p className="muted small">Windows may say it doesn't know the app the first time: choose More info, then Run anyway.</p>
+    </div>
   );
 }
 
