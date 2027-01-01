@@ -10,6 +10,7 @@ vi.mock('./api', () => ({
   api: async (path, { method }) => {
     if (net.fail === 'network') { const e = new Error('offline'); e.status = 0; throw e; }
     if (net.fail === 'denied') { const e = new Error('nope'); e.status = 404; throw e; }
+    if (typeof net.fail === 'number' && net.fail) { const e = new Error('later'); e.status = net.fail; throw e; }
     net.calls.push(`${method} ${path}`);
     return { ok: true };
   },
@@ -49,6 +50,20 @@ describe('offline outbox', () => {
     expect(await sendOrQueue('DELETE', '/api/tracks/1/like')).toEqual({ queued: true });
     await flush();
     expect(net.calls).toEqual(['POST /api/tracks/1/like', 'DELETE /api/tracks/1/like']);
+  });
+
+  it('keeps a change through a passing fault on the server or a sign-out, but not forever', async () => {
+    net.fail = 'network';
+    await sendOrQueue('POST', '/api/tracks/1/like');
+    for (const status of [401, 429, 500]) { net.fail = status; await flush(); expect(pendingCount()).toBe(1); }
+    net.fail = 0;
+    await flush();
+    expect(net.calls).toEqual(['POST /api/tracks/1/like']);
+    net.fail = 'network';
+    await sendOrQueue('POST', '/api/tracks/2/like');
+    net.fail = 500;
+    for (let i = 0; i < 10; i++) await flush();
+    expect(pendingCount()).toBe(0);
   });
 
   it('drops a change the server refuses, and never queues other errors or other writes', async () => {

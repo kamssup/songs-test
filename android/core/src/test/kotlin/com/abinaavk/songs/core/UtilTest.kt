@@ -150,13 +150,17 @@ class UtilTest {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid_credentials","message":"Incorrect email or password."}"""))
         server.enqueue(MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>"))
+        server.enqueue(MockResponse().setResponseCode(502).setBody("""{"error":"fetch_failed","message":"Remote server returned 404."}"""))
         server.enqueue(MockResponse().setBody("<html>not json</html>"))
         server.start()
         val api = SongsApi(server.url("/"), OkHttpClient())
         val e = assertFailsWith<ApiException> { api.login("a@b.c", "x") }
         assertEquals(401, e.status); assertEquals("Incorrect email or password.", e.message)
         val e2 = assertFailsWith<ApiException> { api.home() }
-        assertEquals(502, e2.status); assertTrue(e2.message.contains("server"))
+        // the proxy's page while Songs restarts is no connection; an answer from Songs itself is not
+        assertTrue(e2.isNetwork); assertTrue(e2.message.contains("server"))
+        val e5 = assertFailsWith<ApiException> { api.home() }
+        assertEquals(502, e5.status); assertEquals("Remote server returned 404.", e5.message)
         val e3 = assertFailsWith<ApiException> { api.home() }
         assertEquals("bad_response", e3.code)
         server.shutdown()

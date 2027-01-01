@@ -23,7 +23,17 @@ This follows the publicly described idea of "one device plays, the others are re
 ### Takeover
 - Explicit takeover: a play/resume command that names another device as target moves playback there (same as transfer) and continues from the live position.
 - Dead-device takeover: after the 20 s timeout there is no active device. The next `resume`/`toggle` from any device makes the sender the active device and continues from the last extrapolated position, so a crashed or closed player never strands the queue.
+- A song picked on a device that isn't playing (`play` with `follow_active` and no target) changes the song on the playing device. If that device hasn't been heard from for 20 seconds, the sender plays it instead.
 - Pause never transfers playback.
+
+## Chromecast and Google speakers
+A speaker is not a device of its own in the sync: the phone or browser that connected to it stays the active device and only its sound goes elsewhere. So the server's state, remote control, history and Jams need nothing new.
+- **Engines.** `OutputSwitch` (app, `core/Cast.kt`) and `Output` (website, `player/output.js`) sit between the sync and the engine and hand the song from one engine to the other. `CastEngine` exists twice with the same rules (`core/Cast.kt`, `player/castengine.js`); Google's libraries are behind a small interface (`playback/Cast.kt`, `player/cast-sdk.js`), so both are tested with a fake speaker.
+- **Receiver.** Google's standard one (Default Media Receiver), so no developer registration. It holds the current song and the next, and starts the next by itself; each item carries a key in `customData`, so late messages about older songs are ignored.
+- **Links.** A Chromecast has no login. `POST /api/cast/links` gives a link per song and cover, signed with HMAC keyed by the session's token hash: each opens one file, lasts 12 hours and stops working when that session ends. When one runs out during a pause, the engine asks for a new one and carries on. Formats a Chromecast can't play (Apple Lossless, AIFF) are sent as the small Opus copy or converted.
+- **Volume.** On connecting, the slider takes the speaker's volume, never the other way round. The own volume comes back afterwards.
+- **Losing the speaker** pauses on the phone or browser at the same place.
+- **Limits.** If the phone's app is closed, or the browser tab is closed or put to sleep, the speaker plays at most one more song. Crossfade, mono, skip silence and the equalizer don't apply to a speaker. The website can cast only from Chrome and browsers built on it.
 
 ## Known limits of device sync
 Browsers cannot play audio in the background on every platform (iOS may suspend a PWA, Android battery savers may kill it). A phone is most reliable as a remote; see README, Known limits.

@@ -135,7 +135,7 @@ def test_admin_uploads_checks_and_removes_youtube_cookies(app, admin_client, db)
     assert admin_client.post("/api/admin/downtify/cookies/check").get_json()["configured"] is True and dt.checked == 1
     assert admin_client.delete("/api/admin/downtify/cookies").status_code == 200 and dt.cookie_file is None
     # the file itself is never written to Songs' audit log
-    assert b"abc" not in str(db.q("SELECT * FROM audit_log")).encode()
+    assert "abc" not in str([dict(r) for r in db.q("SELECT * FROM audit_log")])   # rows, not their repr: a memory address can hold "abc"
 
 
 def test_a_file_that_is_not_youtube_cookies_is_refused(app, admin_client, db):

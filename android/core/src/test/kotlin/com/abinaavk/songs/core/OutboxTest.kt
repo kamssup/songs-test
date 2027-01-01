@@ -151,4 +151,38 @@ class OutboxTest {
     }
 
     @Suppress("unused") private val listSer = ListSerializer(Playlist.serializer())
+
+    @Test fun aRestartingServerNeverLosesAChange() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val box = Outbox(MemoryStore())
+            val api = SongsApi(server.url("/"), OkHttpClient())
+            box.like(t(1), true)
+            // the proxy answers while Songs restarts; then a fault and a "too many requests" from Songs itself
+            for (code in listOf(502, 530, 500, 429)) {
+                server.enqueue(MockResponse().setResponseCode(code).setBody(if (code < 502) """{"error":"x","message":"Later."}""" else "<html>Bad gateway</html>"))
+                val r = box.flush(api)
+                assertEquals(1, r.waiting, "after $code")
+                assertTrue(r.refused.isEmpty(), "after $code")
+            }
+            server.enqueue(MockResponse().setBody("{}"))
+            assertEquals(1, box.flush(api).sent)
+            assertTrue(box.isEmpty)
+            // one the server can't ever take is let go in the end, so it doesn't hold up the others
+            box.like(t(2), true)
+            box.like(t(3), true)
+            repeat(10) { server.enqueue(MockResponse().setResponseCode(500)) }
+            server.enqueue(MockResponse().setBody("{}"))
+            var last = box.flush(api)
+            repeat(9) { last = box.flush(api) }
+            assertEquals(1, last.sent)
+            assertEquals(1, last.refused.size)
+            assertTrue(box.isEmpty)
+            // a real answer from Songs is not "no connection"
+            server.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":"busy","message":"Try again."}"""))
+            val e = runCatching { api.jam() }.exceptionOrNull() as ApiException
+            assertEquals(503, e.status)
+        } finally { server.shutdown() }
+    }
 }

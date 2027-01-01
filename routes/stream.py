@@ -67,7 +67,11 @@ def serve_track(tid, admin, quality, fmt=None):
         raise ApiError(404, "not_found", "Track not found.")
     if quality not in QUALITIES:
         raise ApiError(400, "bad_quality", "quality must be original|high|normal|low.")
-    f = pick_file(gs, tid, quality, fmt)
+    return send_audio(gs, t, pick_file(gs, tid, quality, fmt))
+
+
+def send_audio(gs, t, f):
+    """A song's file, with byte ranges. `t` is the track row, `f` its track_files row."""
     path = core.data_path(gs.cfg, f["path"])
     if not path.is_file():
         raise ApiError(404, "no_audio", "Audio file is missing.")

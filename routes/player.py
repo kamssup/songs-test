@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import queue
+import zlib
 
 from flask import Blueprint, Response, g, jsonify, request
 
@@ -16,6 +17,16 @@ bp = Blueprint("player", __name__)
 
 def _sse(event, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+def _gzip_stream(chunks):
+    """The event stream, compressed. Each event is flushed on its own, so it still arrives at once."""
+    z = zlib.compressobj(5, zlib.DEFLATED, 31)
+    try:
+        for c in chunks:
+            yield z.compress(c.encode()) + z.flush(zlib.Z_SYNC_FLUSH)
+    finally:
+        chunks.close()
 
 
 @bp.post("/api/devices/register")
@@ -104,5 +115,7 @@ def realtime():
         finally:
             gs.hub.unsubscribe(sub)
 
-    return Response(gen(), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    headers = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Vary": "Accept-Encoding"}
+    if "gzip" in request.accept_encodings:
+        return Response(_gzip_stream(gen()), mimetype="text/event-stream", headers={**headers, "Content-Encoding": "gzip"})
+    return Response(gen(), mimetype="text/event-stream", headers=headers)

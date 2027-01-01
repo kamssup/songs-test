@@ -9,7 +9,7 @@ import { useDocTitle } from '../lib/hooks';
 // Every statement here matches what the server really does; change both together. The operator's name and contact
 // come from Admin > Settings, because each Songs server is run by someone different.
 
-const UPDATED = '25 December 2026';
+const UPDATED = '31 December 2026';
 
 function useOperator() {
   const cfg = useStore(authStore, (s) => s.config) || {};
@@ -80,7 +80,11 @@ export function Privacy() {
         <li><b>Other listeners</b> see your display name and picture in a Jam you join and on playlists you make public
           or share.</li>
         <li><b>Cloudflare</b> carries all traffic to this site and protects it, so it handles your IP address and requests.</li>
-        <li><b>Google</b>, only if you choose to sign in with Google.</li>
+        <li><b>Google</b>, if you choose to sign in with Google. Also if you choose to cast: finding speakers and TVs uses
+          Google's Cast software. Your browser loads it from Google when you choose <i>Cast to a speaker or TV</i> (so
+          Google sees your IP address); in the phone app it is part of Google Play services and starts when you open the
+          Connect list. If you play on a Chromecast or Google speaker, it
+          gets the song's name, artist, cover and a temporary link to the audio, but not your account.</li>
         <li>When the admin turns on song lookups, Songs asks MusicBrainz and the Cover Art Archive about song and album
           names. Nothing about you is sent.</li>
         <li>If this server sends email (for a password reset), it goes through the mail service the admin set up.</li>

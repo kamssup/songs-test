@@ -47,7 +47,7 @@ export function getPrivateUntil() {
   return 0;
 }
 export function setPrivateUntil(until) { try { localStorage.setItem(privateKey(), String(Number(until) || 0)); } catch { /* storage off */ } }
-export const authStore = createStore({ loaded: false, user: null, config: { registration: false, google: false, setup_needed: false, downloads: true } });
+export const authStore = createStore({ loaded: false, user: null, configReady: false, config: { registration: false, google: false, setup_needed: false, downloads: true } });
 /** Names the account whose things on this device (settings, downloads) are in use: "u<id>", or "anon" signed out.
  *  Before the server answers, the account last signed in here. */
 export function accountKey() {
@@ -60,15 +60,16 @@ export async function loadAuth() {
   // answer follows and signs out only if the session really ended.
   const cachedUser = LS(ME_KEY, null);
   const keptCfg = LS('gs.config', null);
-  if (keptCfg) { setServerTranscodes(keptCfg.transcoding !== false); setStreamFormats(keptCfg.stream_formats); authStore.set({ config: { ...authStore.get().config, ...keptCfg } }); }
+  if (keptCfg) { setServerTranscodes(keptCfg.transcoding !== false); setStreamFormats(keptCfg.stream_formats); authStore.set({ configReady: true, config: { ...authStore.get().config, ...keptCfg } }); }
   if (cachedUser && !authStore.get().loaded) authStore.set({ user: cachedUser, loaded: true });
   const cfg = get('/api/auth/config').then((c) => {
     setServerTranscodes(c.transcoding !== false); setStreamFormats(c.stream_formats);
-    authStore.set({ config: { ...authStore.get().config, ...c } });
+    authStore.set({ configReady: true, config: { ...authStore.get().config, ...c } });
     LSset('gs.config', c);
   }).catch(() => {
     const c = LS('gs.config', null);
     if (c) { setServerTranscodes(c.transcoding !== false); setStreamFormats(c.stream_formats); authStore.set({ config: { ...authStore.get().config, ...c } }); }
+    authStore.set({ configReady: true });
   });
   const me = get('/api/me').then((r) => {
     LSset(ME_KEY, r.user);

@@ -100,6 +100,7 @@ def seed(app, fx: Path, ff):
     auth.create_user(d, "contrib@example.com", PASSWORD, "Cal Contributor", "user")
     auth.create_user(d, "remote@example.com", PASSWORD, "Rex Remote", "user")
     auth.create_user(d, "likes@example.com", PASSWORD, "Lia Likes", "user")
+    auth.create_user(d, "cast@example.com", PASSWORD, "Cass Cast", "user")
 
     covers = []
     for i, (a, b) in enumerate(COVERS):
