@@ -45,3 +45,21 @@ test('a code that does not work says so on the sign-in page', async ({ page }) =
   await page.goto('/login?app_error=signin_failed');
   await expect(page.getByTestId('auth-notice')).toContainText(/did not finish/);
 });
+
+test('inside an older Windows app, Settings offers the newer one; inside the newest, it says so', async ({ page, freshUser }) => {
+  void freshUser;
+  const cfg = await (await page.request.get('/api/auth/config', { headers: HDR })).json();
+  test.skip(!cfg.windows, 'no Windows app on this server');
+  await page.addInitScript(() => { window.__SONGS_DESKTOP__ = { version: window.localStorage.getItem('e2e.appVersion') || '0.9.0', os: 'windows' }; });
+  await page.goto('/settings');
+  const row = page.getByTestId('settings-windows');
+  await expect(row).toContainText('Version 0.9.0');
+  await expect(row).toContainText(`Version ${cfg.windows.version} is out`);
+  await expect(page.getByTestId('settings-windows-update')).toHaveAttribute('href', cfg.windows.url);
+  await expect(page.getByTestId('settings-install')).toHaveCount(0); // already an app: no "Install Songs"
+
+  await page.evaluate((v) => window.localStorage.setItem('e2e.appVersion', v), cfg.windows.version);
+  await page.reload();
+  await expect(row).toContainText('the newest');
+  await expect(page.getByTestId('settings-windows-update')).toHaveCount(0);
+});
