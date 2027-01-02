@@ -97,7 +97,12 @@ fn site() -> Url {
         .unwrap_or_else(|| Url::parse(SITE).expect("SITE is a valid address"))
 }
 
+/// Set when something was handed to the browser (the self-test checks downloads go there).
+static TO_BROWSER: AtomicBool = AtomicBool::new(false);
+
 fn in_browser(app: &AppHandle, url: &Url) {
+    TO_BROWSER.store(true, SeqCst);
+    tlog(&format!("to the browser: {}", url.path()));
     let _ = app.opener().open_url(url.as_str(), None::<&str>);
 }
 
@@ -423,6 +428,16 @@ fn selftest(app: AppHandle) {
             wait("play from the media controls reached the page", 10, &|a| now(a).playing)
         } && {
             show(&app);
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.eval("location.href = '/download/windows'");
+            }
+            wait("a download opens in the browser, not in the window", 10, &|_| TO_BROWSER.load(SeqCst))
+                && wait("the window stays on the page", 3, &|a| {
+                    a.get_webview_window("main")
+                        .and_then(|w| w.url().ok())
+                        .is_some_and(|u| u.path() == "/")
+                })
+        } && {
             if let (Some(w), Ok(dead)) = (app.get_webview_window("main"), Url::parse("http://127.0.0.1:9/")) {
                 let _ = w.navigate(dead);
             }
@@ -492,8 +507,10 @@ fn main() {
                 .initialization_script(script)
                 .on_navigation(move |url| {
                     let ours = url.host_str() == Some(nav_host.as_str());
-                    if ours && url.path() == "/api/auth/app/start" {
-                        in_browser(&nav_app, url); // Google sign-in, in the real browser
+                    // Google sign-in, and downloads (the Windows app update): in the real browser. A download in the
+                    // window ends its navigation as "aborted", which would look like being offline.
+                    if ours && (url.path() == "/api/auth/app/start" || url.path().starts_with("/download/")) {
+                        in_browser(&nav_app, url);
                         return false;
                     }
                     if ours || url.host_str() == Some(LOCAL_HOST) || matches!(url.scheme(), "about" | "blob" | "data") {
