@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import { setUi } from '../lib/stores';
 import { installStore, installMode, installSteps, promptInstall, detectPlatform } from '../lib/install';
 import { authStore } from '../lib/stores';
-import { inDesktopApp, onWindowsBrowser } from '../lib/desktop';
+import { inDesktopApp, onWindowsBrowser, desktopUpdate } from '../lib/desktop';
 
 // People install the Android app with the Gaia Store app; the website never hands out the APK.
 export const STORE_PAGE = 'https://store.gaiake.com/app/com.abinaavk.songs';
@@ -60,6 +60,12 @@ export function StoreButton({ className = 'btn', testid = 'store-btn' }) {
 export function useWindowsApp() {
   const win = useStore(authStore, (s) => (s.config && s.config.windows) || null);
   return inDesktopApp() ? null : win;
+}
+
+/** Inside the Windows app: the newer Windows app on the server, if there is one. */
+export function useWindowsUpdate() {
+  const win = useStore(authStore, (s) => (s.config && s.config.windows) || null);
+  return desktopUpdate(win);
 }
 
 /** "Download for Windows": the installer, served by this server (desktop/release). */
@@ -121,7 +127,7 @@ function WindowsApp() {
   if (!win || !onWindowsBrowser()) return null;
   return (
     <div className="install-apk" data-testid="install-windows">
-      <p><strong>Windows app.</strong> Songs in its own window on Windows 10 and 11 (version {win.version}, {mb(win.size)}), with media keys and sign-in through your browser.</p>
+      <p><strong>Windows app.</strong> Songs in its own window on Windows 10 and 11 (version {win.version}, {mb(win.size)}), with media keys, a tray icon and sign-in through your browser.</p>
       <WindowsButton className="btn btn-primary" testid="install-windows-btn" />
       <p className="muted small">Windows may say it doesn't know the app the first time: choose More info, then Run anyway.</p>
     </div>

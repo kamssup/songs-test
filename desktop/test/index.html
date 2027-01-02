@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Songs self-test</title>
+<style>body{margin:0;background:#000;color:#f2f2f2;font:16px "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;height:100vh}</style>
+</head><body>
+<main><h1>Songs self-test</h1><p id="s">Starting…</p></main>
+<script>
+  // The page CI opens in the built app (.github/workflows/desktop.yml, SONGS_SELFTEST in src-tauri/src/main.rs).
+  // It plays a quiet sound and talks to Windows the way the Songs website does (frontend/src/player/mediasession.js).
+  function quietWav(sec) {
+    var rate = 8000, n = rate * sec, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+    function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
+  var ms = navigator.mediaSession, a = new Audio(quietWav(20)), s = document.getElementById('s');
+  a.loop = true;
+  function state(p) { ms.playbackState = p ? 'playing' : 'paused'; s.textContent = p ? 'Playing' : 'Paused'; }
+  ms.setActionHandler('play', function () { a.play().then(function () { state(true); }); });
+  ms.setActionHandler('pause', function () { a.pause(); state(false); });
+  ms.setActionHandler('nexttrack', function () {});
+  ms.setActionHandler('previoustrack', function () {});
+  ms.metadata = new MediaMetadata({ title: 'Test song', artist: 'Test artist', album: 'Test album',
+    artwork: [{ src: '/cover.png', sizes: '300x300', type: 'image/png' }] });
+  a.play().then(function () {
+    state(true);
+    ms.setPositionState({ duration: 20, position: 1, playbackRate: 1 });
+  }).catch(function (e) {
+    s.textContent = 'Could not play: ' + e.name;
+    ms.metadata = new MediaMetadata({ title: 'play failed ' + e.name });
+  });
+</script>
+</body></html>

@@ -34,8 +34,53 @@ jobs:
           $ver = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
           @{ version = $ver; sha256 = $sha; size = (Get-Item out/Songs-Setup.exe).Length } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM out/latest.json
           Get-Content out/latest.json
+      # Try the built app on this Windows machine: it opens desktop/test/index.html (a page that plays a quiet sound
+      # and uses the Media Session API like the website), and checks the media controls, the cover, closing to the
+      # tray, play and pause from Windows, the memory hint and the offline page. See selftest in src-tauri/src/main.rs.
+      - name: Try the app on Windows
+        shell: pwsh
+        run: |
+          Copy-Item ../frontend/public/icons/icon-512.png test/cover.png
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $log = Join-Path $PWD 'selftest.log'
+          $srv = Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','test' -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $env:SONGS_URL = 'http://127.0.0.1:8765/'
+          $env:SONGS_SELFTEST = $log
+          $app = Start-Process src-tauri/target/release/songs-desktop.exe -PassThru
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $taken = @{}
+          $until = (Get-Date).AddSeconds(180)
+          while (-not $app.HasExited -and (Get-Date) -lt $until) {
+            if (Test-Path $log) {
+              foreach ($m in (Select-String -Path $log -Pattern '^SHOT (\w+)')) {
+                $name = $m.Matches[0].Groups[1].Value
+                if (-not $taken[$name]) {
+                  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+                  [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+                  $bmp.Save((Join-Path $PWD "shots/$name.png"))
+                  $taken[$name] = $true
+                }
+              }
+            }
+            Start-Sleep -Milliseconds 300
+          }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; Add-Content $log 'timed out' }
+          Stop-Process -Id $srv.Id -Force
+          Copy-Item $log shots/
+          Get-Content $log
+          if (-not (Select-String -Path $log -Pattern 'SELFTEST PASSED' -Quiet)) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: songs-windows
           path: desktop/out/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: songs-windows-selftest
+          path: |
+            desktop/shots/
+            desktop/src-tauri/Cargo.lock
           retention-days: 14

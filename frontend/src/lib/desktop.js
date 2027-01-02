@@ -4,6 +4,26 @@ import { post } from './api';
 
 export const inDesktopApp = () => typeof window !== 'undefined' && !!window.__SONGS_DESKTOP__;
 
+/** The version of the Windows app this page is in (null in a browser). */
+export const desktopVersion = () => (inDesktopApp() && window.__SONGS_DESKTOP__.version) || null;
+
+/** true when version `a` is newer than `b` ("1.10.0" > "1.9.2"). */
+export function newerVersion(a, b) {
+  const p = (v) => String(v || '').split('.').map((n) => parseInt(n, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+}
+
+/** Inside the Windows app, when the server has a newer one: { version, url, size } to download. No auto-update:
+    the person downloads and runs it when they choose (sign-in and settings stay). */
+export function desktopUpdate(win) {
+  const have = desktopVersion();
+  return win && have && newerVersion(win.version, have) ? win : null;
+}
+
 /** A Windows computer in an ordinary browser: where "Get Songs for Windows" is offered. */
 export const onWindowsBrowser = () => !inDesktopApp() && /Windows NT/.test(navigator.userAgent || '');
 

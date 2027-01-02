@@ -11,7 +11,8 @@ import Icon from '../components/Icon';
 import { Confirm } from '../components/Modal';
 import { askFirst } from '../components/ContextMenu';
 import { installStore, installMode, installSteps } from '../lib/install';
-import { startInstall, InstallSteps, StoreButton, useAndroidApp, WindowsButton, useWindowsApp } from '../shell/InstallDialog';
+import { startInstall, InstallSteps, StoreButton, useAndroidApp, WindowsButton, useWindowsApp, useWindowsUpdate } from '../shell/InstallDialog';
+import { desktopVersion, inDesktopApp } from '../lib/desktop';
 import './pages.css';
 import { privateSession, privateUntil, setPrivateSession } from '../player/sync';
 
@@ -100,7 +101,8 @@ function AppSection() {
   const mode = installMode(st);
   return (
     <Section id="app" title="App">
-      <div className="set-row" data-testid="settings-install">
+      {/* inside the Windows app, Songs is already an app: no "install" row there */}
+      {!inDesktopApp() && <div className="set-row" data-testid="settings-install">
         <span className="set-label">
           <span>Install Songs</span>
           <span className="hint muted">
@@ -110,9 +112,9 @@ function AppSection() {
         </span>
         {mode === 'prompt' && <button className="btn btn-primary" onClick={() => startInstall()} data-testid="settings-install-btn"><Icon name="download" size={18} /> Install</button>}
         {mode === 'installed' && <span className="row" style={{ gap: 6 }}><Icon name="check" size={18} /> Installed</span>}
-      </div>
-      {mode === 'steps' && <InstallSteps />}
-      {mode === 'none' && <p className="muted">{installSteps()[0]}</p>}
+      </div>}
+      {!inDesktopApp() && mode === 'steps' && <InstallSteps />}
+      {!inDesktopApp() && mode === 'none' && <p className="muted">{installSteps()[0]}</p>}
       <AndroidRow />
       <WindowsRow />
     </Section>
@@ -121,6 +123,28 @@ function AppSection() {
 
 function WindowsRow() {
   const win = useWindowsApp();
+  const update = useWindowsUpdate();
+  const have = desktopVersion();
+  if (have) {
+    // inside the Windows app: which version this is, and a newer one to download when there is one
+    return (
+      <div className="set-row" data-testid="settings-windows">
+        <span className="set-label">
+          <span>Windows app</span>
+          <span className="hint muted">
+            {update
+              ? `Version ${have}. Version ${update.version} is out: download it and run it to update. You stay signed in.`
+              : `Version ${have}, the newest. Closing the window while a song plays keeps it playing in the tray.`}
+          </span>
+        </span>
+        {update && (
+          <a className="btn btn-primary" href={update.url} download data-testid="settings-windows-update">
+            <Icon name="download" size={18} /> Download update
+          </a>
+        )}
+      </div>
+    );
+  }
   if (!win) return null;
   return (
     <div className="set-row" data-testid="settings-windows">
